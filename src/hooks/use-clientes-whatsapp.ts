@@ -149,6 +149,13 @@ export function useResponder(id: string | null) {
   });
 }
 
+/** «Mejorar con IA» (JS, 30/11): el borrador reescrito en el tono de Tomás. No manda nada. */
+export function useMejorarTexto(id: string | null) {
+  return useMutation<{ texto: string }, ErrorPedido, string>({
+    mutationFn: (texto) => pedir(`${BASE}/conversaciones/${id}/mejorar`, { method: "POST", body: JSON.stringify({ texto }) }),
+  });
+}
+
 // ── La tarjeta de aprobación (paso 6) ───────────────────────────────────────────────────
 
 export function useAprobaciones(id: string | null) {

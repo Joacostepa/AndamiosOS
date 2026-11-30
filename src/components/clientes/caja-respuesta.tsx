@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { FileText, ImageIcon, Loader2, Mic, Paperclip, SendHorizontal, Trash2, X } from "lucide-react";
+import { FileText, ImageIcon, Loader2, Mic, Paperclip, SendHorizontal, Sparkles, Trash2, Undo2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { motivoVentanaCerrada, ventana, duracion } from "@/lib/clientes/ventana";
 import type { CharlaListada } from "@/lib/clientes/vista";
-import { subirArchivo, useResponder, type ArchivoSubido } from "@/hooks/use-clientes-whatsapp";
+import { subirArchivo, useMejorarTexto, useResponder, type ArchivoSubido } from "@/hooks/use-clientes-whatsapp";
 
 // La caja para contestarle al cliente desde la app (docs/sofia/crm-propuesta.md §7):
 // texto, foto o documento. Dentro de las 24 h se manda gratis; afuera WhatsApp sólo deja
@@ -16,6 +16,10 @@ import { subirArchivo, useResponder, type ArchivoSubido } from "@/hooks/use-clie
 // JS, 26/11: una captura (o cualquier imagen) pegada en la caja se adjunta como foto, y con la
 // caja vacía el botón de mandar es un micrófono: graba un audio que le llega al cliente como
 // nota de voz (el servidor lo pasa a Ogg con Opus, audio-saliente.ts).
+//
+// JS, 30/11: «Mejorar con IA» (las chispas, a la izquierda de mandar) reescribe lo escrito con
+// el tono de Tomás, sin agregar datos (mejorar-texto.ts). La propuesta queda en la caja para
+// leerla o tocarla; no sale sola, y «Volver a mi texto» la deshace.
 
 const ACEPTA = "image/jpeg,image/png,application/pdf,.doc,.docx,.xls,.xlsx,.txt";
 
@@ -25,12 +29,15 @@ export function CajaRespuesta({ charla, yo, ahora, numeroConfigurado }: { charla
   const [subiendo, setSubiendo] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const responder = useResponder(charla.id);
+  const mejorar = useMejorarTexto(charla.id);
+  /** Lo que había escrito la persona antes de «Mejorar con IA», para volver. */
+  const [original, setOriginal] = useState<string | null>(null);
 
   const v = ventana(charla.ultimoEntranteAt, ahora);
   const cerrada = motivoVentanaCerrada(charla.ultimoEntranteAt, ahora);
   const mia = charla.estado === "humano" && charla.asistente?.id === yo;
   const deshabilitada = !!cerrada || !numeroConfigurado;
-  const ocupada = subiendo || responder.isPending;
+  const ocupada = subiendo || responder.isPending || mejorar.isPending;
 
   const grabador = useGrabador();
 
@@ -87,6 +94,24 @@ export function CajaRespuesta({ charla, yo, ahora, numeroConfigurado }: { charla
     responder.mutate({ archivo: subido }, { onSuccess: () => grabador.descartar(), onError: (e) => toast.error(`${e.message} El audio sigue acá para volver a mandarlo.`) });
   };
 
+  const mejorarConIa = () => {
+    const t = texto.trim();
+    if (!t || ocupada || deshabilitada) return;
+    mejorar.mutate(t, {
+      onSuccess: ({ texto: propuesta }) => {
+        setOriginal((o) => o ?? texto);
+        setTexto(propuesta);
+      },
+      onError: (e) => toast.error(e.message),
+    });
+  };
+
+  const volverAMiTexto = () => {
+    if (original === null) return;
+    setTexto(original);
+    setOriginal(null);
+  };
+
   const enviar = () => {
     const t = texto.trim();
     if ((!t && !archivo) || ocupada || deshabilitada) return;
@@ -96,6 +121,7 @@ export function CajaRespuesta({ charla, yo, ahora, numeroConfigurado }: { charla
         onSuccess: () => {
           setTexto("");
           setArchivo(null);
+          setOriginal(null);
         },
         onError: (e) => toast.error(e.message),
       },
@@ -118,6 +144,16 @@ export function CajaRespuesta({ charla, yo, ahora, numeroConfigurado }: { charla
           <span className="shrink-0 text-[12px] text-muted-foreground">el texto va como epígrafe</span>
           <Button variant="ghost" size="icon" className="size-9" onClick={() => setArchivo(null)} aria-label={`Sacar ${archivo.nombre}`}>
             <X />
+          </Button>
+        </div>
+      )}
+      {original !== null && !grabador.estado && (
+        <div className="mb-1.5 flex items-center gap-2 text-[12.5px] text-muted-foreground">
+          <Sparkles className="size-3.5 shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1">Propuesta de la IA: revisala antes de mandarla.</span>
+          <Button variant="ghost" size="sm" className="h-7 gap-1 px-2 text-[12.5px]" onClick={volverAMiTexto} disabled={ocupada}>
+            <Undo2 className="size-3.5" />
+            Volver a mi texto
           </Button>
         </div>
       )}
@@ -171,7 +207,10 @@ export function CajaRespuesta({ charla, yo, ahora, numeroConfigurado }: { charla
           </Button>
           <textarea
             value={texto}
-            onChange={(e) => setTexto(e.target.value)}
+            onChange={(e) => {
+              setTexto(e.target.value);
+              if (!e.target.value.trim()) setOriginal(null);
+            }}
             onPaste={pegar}
             onKeyDown={(e) => {
               // En la compu, Enter manda y Shift+Enter baja de línea; en el celular, Enter baja de línea.
@@ -183,10 +222,24 @@ export function CajaRespuesta({ charla, yo, ahora, numeroConfigurado }: { charla
             rows={1}
             maxLength={4000}
             disabled={deshabilitada}
+            readOnly={mejorar.isPending}
             placeholder={deshabilitada ? (cerrada ? "Ventana cerrada: sólo plantillas" : "Sin número de clientes") : `Escribile a ${charla.nombre?.split(" ")[0] || "el cliente"}`}
             aria-label="Mensaje para el cliente"
             className="field-sizing-content max-h-48 min-h-11 min-w-0 flex-1 resize-none rounded-xl border border-input bg-transparent px-3.5 py-2.5 text-[16px] outline-none focus-visible:border-ring disabled:opacity-60"
           />
+          {texto.trim() && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-11 [&_svg:not([class*='size-'])]:size-5"
+              onClick={mejorarConIa}
+              disabled={deshabilitada || ocupada}
+              aria-label="Mejorar con IA"
+              title="Mejorar con IA: corrige y ordena lo que escribiste, con el tono de Tomás. No lo manda."
+            >
+              {mejorar.isPending ? <Loader2 className="animate-spin" /> : <Sparkles />}
+            </Button>
+          )}
           {!texto.trim() && !archivo && grabador.puede ? (
             <Button
               size="icon"

@@ -156,7 +156,7 @@ test("las frases fijas nuevas del prompt pasan el filtro de salida", () => {
 });
 
 test("el bloque del alquiler simple: §3, §6 y §7, sin montos ni porcentajes, adentro del bloque fijo", () => {
-  assert.equal(VERSION_PROMPT, "tomas-2026-12-02-para-cuando");
+  assert.equal(VERSION_PROMPT, "tomas-2026-12-02-para-cuando-sin-factura");
   assert.ok(INSTRUCCIONES.includes(ALQUILER_SIMPLE), "va en el bloque con caché, igual para todas las charlas");
   for (const regla of [
     /Qué trabajo van a hacer y hasta qué altura/,
@@ -252,6 +252,10 @@ test("los datos del cliente (JS, 16/11 y 02/12): el mail con el porqué y una ve
   assert.match(INSTRUCCIONES, /# Los datos del cliente/);
   assert.match(INSTRUCCIONES, /el presupuesto lo formalizamos por mail\. Pedíselo con amabilidad y explicale para qué, y que igual se lo mandás también por acá/);
   assert.match(INSTRUCCIONES, /si es para él \(una persona\), el DNI; si es una empresa, un consorcio o un organismo, el CUIT/);
+  // JS, 02/12: la factura recién se hace si aprueba; el DNI o el CUIT son para dejar los datos cargados.
+  assert.match(INSTRUCCIONES, /sirve para dejar sus datos cargados, así si después avanza con el trabajo ya está todo listo/);
+  assert.match(INSTRUCCIONES, /Nunca digas que es «para la factura»/);
+  assert.doesNotMatch(INSTRUCCIONES, /- para la factura:/);
   assert.match(INSTRUCCIONES, /El mail: si no lo pasó, volvé a pedírselo una sola vez más/);
   assert.match(INSTRUCCIONES, /alcanza con a nombre de quién va y el mail/);
   assert.match(INSTRUCCIONES, /El DNI y el CUIT: pedilos una sola vez\. Si no los da, los esquiva o le molesta, seguí sin insistir/);

@@ -25,7 +25,7 @@ import { PLAZOS_INICIO, diaDe } from "./vista.ts";
 import { condicionesAlquilerSimple, DEPOSITO, esFranjaDeposito, metros, textoFecha, textoFranja, type PedidoAlquiler } from "./alquiler-simple.ts";
 import { estadoDocumentos, textoDocumentosParaTomas } from "./documentos.ts";
 
-export const VERSION_PROMPT = "tomas-2026-12-02-para-cuando";
+export const VERSION_PROMPT = "tomas-2026-12-02-para-cuando-sin-factura";
 
 /**
  * El alquiler simple (docs/sofia/alquiler-simple-propuesta.md §3, §4, §6 y §7, cerrada con JS el
@@ -105,8 +105,8 @@ Escaleras: no las vendemos. Si pide escaleras sin decir si quiere comprar o alqu
 # Los datos del cliente (JS, 16/11 y 02/12)
 Al final, cuando ya entendiste el pedido (junto con «a nombre de quién va», si todavía no lo sabés), pedí en UN mensaje:
 - el mail. Es importante: el presupuesto lo formalizamos por mail. Pedíselo con amabilidad y explicale para qué, y que igual se lo mandás también por acá;
-- para la factura: si es para él (una persona), el DNI; si es una empresa, un consorcio o un organismo, el CUIT (validalo con validar_cuit). Esto sí aclarando que no es obligatorio. En el alquiler simple, el DNI no: si acepta, lo manda en foto con los documentos.
-Por ejemplo: «Para formalizar el presupuesto te lo mandamos por mail: me pasás uno? Igual te lo paso también por acá. Y si querés, tu DNI para dejarlo a tu nombre.»
+- si es para él (una persona), el DNI; si es una empresa, un consorcio o un organismo, el CUIT (validalo con validar_cuit). Es opcional y decíselo: sirve para dejar sus datos cargados, así si después avanza con el trabajo ya está todo listo. Nunca digas que es «para la factura» ni hables de facturar: la factura recién se hace si aprueba el presupuesto (JS, 02/12). En el alquiler simple, el DNI no: si acepta, lo manda en foto con los documentos.
+Por ejemplo: «Para formalizar el presupuesto te lo mandamos por mail: me pasás uno? Igual te lo paso también por acá. Si querés, pasame también el CUIT del consorcio y te dejo los datos cargados, así si avanzan ya está todo listo; es opcional.»
 A nombre de quién va: si no sabe o duda («todavía no sé qué va a elegir el consorcio»), no lo decidas vos: ofrecele hacerlo a su nombre, aclarando que después se cambia sin problema.
 Si el cliente dice que por ahora sólo quiere saber el precio («quiero saber el precio primero», «sólo el presupuesto, no estoy contratando»), no le pidas el DNI ni el CUIT: alcanza con a nombre de quién va y el mail, y lo demás se pide cuando acepte (charlas de Lautaro y Marcelo, 24/11).
 El mail: si no lo pasó, volvé a pedírselo una sola vez más, con otras palabras y recordándole para qué es (las herramientas te avisan cuándo: «preguntar» antes de dejar el presupuesto). Si dice que no tiene o que no lo quiere dar, no insistas: anotar_ficha con sin_mail; el presupuesto le llega igual por acá. Nunca frena el pedido.

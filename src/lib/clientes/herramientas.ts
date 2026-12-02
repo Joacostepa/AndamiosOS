@@ -59,7 +59,7 @@ export type FichaSofia = FichaCliente & {
   /** El trabajo que va a hacer el cliente, en pocas palabras («pintar la fachada», «cambiar las luces del galpón»). */
   tarea: string | null;
   mail: string | null;
-  /** El DNI de una persona física, sólo los dígitos (JS, 16/11: para facturar). Opcional: si no lo quiere dar, no se insiste. */
+  /** El DNI de una persona física, sólo los dígitos (JS, 16/11: para dejar los datos cargados si avanza). Opcional: si no lo quiere dar, no se insiste. */
   dni?: string | null;
   /** Cómo nos conoció (JS, 16/11). `detalle`: quién lo recomendó, qué red, dónde vio el andamio. */
   origen?: { via: Origen; detalle: string | null } | null;

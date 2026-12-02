@@ -156,7 +156,7 @@ test("las frases fijas nuevas del prompt pasan el filtro de salida", () => {
 });
 
 test("el bloque del alquiler simple: §3, §6 y §7, sin montos ni porcentajes, adentro del bloque fijo", () => {
-  assert.equal(VERSION_PROMPT, "tomas-2026-11-26-nunca-no-puedo-ver");
+  assert.equal(VERSION_PROMPT, "tomas-2026-12-02-mail-y-altura");
   assert.ok(INSTRUCCIONES.includes(ALQUILER_SIMPLE), "va en el bloque con caché, igual para todas las charlas");
   for (const regla of [
     /Qué trabajo van a hacer y hasta qué altura/,
@@ -248,11 +248,13 @@ test("sin «anotado» ni acuses repetidos (JS, 16/11)", () => {
   assert.match(INSTRUCCIONES, /nunca «lo que anoté»/);
 });
 
-test("los datos del cliente (JS, 16/11): mail, DNI o CUIT y cómo nos conoció, al final, una vez y sin insistir", () => {
+test("los datos del cliente (JS, 16/11 y 02/12): el mail con el porqué y una vez más; DNI o CUIT sin insistir", () => {
   assert.match(INSTRUCCIONES, /# Los datos del cliente/);
-  assert.match(INSTRUCCIONES, /el mail, para mandarle el presupuesto formal/);
+  assert.match(INSTRUCCIONES, /el presupuesto lo formalizamos por mail\. Pedíselo con amabilidad y explicale para qué, y que igual se lo mandás también por acá/);
   assert.match(INSTRUCCIONES, /si es para él \(una persona\), el DNI; si es una empresa, un consorcio o un organismo, el CUIT/);
-  assert.match(INSTRUCCIONES, /Pedilo una sola vez\. Si no lo da, lo esquiva o le molesta, seguí sin insistir/);
+  assert.match(INSTRUCCIONES, /El mail: si no lo pasó, volvé a pedírselo una sola vez más/);
+  assert.match(INSTRUCCIONES, /alcanza con a nombre de quién va y el mail/);
+  assert.match(INSTRUCCIONES, /El DNI y el CUIT: pedilos una sola vez\. Si no los da, los esquiva o le molesta, seguí sin insistir/);
   assert.match(INSTRUCCIONES, /cómo llegaste a nosotros\?/);
   assert.match(ALQUILER_SIMPLE, /el mail y cómo nos conoció/);
   const f = { ...fichaSofiaVacia(), dni: "30123456", origen: { via: "google" as const, detalle: null } };
@@ -260,6 +262,21 @@ test("los datos del cliente (JS, 16/11): mail, DNI o CUIT y cómo nos conoció, 
   assert.match(r, /DNI: ya lo dio/);
   assert.doesNotMatch(r, /30123456/);
   assert.match(r, /Cómo nos conoció: Google o la web/);
+});
+
+test("la dirección de la obra, exacta: calle y altura, y se vuelve a pedir una vez (JS, 02/12)", () => {
+  assert.match(INSTRUCCIONES, /# La dirección de la obra/);
+  assert.match(INSTRUCCIONES, /Así el equipo ubica la obra en el mapa y la puede medir/);
+  assert.match(INSTRUCCIONES, /volvé a pedírsela una sola vez más/);
+  assert.match(ALQUILER_SIMPLE, /la dirección exacta, con calle y altura/);
+  assert.doesNotMatch(INSTRUCCIONES, /La dirección se pide una vez/);
+  const sin = resumenFicha({ ...fichaSofiaVacia(), direccion: "Agronomía, CABA" }).join("\n");
+  assert.match(sin, /Dirección: Agronomía, CABA \(sin verificar\) \(falta la altura\)/);
+  const con = resumenFicha({ ...fichaSofiaVacia(), direccion: "Los Aromos 1234" }).join("\n");
+  assert.doesNotMatch(con, /falta la altura/);
+  const pedidos = resumenFicha({ ...fichaSofiaVacia(), direccion: "Agronomía, CABA", reclamados: ["mail", "altura"] }).join("\n");
+  assert.match(pedidos, /Mail: ya se lo pediste \(no se lo pidas de nuevo/);
+  assert.match(pedidos, /Altura de la dirección: ya se la pediste/);
 });
 
 test("sin período mínimo y sin catastro fuera de la vereda (JS, 17/11)", () => {

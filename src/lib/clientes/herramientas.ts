@@ -70,7 +70,15 @@ export type FichaSofia = FichaCliente & {
   /** Días y franjas para una visita, como los dijo el cliente. */
   visita: string | null;
   alquiler: AlquilerFicha | null;
+  /**
+   * Lo que el servidor ya le hizo volver a pedir antes de dejar el presupuesto pendiente (JS,
+   * 02/12: el mail y la altura exacta de la obra), o que el cliente dijo que no tiene o no sabe.
+   * Lo que está acá no se vuelve a pedir.
+   */
+  reclamados?: DatoReclamado[];
 };
+
+export type DatoReclamado = "mail" | "altura";
 
 /**
  * Dónde se entrega el alquiler simple, como lo resolvió el servidor (USIG): el barrio en CABA, la
@@ -162,7 +170,47 @@ export function leerFicha(guardada: unknown, telefono: string | null): FichaSofi
   if (!f.telefono && telefono) f.telefono = telefono;
   if (f.segmento !== "gama_alta") f.segmento = null;
   f.alquiler = leerAlquiler(f.alquiler);
+  f.reclamados = Array.isArray(f.reclamados) ? f.reclamados : [];
   return f;
+}
+
+// ── El mail y la altura (JS, 02/12) ────────────────────────────────────────────────────
+
+/**
+ * Si la dirección tiene la altura (el número de la calle). Muchas veces pasan el barrio, una
+ * esquina o la calle sola, y el equipo no encuentra la obra para medirla. «9 de Julio» o
+ * «25 de Mayo» no son una altura.
+ */
+export function tieneAltura(direccion: string | null | undefined): boolean {
+  if (!direccion) return false;
+  const sinFechas = direccion.replace(/\b\d{1,2}\s+de\s+[a-záéíóúñ]+/gi, " ");
+  return /\d/.test(sinFechas);
+}
+
+const PEDIR_ALTURA =
+  "la dirección exacta de la obra: calle y altura (el número), y el barrio o la localidad. Pedísela con amabilidad y explicale para qué: así el equipo ubica la obra en el mapa y la puede medir (en el alquiler, también para el flete). Si es una esquina, la altura de una de las dos calles; si es un barrio cerrado, un club o un predio, la dirección de la entrada (y el lote, si tiene). Si dice que todavía no la sabe o no la quiere dar, anotar_ficha con no_sabe_altura y seguí.";
+
+const PEDIR_MAIL =
+  "el mail, para el presupuesto formal. Pedíselo con amabilidad y explicale por qué: el presupuesto lo formalizamos por mail, y además se lo pasás por acá («Para formalizar el presupuesto te lo mandamos por mail: me pasás uno? Igual te lo paso también por acá»). Si ya se lo habías pedido, decilo con otras palabras. Si dice que no tiene o no lo quiere dar, anotar_ficha con sin_mail y seguí.";
+
+/**
+ * Antes de dejar un presupuesto pendiente: si falta el mail o la altura de la obra, se le pide
+ * UNA vez más (JS, 02/12) y queda marcado para no volver a frenar. Nunca traba el pedido: la
+ * segunda vez que se llama, sigue aunque no los haya dado.
+ */
+export function reclamarDatos(ficha: FichaSofia, { conDireccion }: { conDireccion: boolean }): string[] {
+  const reclamados = (ficha.reclamados ??= []);
+  const pedir: string[] = [];
+  if (conDireccion && !tieneAltura(ficha.direccion) && !reclamados.includes("altura")) {
+    pedir.push(PEDIR_ALTURA);
+    reclamados.push("altura");
+  }
+  // Si ya es cliente, el mail lo tiene el equipo («Si dice que ya es cliente, no le pidas el alta»).
+  if (!ficha.mail && ficha.origen?.via !== "ya_cliente" && !reclamados.includes("mail")) {
+    pedir.push(PEDIR_MAIL);
+    reclamados.push("mail");
+  }
+  return pedir;
 }
 
 // ── Lo de afuera ───────────────────────────────────────────────────────────────────────
@@ -256,6 +304,8 @@ const esquemaFicha = z.object({
   acepta_medida_catastro: z.literal(true).optional().describe("true si el cliente aceptó la medida del frente que dice el catastro en lugar de la que había dicho (por ejemplo «me dijeron 10 m, pero está bien»)."),
   contacto: texto(80).optional().describe("Cómo se llama la persona que te escribe, como lo dijo («Francisco Gutiérrez»). No es lo mismo que a nombre de quién va el presupuesto."),
   mail: z.string().trim().email().max(120).optional().describe("El mail que dio el cliente (para mandarle el presupuesto formal)."),
+  sin_mail: z.literal(true).optional().describe("true si el cliente dijo que no tiene mail o que no lo quiere dar: no se lo vuelvas a pedir."),
+  no_sabe_altura: z.literal(true).optional().describe("true si el cliente dijo que todavía no sabe la dirección exacta (la altura) o que no la quiere dar: no se la vuelvas a pedir."),
   dni: z.string().trim().regex(/^\d{1,2}\.?\d{3}\.?\d{3}$/, "Un DNI tiene 7 u 8 dígitos.").optional()
     .describe("El DNI de una persona física (7 u 8 dígitos, con o sin puntos). Una empresa da el CUIT: eso va por validar_cuit."),
   como_nos_conocio: z.enum(Object.keys(ORIGENES) as [Origen, ...Origen[]]).optional()
@@ -361,6 +411,11 @@ async function anotarFicha(i: z.infer<typeof esquemaFicha>, { ficha }: ContextoH
     ficha.lote = null;
     anotado.push("dirección (falta verificarla)");
   }
+  const reclamados = (ficha.reclamados ??= []);
+  if (i.sin_mail && !reclamados.includes("mail")) reclamados.push("mail");
+  if (i.no_sabe_altura && !reclamados.includes("altura")) reclamados.push("altura");
+  if (i.sin_mail) anotado.push("no da el mail");
+  if (i.no_sabe_altura) anotado.push("no sabe la altura");
   poner("cubreTodoElFrente", i.cubre_todo_el_frente, "todo el frente");
   poner("metrosCliente", i.metros_cliente, "metros");
   // Lo que había dicho deja de contar: manda el catastro (Francesco, 18/11: «me dijeron 10 m»).
@@ -388,7 +443,11 @@ async function anotarFicha(i: z.infer<typeof esquemaFicha>, { ficha }: ContextoH
     ficha.banderas = [...new Set([...ficha.banderas, ...i.banderas])];
     anotado.push(`marcas (${i.banderas.join(", ")})`);
   }
-  return { contenido: anotado.length ? `Guardado en la ficha: ${anotado.join(", ")}. (No se lo digas al cliente: seguí con lo que falta.)` : "No había nada nuevo para guardar." };
+  // La dirección sin la altura (JS, 02/12): el equipo no encuentra la obra para medirla.
+  const sinAltura = i.direccion !== undefined && !tieneAltura(ficha.direccion) && !reclamados.includes("altura")
+    ? ` Ojo: a la dirección le falta la altura (el número de la calle). En tu próximo mensaje pedile la dirección exacta, con calle y altura, y explicale para qué: así el equipo ubica la obra en el mapa y la puede medir. Si es una esquina, la altura de una de las calles; si es un barrio cerrado, un club o un predio, la dirección de la entrada.`
+    : "";
+  return { contenido: anotado.length ? `Guardado en la ficha: ${anotado.join(", ")}. (No se lo digas al cliente: seguí con lo que falta.)${sinAltura}` : "No había nada nuevo para guardar." };
 }
 
 // ── validar_cuit ───────────────────────────────────────────────────────────────────────
@@ -496,6 +555,9 @@ const POR_QUE_NO: Record<string, string> = {
 const QUE_HACER_GAMA_ALTA =
   "Es un cliente de gama alta: no se cotiza directo. Juntá lo básico (superficie o metros, altura, para qué es, plazo, si arma ABA, planos o memoria de cálculo) y usá derivar_a_persona con el motivo gama_alta.";
 
+const QUE_HACER_RECLAMO =
+  "Pedíselo en un solo mensaje, con naturalidad, y volvé a llamar a esta herramienta: si no lo da, el pedido sigue igual (no se lo pidas otra vez).";
+
 const QUE_DECIR_PENDIENTE =
   "Decile que ya tenés todo, que el presupuesto lo prepara el equipo y que le llega por este mismo chat (fuera de horario, cuándo le escribe una persona). Sin montos, sin plazos («en un rato» también es un plazo) y sin nombres.";
 
@@ -507,6 +569,8 @@ async function prepararCotizacionFacil(_i: z.infer<typeof esquemaNada>, { ficha,
   if (ficha.segmento === "gama_alta") return { contenido: json({ estado: "no_es_facil", motivos: [POR_QUE_NO.gama_alta], que_hacer: QUE_HACER_GAMA_ALTA }) };
   const falta = faltantesBandeja(ficha);
   if (falta.length) return { contenido: json({ estado: "faltan_datos", preguntar: falta }) };
+  const reclamo = reclamarDatos(ficha, { conDireccion: true });
+  if (reclamo.length) return { contenido: json({ estado: "faltan_datos", preguntar: reclamo, que_hacer: QUE_HACER_RECLAMO }) };
 
   const contexto = await servicios.contextoFacil(ficha);
   const r = esFacil(ficha, contexto);
@@ -868,6 +932,9 @@ async function cotizarAlquiler(i: z.infer<typeof esquemaAlquiler>, { ficha, serv
     preguntar.push("¿A nombre de quién va el presupuesto?");
     a.nombrePreguntado = true;
   }
+  // El mail y la altura (JS, 02/12): una vez más, cuando ya está todo lo demás. Si lo retira en
+  // el depósito, la dirección no hace falta.
+  if (!preguntar.length && !r.aConfirmar.length && r.precio) preguntar.push(...reclamarDatos(ficha, { conDireccion: !deposito }));
   // Sin fecha «a confirmar» (JS, 24/11): sale con la primera posible, provisoria.
   const entrega: { fecha: string; franja: Franja; aConfirmar?: boolean } | null = p.fecha && r.franja ? { fecha: p.fecha, franja: r.franja }
     : p.fechaAConfirmar && r.entregaProvisoria ? { ...r.entregaProvisoria, aConfirmar: true }
@@ -1119,6 +1186,8 @@ async function pedirRetiro(i: z.infer<typeof esquemaRetiro>, { ficha, servicios 
 
 async function pedirTecnico(i: z.infer<typeof esquemaTecnico>, { ficha, servicios }: ContextoHerramienta): Promise<ResultadoHerramienta> {
   if (i.disponibilidad) ficha.visita = i.disponibilidad;
+  const reclamo = reclamarDatos(ficha, { conDireccion: true });
+  if (reclamo.length) return { contenido: json({ estado: "faltan_datos", preguntar: reclamo, que_hacer: QUE_HACER_RECLAMO }) };
   const asignacion = await servicios.asignar(ficha);
   // Para la tarjeta del equipo (nunca para el modelo): por qué una bandeja con los datos
   // completos no salió como fácil (JS, 16/10: «a nombre de Joaquín» la marcaba sin que se viera).

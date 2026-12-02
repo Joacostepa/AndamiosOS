@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  NOMBRES_HERRAMIENTAS, definicionesSofia, ejecutarHerramientaSofia, faltantesBandeja, fichaSofiaVacia, leerFicha, validarRetiro, type ContextoHerramienta, type FichaSofia,
+  NOMBRES_HERRAMIENTAS, definicionesSofia, ejecutarHerramientaSofia, faltantesBandeja, fichaSofiaVacia, leerFicha, tieneAltura, validarRetiro, type ContextoHerramienta, type FichaSofia,
 } from "./herramientas.ts";
 import { crearMundo, lotePrueba } from "./prueba-sofia.ts";
 import { elegirRender, epigrafeReferencia } from "./referencias.ts";
@@ -252,9 +252,61 @@ test("pedir_tecnico: la tarjeta del equipo trae por qué la bandeja no salió f�
   const porQue = (p.payload as { porQueNoFacil: string[] | null }).porQueNoFacil;
   assert.ok(porQue?.some((m) => /Pide hablar con una persona/.test(m)), JSON.stringify(porQue));
   // Un trabajo que no es bandeja: no hay renglones de «fácil».
-  const f = contexto({ trabajo: "fachada" as FichaSofia["trabajo"] });
+  const f = contexto({ trabajo: "fachada" as FichaSofia["trabajo"], direccion: "Los Aromos 1234" });
   await ejecutarHerramientaSofia("pedir_tecnico", { motivo: "trabajo_no_facil", resumen: "Fachada" }, f);
   assert.equal((f.mundo.pendientes.at(-1)!.payload as { porQueNoFacil: unknown }).porQueNoFacil, null);
+});
+
+// ── El mail y la altura de la obra (JS, 02/12) ─────────────────────────────────────────
+
+test("la altura de la dirección: el número de la calle, no un barrio, una esquina ni «9 de Julio»", () => {
+  for (const d of ["Los Aromos 1234", "Av. Rivadavia 5400, CABA", "Calle 12 n° 456, La Plata", "Terralagos lote 123, Canning"]) assert.ok(tieneAltura(d), d);
+  for (const d of [null, "", "Agronomía, CABA", "Libertad y Lavalle, CABA", "Av. 9 de Julio y Belgrano", "Club en Villa Domínico", "Ezeiza"]) assert.ok(!tieneAltura(d), String(d));
+});
+
+test("sin mail: antes de dejarlo pendiente lo pide una vez más, con el porqué; la segunda vez sigue igual", async () => {
+  const c = contexto({ trabajo: "fachada" as FichaSofia["trabajo"], direccion: "Los Aromos 1234", mail: null });
+  const r1 = JSON.parse((await ejecutarHerramientaSofia("pedir_tecnico", { motivo: "trabajo_no_facil", resumen: "Fachada" }, c)).contenido as string);
+  assert.equal(r1.estado, "faltan_datos");
+  assert.equal(r1.preguntar.length, 1);
+  assert.match(r1.preguntar[0], /el presupuesto lo formalizamos por mail, y además se lo pasás por acá/);
+  assert.equal(c.mundo.pendientes.length, 0);
+  const r2 = JSON.parse((await ejecutarHerramientaSofia("pedir_tecnico", { motivo: "trabajo_no_facil", resumen: "Fachada" }, c)).contenido as string);
+  assert.equal(r2.estado, "pendiente");
+  assert.equal(c.mundo.pendientes.length, 1);
+});
+
+test("la dirección sin altura: anotar_ficha avisa, y antes de dejarlo pendiente se pide una vez más", async () => {
+  const c = contexto({ trabajo: "fachada" as FichaSofia["trabajo"] });
+  const anotado = (await ejecutarHerramientaSofia("anotar_ficha", { direccion: "Libertad y Lavalle, CABA" }, c)).contenido as string;
+  assert.match(anotado, /a la dirección le falta la altura/);
+  const r1 = JSON.parse((await ejecutarHerramientaSofia("pedir_tecnico", { motivo: "trabajo_no_facil", resumen: "Fachada" }, c)).contenido as string);
+  assert.equal(r1.estado, "faltan_datos");
+  assert.match(r1.preguntar[0], /calle y altura \(el número\).*así el equipo ubica la obra en el mapa y la puede medir/);
+  const r2 = JSON.parse((await ejecutarHerramientaSofia("pedir_tecnico", { motivo: "trabajo_no_facil", resumen: "Fachada" }, c)).contenido as string);
+  assert.equal(r2.estado, "pendiente");
+  // Con la altura, anotar_ficha no dice nada más.
+  const d = contexto({ trabajo: "fachada" as FichaSofia["trabajo"] });
+  assert.doesNotMatch((await ejecutarHerramientaSofia("anotar_ficha", { direccion: "Lavalle 1234, CABA" }, d)).contenido as string, /falta la altura/);
+});
+
+test("si dice que no tiene mail o no sabe la altura, no se le vuelve a pedir; a un cliente de antes, el mail no", async () => {
+  const c = contexto({ trabajo: "fachada" as FichaSofia["trabajo"], direccion: "Agronomía, CABA", mail: null });
+  await ejecutarHerramientaSofia("anotar_ficha", { sin_mail: true, no_sabe_altura: true }, c);
+  const r = JSON.parse((await ejecutarHerramientaSofia("pedir_tecnico", { motivo: "trabajo_no_facil", resumen: "Fachada" }, c)).contenido as string);
+  assert.equal(r.estado, "pendiente");
+  const viejo = contexto({ trabajo: "fachada" as FichaSofia["trabajo"], direccion: "Los Aromos 1234", mail: null, origen: { via: "ya_cliente", detalle: null } });
+  const rv = JSON.parse((await ejecutarHerramientaSofia("pedir_tecnico", { motivo: "trabajo_no_facil", resumen: "Fachada" }, viejo)).contenido as string);
+  assert.equal(rv.estado, "pendiente");
+});
+
+test("la bandeja fácil sin mail: lo pide una vez más antes de cotizar", async () => {
+  const c = contexto({ ...MARCELA, mail: null });
+  const r1 = JSON.parse((await ejecutarHerramientaSofia("preparar_cotizacion_facil", {}, c)).contenido as string);
+  assert.equal(r1.estado, "faltan_datos");
+  assert.match(r1.preguntar.join(" "), /formalizamos por mail/);
+  const r2 = JSON.parse((await ejecutarHerramientaSofia("preparar_cotizacion_facil", {}, c)).contenido as string);
+  assert.equal(r2.estado, "pendiente");
 });
 
 // ── El alquiler simple (alquiler-simple-propuesta.md, cerrada con JS el 12/11) ─────────
@@ -265,6 +317,23 @@ const PALERMO = {
 } as const;
 
 const sinNumero = (t: string) => t.replace(/#\d+/g, "#N");
+
+test("cotizar_alquiler_simple: sin mail, lo pide una vez más con el porqué cuando ya está todo lo demás (JS, 02/12)", async () => {
+  const c = contexto({ nombre: "Marcela Ríos", mail: null });
+  const o1 = JSON.parse((await ejecutarHerramientaSofia("cotizar_alquiler_simple", PALERMO, c)).contenido);
+  assert.equal(o1.estado, "faltan_datos");
+  assert.equal(o1.preguntar.length, 1);
+  assert.match(o1.preguntar[0], /formalizamos por mail/);
+  assert.equal(c.mundo.pendientes.length, 0);
+  const o2 = JSON.parse((await ejecutarHerramientaSofia("cotizar_alquiler_simple", {}, c)).contenido);
+  assert.equal(o2.estado, "pendiente");
+  // Si lo retira en el depósito, la altura de la obra no se pide.
+  const d = contexto({ nombre: "Marcela Ríos", direccion: "Palermo, CABA" });
+  const { direccion: _d, ...sinDireccion } = PALERMO;
+  void _d;
+  const od = JSON.parse((await ejecutarHerramientaSofia("cotizar_alquiler_simple", { ...sinDireccion, retira_en_deposito: true, franja: "tarde" }, d)).contenido);
+  assert.equal(od.estado, "pendiente", JSON.stringify(od));
+});
 
 test("cotizar_alquiler_simple: el ejemplo de Palermo queda pendiente en el carril «alquiler», con el contrato de la tarjeta y sin plata para el modelo", async () => {
   const c = contexto({ nombre: "Marcela Ríos" });

@@ -86,7 +86,8 @@ export function crearMundo(o: { perfil?: string | null; estado?: EstadoCharla; c
       telefono: "5491155550000",
       nombrePerfil: o.perfil === undefined ? "Marcela Ríos" : o.perfil,
       estado: o.estado ?? "bot",
-      ficha: { ...fichaSofiaVacia(), telefono: "5491155550000", ...o.ficha },
+      // Con el mail ya dado: el control del mail y la altura (02/12) tiene sus propias pruebas.
+      ficha: { ...fichaSofiaVacia(), telefono: "5491155550000", mail: "cliente@ejemplo.com", ...o.ficha },
       ultimoEntranteAt: null,
       iaLeidoHasta: null,
       iaSaludoAt: null,

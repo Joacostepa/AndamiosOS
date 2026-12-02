@@ -7,6 +7,7 @@
 Para retomar, decí: «Leé docs/sofia/handoff.md y seguimos con el CRM de WhatsApp».
 
 **Para seguir (02/12):**
+- Ver en charlas nuevas que Tomás pregunte para cuándo arrancan (prompt `tomas-2026-12-02-para-cuando-sin-factura`), que «la semana que viene» quede como «en los próximos días» (en la prueba con el modelo salió «este mes»; se ajustó la descripción y no se volvió a probar) y cuántas bandejas fáciles siguen saliendo solas con la regla nueva de fechas.
 - Que JS pruebe en la bandeja el buscador y «Ver más» en las cerradas (ver abajo, «02/12: buscar en todas las charlas»).
 - Ver en charlas nuevas cómo pide Tomás el mail y la altura de la obra (prompt `tomas-2026-12-02-mail-y-altura`): que lo pida bien, una vez más como mucho, y que no trabe nada. Medirlo en 1 o 2 semanas con la consulta de abajo (antes: 10 de 105 charlas con mail; unas 50 sin dirección o sin altura).
 - Si JS quiere que sin mail el presupuesto no salga, hoy sale igual: se cambia en `reclamarDatos` (herramientas.ts).
@@ -23,6 +24,13 @@ Para retomar, decí: «Leé docs/sofia/handoff.md y seguimos con el CRM de Whats
 - Preguntarle a JS si el «¡» de apertura («¡Buen día!») también se saca: por ahora sólo se sacó el «¿».
 - El modo «en espera» del 24/11 todavía no se vio con charlas reales.
 - La asignación #1060 (escalera para comprar, Córdoba) quedó esperando el OK: hay que contestarle al cliente que no vendemos escaleras y descartarla. Preguntarle a JS si alquilamos escaleras; si no, sumarlas a «lo único que no alquilamos».
+
+**02/12: para cuándo arrancan, y el DNI o el CUIT sin «para la factura».** JS: «consultar para cuándo están proyectando los trabajos, muchas veces el cliente no responde y esa información es clave para determinar la urgencia del presupuesto»; y en una charla Tomás pidió el CUIT «para la factura», cuando la factura recién se hace si aprueba.
+- Prompt: sección «Para cuándo»: en todo lo que cotiza el equipo (bandeja, fachada, apuntalamiento, interiores, industria, eventos, gama alta; en eventos, la fecha del evento) pregunta para cuándo arrancan, junto con el tiempo de obra («Para cuándo tienen pensado arrancar, y cuánto calculan que dura la obra?»). En el alquiler simple no (ya pregunta el día de entrega). Si no contesta, una vez más; si no sabe, no insiste; no promete fechas. Va en el resumen. El DNI o el CUIT: opcionales, «para dejar los datos cargados, así si avanzás ya está todo listo», nunca «para la factura».
+- Ficha: `inicio = { cuando, plazo, at }` (como lo dijo; esta_semana = próximos 10 días, este_mes, mas_adelante, no_sabe; cuándo lo dijo). anotar_ficha `cuando_arranca` y `plazo_inicio`. `reclamarDatos(…, { conInicio: true })` lo pide una vez más antes de la bandeja fácil y de pedir_tecnico. Tipos y `inicioCercano` en vista.ts.
+- Bandeja fácil (facil.ts): antes, cualquier fecha del cliente la sacaba de fácil. Ahora, con `inicio` anotado, una fecha suelta («en marzo») no la frena; sí arrancar en los próximos días, «urgente», «cuanto antes» o «cuándo lo arman» (`FECHA_QUE_IGUAL_FRENA`). Sin `inicio`, como antes.
+- Bandeja: pastilla «Arranca pronto» (roja, vale 14 días desde que lo dijo) o «Arranca este mes» (ámbar, 35 días) en la lista y en la charla; renglón «Arranca: … (…, dicho el dd/mm)» en el encabezado; «Para cuándo arranca» en Copiar para Slack y el link compartido; las que arrancan pronto y esperan a una persona van arriba (`esPrioritaria`).
+- Probado con el modelo real (fachada: lo preguntó, «no sé todavía» → no insistió y fue al resumen; bandeja: lo preguntó con el tiempo de obra; consorcio: «pasame el CUIT del consorcio y te dejo los datos cargados, así si avanzan ya está todo listo. Es opcional»). **En producción desde el 02/12.**
 
 **02/12: buscar en todas las charlas y ver todas las cerradas.** JS: «las cerradas siempre terminan marcando 60, tampoco me deja bajar para ver anteriores» y «una barra de búsqueda para buscar entre todas las conversaciones». La lista traía todas las abiertas y sólo las últimas 60 cerradas (`CERRADAS_EN_LISTA`), y el contador contaba ésas (había 112).
 - Cerradas: `listarCharlas(db, cuantasCerradas)` devuelve también `totalCerradas` (count exact); el contador muestra el total y al final de la lista «Ver más (N anteriores)» suma de a 60 (`?cerradas=N` en GET /conversaciones, hasta 2000; `useCharlas(cerradas)` con `keepPreviousData`).

@@ -1,12 +1,16 @@
 # Handoff: CRM con Tomás (antes Sofía), el agente de WhatsApp para clientes
 
-**Actualizado el 30/11/2026.** **Desde el 17/10 el agente se llama Tomás** (JS eligió una voz de hombre para el saludo con audio). La carpeta, los nombres internos del código (`atenderConSofia`, `FichaSofia`…) y la historia de abajo siguen diciendo Sofía.
+**Actualizado el 02/12/2026.** **Desde el 17/10 el agente se llama Tomás** (JS eligió una voz de hombre para el saludo con audio). La carpeta, los nombres internos del código (`atenderConSofia`, `FichaSofia`…) y la historia de abajo siguen diciendo Sofía.
 
  El estado de abajo es el vigente. La historia del 12/10 está más abajo, en «Historia: la charla del 12/10».
 
 Para retomar, decí: «Leé docs/sofia/handoff.md y seguimos con el CRM de WhatsApp».
 
-**Para seguir (30/11):**
+**Para seguir (02/12):**
+- Ver en charlas nuevas cómo pide Tomás el mail y la altura de la obra (prompt `tomas-2026-12-02-mail-y-altura`): que lo pida bien, una vez más como mucho, y que no trabe nada. Medirlo en 1 o 2 semanas con la consulta de abajo (antes: 10 de 105 charlas con mail; unas 50 sin dirección o sin altura).
+- Si JS quiere que sin mail el presupuesto no salga, hoy sale igual: se cambia en `reclamarDatos` (herramientas.ts).
+
+**De antes (30/11):**
 - Que JS pruebe «Mejorar con IA» en la bandeja (las chispas a la izquierda de mandar) y diga si el tono le cierra.
 - Que JS confirme que el audio grabado desde la bandeja llega (arreglo `399bee8`, ver abajo). Si falla de nuevo, probar variantes por la API con la ventana abierta en el número de JS, nunca en la charla de un cliente.
 - Ver en charlas nuevas que Tomás ya no diga «no puedo ver el video» ni «no puedo abrir el link» (prompt `tomas-2026-11-26-nunca-no-puedo-ver`).
@@ -18,6 +22,11 @@ Para retomar, decí: «Leé docs/sofia/handoff.md y seguimos con el CRM de Whats
 - Preguntarle a JS si el «¡» de apertura («¡Buen día!») también se saca: por ahora sólo se sacó el «¿».
 - El modo «en espera» del 24/11 todavía no se vio con charlas reales.
 - La asignación #1060 (escalera para comprar, Córdoba) quedó esperando el OK: hay que contestarle al cliente que no vendemos escaleras y descartarla. Preguntarle a JS si alquilamos escaleras; si no, sumarlas a «lo único que no alquilamos».
+
+**02/12: el mail con el porqué y la dirección con altura** (prompt `tomas-2026-12-02-mail-y-altura`). JS: el mail es un dato importante y hay que pedirlo de muy buena forma, aclarando que el presupuesto se formaliza por correo (y que igual sale por WhatsApp); la dirección de la obra tiene que tener la numeración exacta, porque con la calle sola no se encuentra la obra para medirla, y si no la pasa, que la vuelva a pedir. Lo que había: en las 3 semanas anteriores, 10 de 105 charlas dejaron mail (se pedía una vez, «si preferís no, no hay problema», y nunca si sólo quería el precio); unas 50 quedaron sin dirección o sin altura («Agronomía, CABA», «Libertad y Lavalle», «Ezeiza», «Club en Villa Domínico»).
+- Prompt: el mail se pide explicando para qué («Para formalizar el presupuesto te lo mandamos por mail: me pasás uno? Igual te lo paso también por acá»), también cuando sólo quiere el precio; el DNI y el CUIT siguen opcionales y una sola vez. Sección nueva «La dirección de la obra»: calle y altura; con un barrio, una esquina, la calle sola o un lugar, pide la altura explicando para qué («así el equipo ubica la obra en el mapa y la puede medir»); en una esquina, la altura de una de las calles; en un barrio cerrado, club o predio, la dirección de la entrada y el lote. No aplica si retira en el depósito ni si no es un pedido.
+- Servidor (herramientas.ts): `tieneAltura` (un número en la dirección; «9 de Julio» no cuenta) y `reclamarDatos`. Antes de dejar pendiente una bandeja fácil, un alquiler simple o un pedir_tecnico, si falta el mail o la altura devuelve `faltan_datos` con la pregunta y el porqué, UNA vez (queda en `ficha.reclamados`); la segunda llamada sigue aunque no los haya dado. anotar_ficha avisa si la dirección que guarda no tiene altura, y acepta `sin_mail` y `no_sabe_altura` (el cliente no tiene o no sabe: no se le pide más). Al que ya es cliente no se le pide el mail. El aviso de cada turno marca «(falta la altura)» y lo que ya se pidió.
+- Probado con el modelo real en dos charlas simuladas (fachada en «Agronomía» sin altura: la pidió con el porqué, no insistió cuando no la sabía, pidió el mail y lo anotó; alquiler «sólo el precio»: pidió el mail, el cliente no quiso y siguió). Para medir: `ficha->>'mail'` y `ficha->>'direccion' ~ '\d'` en `cli_conversaciones` de los últimos días. **En producción desde el 02/12.**
 
 **30/11: «Mejorar con IA» en la caja de la bandeja** (JS: «mejorar el texto escrito con IA antes de enviarlo… siempre utilizando el tono cercano que viene utilizando Tomás»). Con texto en la caja aparece un botón con chispas a la izquierda de mandar: reescribe el borrador (ortografía, puntuación, orden, el tono de Tomás, de vos o de usted según el cliente, sin «¿») usando los últimos 20 mensajes de la charla de contexto, y la propuesta queda en la caja con «Volver a mi texto». No manda nada. Reglas: no agrega, cambia ni saca datos (precios, fechas, horarios, medidas, promesas), no firma como Tomás, no completa un borrador cortado. Código: `mejorar-texto.ts` (prompt `SISTEMA_MEJORAR`, Opus 5.5 con esfuerzo bajo y salida estructurada, ~2 s), ruta `POST …/conversaciones/:id/mejorar` (bandeja en «editar»), `useMejorarTexto`, `caja-respuesta.tsx`. Probado contra la API con borradores de ejemplo. **En producción desde el 30/11** (`b8369c5`); falta verlo en la bandeja con la sesión de JS. No suma al tope de gasto de Tomás.
 

@@ -3,6 +3,44 @@
 
 export type EstadoCharla = "bot" | "espera_ok" | "humano" | "derivada" | "cerrada";
 
+/**
+ * Para cuándo piensan arrancar la obra (JS, 02/12: «esa información es clave para determinar la
+ * urgencia del presupuesto»). `cuando`: como lo dijo el cliente; `plazo`: cómo lo leyó Tomás el
+ * día `at` («esta semana» dicho hace un mes ya no es urgente).
+ */
+export type PlazoInicio = "esta_semana" | "este_mes" | "mas_adelante" | "no_sabe";
+export type InicioObra = { cuando: string; plazo: PlazoInicio; at: string };
+
+export const PLAZOS_INICIO: Record<PlazoInicio, string> = {
+  esta_semana: "en los próximos días",
+  este_mes: "en las próximas semanas",
+  mas_adelante: "en más de un mes",
+  no_sabe: "todavía no sabe",
+};
+
+/** Lo guardado en la ficha → InicioObra, o null si no está o está roto. */
+export function leerInicio(g: unknown): InicioObra | null {
+  if (!g || typeof g !== "object") return null;
+  const i = g as Partial<InicioObra>;
+  if (typeof i.cuando !== "string" || typeof i.at !== "string" || !i.plazo || !(i.plazo in PLAZOS_INICIO)) return null;
+  return { cuando: i.cuando, plazo: i.plazo, at: i.at };
+}
+
+/**
+ * Si arrancan pronto, contando desde que lo dijo: «en los próximos días» vale 14 días y «en las
+ * próximas semanas» 35 (después ya pasó o no se sabe). null si no apura.
+ */
+export function inicioCercano(inicio: InicioObra | null | undefined, ahora = Date.now()): "esta_semana" | "este_mes" | null {
+  if (!inicio) return null;
+  const dias = (ahora - Date.parse(inicio.at)) / 86_400_000;
+  if (inicio.plazo === "esta_semana" && dias <= 14) return "esta_semana";
+  if (inicio.plazo === "este_mes" && dias <= 35) return "este_mes";
+  return null;
+}
+
+/** «dicho el 02/12». */
+export const diaDe = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+
 export type CharlaListada = {
   id: string;
   telefono: string;
@@ -24,6 +62,8 @@ export type CharlaListada = {
   tarea: string | null;
   /** La pareja asignada (técnico y vendedora), por nombre de pila. */
   pareja?: { tecnico: string | null; asistente: string | null } | null;
+  /** Para cuándo piensan arrancar (de la ficha). */
+  inicio?: InicioObra | null;
   /** En la búsqueda: dónde apareció lo buscado, si no es el nombre (un mensaje, la dirección…). */
   coincidencia?: string | null;
 };
@@ -116,8 +156,10 @@ const MOTIVOS_PRIORITARIOS = /Urgente|Quiere avanzar/;
  * Espera a una persona y no puede esperar: gama alta, un desprendimiento o un cliente que quiere
  * avanzar (análisis de chats, D3: la demora es la causa de pérdida que más se podría evitar).
  */
-export function esPrioritaria(c: Pick<CharlaListada, "estado" | "segmento" | "motivo">): boolean {
+export function esPrioritaria(c: Pick<CharlaListada, "estado" | "segmento" | "motivo" | "inicio">): boolean {
   if (gamaAltaEsperando(c)) return true;
+  // Arrancan esta semana y esperan a una persona (JS, 02/12: la urgencia del presupuesto).
+  if ((c.estado === "derivada" || c.estado === "espera_ok") && inicioCercano(c.inicio) === "esta_semana") return true;
   return (c.estado === "derivada" || c.estado === "espera_ok") && MOTIVOS_PRIORITARIOS.test(c.motivo ?? "");
 }
 

@@ -11,7 +11,7 @@ import { datosDelPedido } from "./aprobacion-alquiler.ts";
 import { metros, textoFranja } from "./alquiler-simple.ts";
 import type { BanderaIA } from "./facil.ts";
 import { ORIGENES, type FichaSofia } from "./herramientas.ts";
-import { pastilla, telefonoLegible, type CharlaListada, type ItemHilo } from "./vista.ts";
+import { PLAZOS_INICIO, diaDe, pastilla, telefonoLegible, type CharlaListada, type ItemHilo } from "./vista.ts";
 
 /** Cuánto dura el link de cada archivo (los de Storage son privados). */
 export const LINKS_DIAS = 30;
@@ -151,6 +151,7 @@ export function filasServicio(d: DatosSlack): FilaFicha[] {
   const out = renglones([
     ["Qué pide", f.trabajo ? TRABAJO[f.trabajo] ?? f.trabajo : null],
     ["Para qué", f.tarea],
+    ["Para cuándo arranca", f.inicio ? `${f.inicio.cuando} (${PLAZOS_INICIO[f.inicio.plazo]}, dicho el ${diaDe(f.inicio.at)})` : null],
   ]);
   if (f.trabajo === "bandeja" || f.alturaBandeja || f.necesitaAndamio !== null || f.cubreTodoElFrente !== null) {
     out.push(...renglones([

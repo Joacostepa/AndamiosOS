@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Gem } from "lucide-react";
+import { CalendarClock, Gem } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { pastilla, type CharlaListada, type Tono } from "@/lib/clientes/vista";
+import { inicioCercano, pastilla, type CharlaListada, type Tono } from "@/lib/clientes/vista";
 import { textoVentana, ventana } from "@/lib/clientes/ventana";
 
 // Las pastillas de la bandeja (docs/sofia/crm-propuesta.md §7): el estado de la charla y
@@ -37,6 +37,17 @@ export function PastillaGamaAlta({ segmento }: { segmento: CharlaListada["segmen
   return (
     <Pastilla tono="gama" className="font-semibold">
       <Gem className="size-3" aria-hidden /> Gama alta
+    </Pastilla>
+  );
+}
+
+/** Arrancan pronto (JS, 02/12): la urgencia del presupuesto. Sólo si es esta semana o este mes. */
+export function PastillaInicio({ inicio, ahora }: { inicio: CharlaListada["inicio"]; ahora: number }) {
+  const cerca = inicioCercano(inicio, ahora);
+  if (!cerca) return null;
+  return (
+    <Pastilla tono={cerca === "esta_semana" ? "rojo" : "ambar"} className="font-semibold">
+      <CalendarClock className="size-3" aria-hidden /> {cerca === "esta_semana" ? "Arranca pronto" : "Arranca este mes"}
     </Pastilla>
   );
 }

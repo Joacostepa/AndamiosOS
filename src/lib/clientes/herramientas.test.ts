@@ -309,6 +309,35 @@ test("la bandeja fácil sin mail: lo pide una vez más antes de cotizar", async 
   assert.equal(r2.estado, "pendiente");
 });
 
+test("para cuándo arrancan: anotar_ficha lo guarda, y si falta se pregunta una vez más antes de dejarlo pendiente (JS, 02/12)", async () => {
+  const c = contexto({ trabajo: "fachada" as FichaSofia["trabajo"], direccion: "Los Aromos 1234", inicio: null });
+  const r1 = JSON.parse((await ejecutarHerramientaSofia("pedir_tecnico", { motivo: "trabajo_no_facil", resumen: "Fachada" }, c)).contenido as string);
+  assert.equal(r1.estado, "faltan_datos");
+  assert.match(r1.preguntar[0], /para cuándo tienen pensado arrancar.*qué tan urgente es el presupuesto/);
+  await ejecutarHerramientaSofia("anotar_ficha", { cuando_arranca: "la semana que viene", plazo_inicio: "esta_semana" }, c);
+  assert.equal(c.ficha.inicio?.cuando, "la semana que viene");
+  assert.equal(c.ficha.inicio?.plazo, "esta_semana");
+  assert.match(c.ficha.inicio?.at ?? "", /^\d{4}-\d{2}-\d{2}T/);
+  const r2 = JSON.parse((await ejecutarHerramientaSofia("pedir_tecnico", { motivo: "trabajo_no_facil", resumen: "Fachada" }, c)).contenido as string);
+  assert.equal(r2.estado, "pendiente");
+  // Si no contesta, la segunda vez sigue igual.
+  const d = contexto({ trabajo: "fachada" as FichaSofia["trabajo"], direccion: "Los Aromos 1234", inicio: null });
+  await ejecutarHerramientaSofia("pedir_tecnico", { motivo: "trabajo_no_facil", resumen: "Fachada" }, d);
+  assert.equal(JSON.parse((await ejecutarHerramientaSofia("pedir_tecnico", { motivo: "trabajo_no_facil", resumen: "Fachada" }, d)).contenido as string).estado, "pendiente");
+});
+
+test("la bandeja fácil: «en marzo» ya anotado no la frena; arrancar esta semana o pedir apuro sí (JS, 02/12)", async () => {
+  const marzo = contexto({ ...MARCELA, mensajesCliente: ["Arrancamos en marzo"], inicio: { cuando: "en marzo", plazo: "mas_adelante", at: "2026-12-02T13:00:00Z" } });
+  assert.equal(JSON.parse((await ejecutarHerramientaSofia("preparar_cotizacion_facil", {}, marzo)).contenido as string).estado, "pendiente");
+  // Sin «para cuándo» anotado, la fecha suelta sigue frenando como antes.
+  const sinInicio = contexto({ ...MARCELA, mensajesCliente: ["Arrancamos en marzo"], inicio: null, reclamados: ["inicio"] });
+  assert.equal(JSON.parse((await ejecutarHerramientaSofia("preparar_cotizacion_facil", {}, sinInicio)).contenido as string).estado, "no_es_facil");
+  const ya = contexto({ ...MARCELA, mensajesCliente: ["Arrancamos el lunes"], inicio: { cuando: "el lunes", plazo: "esta_semana", at: "2026-12-02T13:00:00Z" } });
+  assert.equal(JSON.parse((await ejecutarHerramientaSofia("preparar_cotizacion_facil", {}, ya)).contenido as string).estado, "no_es_facil");
+  const apuro = contexto({ ...MARCELA, mensajesCliente: ["En marzo, pero es urgente"], inicio: { cuando: "en marzo", plazo: "mas_adelante", at: "2026-12-02T13:00:00Z" } });
+  assert.equal(JSON.parse((await ejecutarHerramientaSofia("preparar_cotizacion_facil", {}, apuro)).contenido as string).estado, "no_es_facil");
+});
+
 // ── El alquiler simple (alquiler-simple-propuesta.md, cerrada con JS el 12/11) ─────────
 
 /** El ejemplo de la §5: pintar una pared de patio hasta 5 m en Palermo, piso liso, espacio de sobra. */

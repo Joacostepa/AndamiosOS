@@ -24,6 +24,7 @@ import { validarCuit } from "../cotizador/cuit.ts";
 import type { ConsultaLote } from "../catastro/caba.ts";
 import type { Tarifas } from "../cotizador/tipos.ts";
 import { frenteDelLote } from "../asistente/borrador.ts";
+import { PLAZOS_INICIO, leerInicio } from "./vista.ts";
 import { armarBorradorFacil, esFacil, fichaVacia, type BanderaIA, type ContextoFacil, type FichaCliente, type ParametrosFacil, escanearPalabras } from "./facil.ts";
 import type { Asignacion } from "./asignacion.ts";
 import { epigrafeReferencia, TIPOS_REFERENCIA, type ResultadoReferencia, type TipoReferencia } from "./referencias.ts";
@@ -78,7 +79,7 @@ export type FichaSofia = FichaCliente & {
   reclamados?: DatoReclamado[];
 };
 
-export type DatoReclamado = "mail" | "altura";
+export type DatoReclamado = "mail" | "altura" | "inicio";
 
 /**
  * Dónde se entrega el alquiler simple, como lo resolvió el servidor (USIG): el barrio en CABA, la
@@ -171,6 +172,7 @@ export function leerFicha(guardada: unknown, telefono: string | null): FichaSofi
   if (f.segmento !== "gama_alta") f.segmento = null;
   f.alquiler = leerAlquiler(f.alquiler);
   f.reclamados = Array.isArray(f.reclamados) ? f.reclamados : [];
+  f.inicio = leerInicio(f.inicio);
   return f;
 }
 
@@ -190,6 +192,9 @@ export function tieneAltura(direccion: string | null | undefined): boolean {
 const PEDIR_ALTURA =
   "la dirección exacta de la obra: calle y altura (el número), y el barrio o la localidad. Pedísela con amabilidad y explicale para qué: así el equipo ubica la obra en el mapa y la puede medir (en el alquiler, también para el flete). Si es una esquina, la altura de una de las dos calles; si es un barrio cerrado, un club o un predio, la dirección de la entrada (y el lote, si tiene). Si dice que todavía no la sabe o no la quiere dar, anotar_ficha con no_sabe_altura y seguí.";
 
+const PEDIR_INICIO =
+  "para cuándo tienen pensado arrancar la obra (o el trabajo, o la fecha del evento). Preguntalo con naturalidad, en una línea («Para cuándo tienen pensado arrancar?»): con eso el equipo sabe qué tan urgente es el presupuesto. Anotalo con anotar_ficha (cuando_arranca y plazo_inicio); si todavía no sabe, plazo_inicio no_sabe y seguí.";
+
 const PEDIR_MAIL =
   "el mail, para el presupuesto formal. Pedíselo con amabilidad y explicale por qué: el presupuesto lo formalizamos por mail, y además se lo pasás por acá («Para formalizar el presupuesto te lo mandamos por mail: me pasás uno? Igual te lo paso también por acá»). Si ya se lo habías pedido, decilo con otras palabras. Si dice que no tiene o no lo quiere dar, anotar_ficha con sin_mail y seguí.";
 
@@ -198,9 +203,14 @@ const PEDIR_MAIL =
  * UNA vez más (JS, 02/12) y queda marcado para no volver a frenar. Nunca traba el pedido: la
  * segunda vez que se llama, sigue aunque no los haya dado.
  */
-export function reclamarDatos(ficha: FichaSofia, { conDireccion }: { conDireccion: boolean }): string[] {
+export function reclamarDatos(ficha: FichaSofia, { conDireccion, conInicio = false }: { conDireccion: boolean; conInicio?: boolean }): string[] {
   const reclamados = (ficha.reclamados ??= []);
   const pedir: string[] = [];
+  // Para cuándo (JS, 02/12): en lo que cotiza el equipo; el alquiler simple ya pregunta la fecha.
+  if (conInicio && !ficha.inicio && !reclamados.includes("inicio")) {
+    pedir.push(PEDIR_INICIO);
+    reclamados.push("inicio");
+  }
   if (conDireccion && !tieneAltura(ficha.direccion) && !reclamados.includes("altura")) {
     pedir.push(PEDIR_ALTURA);
     reclamados.push("altura");
@@ -305,6 +315,9 @@ const esquemaFicha = z.object({
   contacto: texto(80).optional().describe("Cómo se llama la persona que te escribe, como lo dijo («Francisco Gutiérrez»). No es lo mismo que a nombre de quién va el presupuesto."),
   mail: z.string().trim().email().max(120).optional().describe("El mail que dio el cliente (para mandarle el presupuesto formal)."),
   sin_mail: z.literal(true).optional().describe("true si el cliente dijo que no tiene mail o que no lo quiere dar: no se lo vuelvas a pedir."),
+  cuando_arranca: texto(120).optional().describe("Para cuándo piensan arrancar la obra o el trabajo (o la fecha del evento), como lo dijo el cliente: «la semana que viene», «en marzo», «cuando apruebe el consorcio». Va con plazo_inicio."),
+  plazo_inicio: z.enum(["esta_semana", "este_mes", "mas_adelante", "no_sabe"]).optional()
+    .describe("Contando desde hoy: esta_semana (ya, esta semana o la que viene: en los próximos 10 días) · este_mes (en 2 a 5 semanas) · mas_adelante (en más de un mes) · no_sabe (todavía no sabe: depende de un permiso, del consorcio…)."),
   no_sabe_altura: z.literal(true).optional().describe("true si el cliente dijo que todavía no sabe la dirección exacta (la altura) o que no la quiere dar: no se la vuelvas a pedir."),
   dni: z.string().trim().regex(/^\d{1,2}\.?\d{3}\.?\d{3}$/, "Un DNI tiene 7 u 8 dígitos.").optional()
     .describe("El DNI de una persona física (7 u 8 dígitos, con o sin puntos). Una empresa da el CUIT: eso va por validar_cuit."),
@@ -317,7 +330,7 @@ const esquemaFicha = z.object({
   descripcion_obra: texto(400).optional().describe("Qué trabajo es, en pocas palabras (para fachadas y otros trabajos)."),
   disponibilidad_visita: texto(200).optional().describe("Días y franjas en que puede recibir una visita, como los dijo."),
   banderas: z.array(z.enum(BANDERAS)).max(9).optional()
-    .describe("Marcá lo que veas: pide descuento, una fecha, trabajo de noche, condiciones especiales, enojo, seguridad en obra, pide una persona, sólo un tramo, otro trabajo además de la bandeja. Sólo se agregan, no se sacan."),
+    .describe("Marcá lo que veas: pide descuento, que lo armemos un día puntual o hay apuro (no la marques sólo porque dijo para cuándo arranca: eso va en cuando_arranca), trabajo de noche, condiciones especiales, enojo, seguridad en obra, pide una persona, sólo un tramo, otro trabajo además de la bandeja. Sólo se agregan, no se sacan."),
 }).strict();
 
 const esquemaCuit = z.object({ cuit: z.string().trim().min(8).max(20).describe("El CUIT o CUIL que dio el cliente.") }).strict();
@@ -391,7 +404,7 @@ const json = (o: unknown) => JSON.stringify(o);
 
 // ── anotar_ficha ───────────────────────────────────────────────────────────────────────
 
-async function anotarFicha(i: z.infer<typeof esquemaFicha>, { ficha }: ContextoHerramienta): Promise<ResultadoHerramienta> {
+async function anotarFicha(i: z.infer<typeof esquemaFicha>, { ficha, servicios }: ContextoHerramienta): Promise<ResultadoHerramienta> {
   const anotado: string[] = [];
   const poner = <K extends keyof FichaSofia>(k: K, v: FichaSofia[K] | undefined, nombre: string) => {
     if (v === undefined) return;
@@ -415,6 +428,11 @@ async function anotarFicha(i: z.infer<typeof esquemaFicha>, { ficha }: ContextoH
   if (i.sin_mail && !reclamados.includes("mail")) reclamados.push("mail");
   if (i.no_sabe_altura && !reclamados.includes("altura")) reclamados.push("altura");
   if (i.sin_mail) anotado.push("no da el mail");
+  if (i.cuando_arranca !== undefined || i.plazo_inicio !== undefined) {
+    const plazo = i.plazo_inicio ?? ficha.inicio?.plazo ?? "no_sabe";
+    ficha.inicio = { cuando: i.cuando_arranca ?? ficha.inicio?.cuando ?? PLAZOS_INICIO[plazo], plazo, at: (servicios.ahora?.() ?? new Date()).toISOString() };
+    anotado.push("para cuándo arranca");
+  }
   if (i.no_sabe_altura) anotado.push("no sabe la altura");
   poner("cubreTodoElFrente", i.cubre_todo_el_frente, "todo el frente");
   poner("metrosCliente", i.metros_cliente, "metros");
@@ -569,7 +587,7 @@ async function prepararCotizacionFacil(_i: z.infer<typeof esquemaNada>, { ficha,
   if (ficha.segmento === "gama_alta") return { contenido: json({ estado: "no_es_facil", motivos: [POR_QUE_NO.gama_alta], que_hacer: QUE_HACER_GAMA_ALTA }) };
   const falta = faltantesBandeja(ficha);
   if (falta.length) return { contenido: json({ estado: "faltan_datos", preguntar: falta }) };
-  const reclamo = reclamarDatos(ficha, { conDireccion: true });
+  const reclamo = reclamarDatos(ficha, { conDireccion: true, conInicio: true });
   if (reclamo.length) return { contenido: json({ estado: "faltan_datos", preguntar: reclamo, que_hacer: QUE_HACER_RECLAMO }) };
 
   const contexto = await servicios.contextoFacil(ficha);
@@ -1186,7 +1204,7 @@ async function pedirRetiro(i: z.infer<typeof esquemaRetiro>, { ficha, servicios 
 
 async function pedirTecnico(i: z.infer<typeof esquemaTecnico>, { ficha, servicios }: ContextoHerramienta): Promise<ResultadoHerramienta> {
   if (i.disponibilidad) ficha.visita = i.disponibilidad;
-  const reclamo = reclamarDatos(ficha, { conDireccion: true });
+  const reclamo = reclamarDatos(ficha, { conDireccion: true, conInicio: true });
   if (reclamo.length) return { contenido: json({ estado: "faltan_datos", preguntar: reclamo, que_hacer: QUE_HACER_RECLAMO }) };
   const asignacion = await servicios.asignar(ficha);
   // Para la tarjeta del equipo (nunca para el modelo): por qué una bandeja con los datos

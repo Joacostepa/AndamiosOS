@@ -2,7 +2,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { esPrioritaria, filtrar, gamaAltaEsperando, pastilla, telefonoLegible, type CharlaListada } from "./vista.ts";
+import { esPrioritaria, filtrar, gamaAltaEsperando, inicioCercano, leerInicio, pastilla, telefonoLegible, type CharlaListada } from "./vista.ts";
 
 const YO = "u-joaquin";
 const SANDRA = { id: "u-sandra", nombre: "Sandra" };
@@ -65,4 +65,18 @@ test("filtrar: los urgentes y los que quieren avanzar también van arriba mientr
   assert.deepEqual(filtrar([comun, avanza, tomada, cae, avanzaGama], "todas", YO).map((c) => c.id), [avanza.id, cae.id, avanzaGama.id, comun.id, tomada.id]);
   assert.equal(esPrioritaria(tomada), false, "si ya la tiene alguien, no espera");
   assert.equal(esPrioritaria(comun), false);
+});
+
+test("para cuándo arrancan: «en los próximos días» vale 14 días y «este mes» 35; arriba si espera a una persona (JS, 02/12)", () => {
+  const ahora = Date.parse("2026-12-02T13:00:00Z");
+  const i = (plazo: "esta_semana" | "este_mes" | "mas_adelante" | "no_sabe", at: string) => ({ cuando: "x", plazo, at });
+  assert.equal(inicioCercano(i("esta_semana", "2026-11-28T13:00:00Z"), ahora), "esta_semana");
+  assert.equal(inicioCercano(i("esta_semana", "2026-11-10T13:00:00Z"), ahora), null);
+  assert.equal(inicioCercano(i("este_mes", "2026-11-10T13:00:00Z"), ahora), "este_mes");
+  assert.equal(inicioCercano(i("mas_adelante", "2026-12-02T13:00:00Z"), ahora), null);
+  assert.equal(leerInicio({ cuando: "x", plazo: "cualquiera", at: "2026" }), null);
+  assert.equal(leerInicio(null), null);
+  const urgente = { estado: "espera_ok" as const, segmento: null, motivo: "cotización #1", inicio: i("esta_semana", new Date().toISOString()) };
+  assert.equal(esPrioritaria(urgente), true);
+  assert.equal(esPrioritaria({ ...urgente, estado: "bot" as const }), false);
 });

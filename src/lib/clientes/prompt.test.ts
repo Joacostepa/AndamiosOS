@@ -122,7 +122,7 @@ test("el aviso del turno: las indicaciones de gama alta sólo cuando la charla l
   assert.match(alta, /Cliente de gama alta \(multidireccional, una marca de sistema/);
   assert.match(alta, /más técnico y cuidado/);
   assert.match(alta, /de usted si él escribe de usted/);
-  assert.match(alta, /superficie o metros, altura, para qué es la estructura, plazo, si la arma ABA/);
+  assert.match(alta, /superficie o metros, altura, para qué es la estructura, para cuándo arrancan, plazo, si la arma ABA/);
   assert.match(alta, /planos o necesitan memoria de cálculo/);
   assert.match(alta, /Nunca prepares una cotización fácil/);
   assert.match(alta, /derivar_a_persona con el motivo gama_alta/);
@@ -137,7 +137,7 @@ test("el prompt tiene lo que salió del análisis de los chats (aprobado por JS 
     /Esa publicación no es de ABA/,
     /Los datos para el alta van al final, cuando ya entendiste el trabajo y la obra: nunca antes/,
     /Lo arman ustedes, o necesitás que lo armemos\?/,
-    /Cuánto tiempo calculan que dura la obra/,
+    /cuánto tiempo calculan que dura la obra/,
     /YA ARMADA por ABA/,
     /Está bien así\?/,
   ]) assert.match(INSTRUCCIONES, regla);
@@ -156,7 +156,7 @@ test("las frases fijas nuevas del prompt pasan el filtro de salida", () => {
 });
 
 test("el bloque del alquiler simple: §3, §6 y §7, sin montos ni porcentajes, adentro del bloque fijo", () => {
-  assert.equal(VERSION_PROMPT, "tomas-2026-12-02-mail-y-altura");
+  assert.equal(VERSION_PROMPT, "tomas-2026-12-02-para-cuando");
   assert.ok(INSTRUCCIONES.includes(ALQUILER_SIMPLE), "va en el bloque con caché, igual para todas las charlas");
   for (const regla of [
     /Qué trabajo van a hacer y hasta qué altura/,
@@ -262,6 +262,19 @@ test("los datos del cliente (JS, 16/11 y 02/12): el mail con el porqué y una ve
   assert.match(r, /DNI: ya lo dio/);
   assert.doesNotMatch(r, /30123456/);
   assert.match(r, /Cómo nos conoció: Google o la web/);
+});
+
+test("para cuándo arrancan (JS, 02/12): se pregunta en el relevamiento, una vez más si no contesta, y va al aviso", () => {
+  assert.match(INSTRUCCIONES, /# Para cuándo/);
+  assert.match(INSTRUCCIONES, /con eso el equipo sabe qué tan urgente es el presupuesto/);
+  assert.match(INSTRUCCIONES, /«Para cuándo tienen pensado arrancar, y cuánto calculan que dura la obra\?»/);
+  assert.match(INSTRUCCIONES, /En el alquiler simple no: ahí ya preguntás el día de entrega/);
+  assert.match(INSTRUCCIONES, /no le prometas fechas de armado/);
+  assert.match(INSTRUCCIONES, /4\. Para cuándo piensan arrancar y cuánto tiempo calculan que dura la obra/);
+  const con = resumenFicha({ ...fichaSofiaVacia(), inicio: { cuando: "la semana que viene", plazo: "esta_semana", at: "2026-12-02T13:00:00Z" } }).join("\n");
+  assert.match(con, /Para cuándo arranca: la semana que viene \(en los próximos días, dicho el 02\/12\)/);
+  const preguntado = resumenFicha({ ...fichaSofiaVacia(), reclamados: ["inicio"] }).join("\n");
+  assert.match(preguntado, /Para cuándo arranca: ya se lo preguntaste/);
 });
 
 test("la dirección de la obra, exacta: calle y altura, y se vuelve a pedir una vez (JS, 02/12)", () => {

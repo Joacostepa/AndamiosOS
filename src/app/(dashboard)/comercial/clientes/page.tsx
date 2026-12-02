@@ -14,9 +14,9 @@ import { TarjetasAprobacion } from "@/components/clientes/tarjeta-aprobacion";
 import { AsignarCharla, textoPareja } from "@/components/clientes/asignar-charla";
 import { BotonNotificaciones } from "@/components/clientes/notificaciones";
 import { CompartirLink } from "@/components/clientes/compartir-link";
-import { PastillaEstado, PastillaGamaAlta, PastillaVentana, useAhora } from "@/components/clientes/pastillas";
+import { PastillaEstado, PastillaGamaAlta, PastillaInicio, PastillaVentana, useAhora } from "@/components/clientes/pastillas";
 import { useAprobaciones, useBorrarCharla, useCambiarEstado, useCharla, useCharlas, usePrefetchCharla } from "@/hooks/use-clientes-whatsapp";
-import { telefonoLegible, type Filtro, type ItemHilo } from "@/lib/clientes/vista";
+import { PLAZOS_INICIO, diaDe, telefonoLegible, type Filtro, type ItemHilo } from "@/lib/clientes/vista";
 
 // Comercial → WhatsApp de clientes (docs/sofia/crm-propuesta.md §7, etapa 0).
 //
@@ -309,11 +309,18 @@ const Charla = memo(function Charla({ id, ahora, onVolver }: { id: string; ahora
         <div className="flex flex-wrap items-center gap-1.5 pt-1 pb-0.5 lg:pl-0">
           <PastillaGamaAlta segmento={c.segmento} />
           <PastillaEstado charla={c} yo={d.yo} />
+          {c.estado !== "cerrada" && <PastillaInicio inicio={c.inicio} ahora={ahora} />}
           {c.estado !== "cerrada" && <PastillaVentana ultimoEntranteAt={c.ultimoEntranteAt} ahora={ahora} />}
         </div>
         {c.tarea && (
           <p className="truncate pb-0.5 text-[13px] text-muted-foreground" title={c.tarea}>
             <span className="font-medium text-foreground">Trabajo:</span> {c.tarea}
+          </p>
+        )}
+        {c.inicio && (
+          <p className="truncate pb-0.5 text-[13px] text-muted-foreground" title={c.inicio.cuando}>
+            <span className="font-medium text-foreground">Arranca:</span> {c.inicio.cuando}{" "}
+            <span className="opacity-80">({PLAZOS_INICIO[c.inicio.plazo]}, dicho el {diaDe(c.inicio.at)})</span>
           </p>
         )}
         {c.pareja && (

@@ -6,7 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { nivelEn, type Acceso } from "@/lib/auth/acceso";
 import { crearAlertas } from "@/lib/alertas/servicio";
 import { avisarPush } from "./push";
-import type { AdjuntoVista, CharlaListada, EstadoCharla, ItemHilo } from "./vista";
+import { leerInicio, type AdjuntoVista, type CharlaListada, type EstadoCharla, type ItemHilo } from "./vista";
 import { anotarEvento } from "./webhook";
 import { coincide, digitosDe, limpiarBusqueda, normalizar, patronFlexible, recorte } from "./busqueda";
 
@@ -21,7 +21,7 @@ const ITEMS_EN_DETALLE = 400;
 // Los dos últimos salen de la ficha (sin columna nueva): gama alta y qué trabajo va a hacer el
 // cliente. Un solo literal: así el cliente de Supabase entiende el select.
 const COLUMNAS_CHARLA =
-  "id, telefono, nombre_perfil, estado, motivo, asistente_id, ultimo_mensaje_at, ultimo_entrante_at, ultimo_resumen, sin_leer, opt_out, created_at, segmento:ficha->>segmento, tarea:ficha->>tarea, pareja_tecnico, pareja_asistente";
+  "id, telefono, nombre_perfil, estado, motivo, asistente_id, ultimo_mensaje_at, ultimo_entrante_at, ultimo_resumen, sin_leer, opt_out, created_at, segmento:ficha->>segmento, tarea:ficha->>tarea, pareja_tecnico, pareja_asistente, inicio:ficha->inicio";
 
 type FilaCharla = {
   id: string;
@@ -40,6 +40,7 @@ type FilaCharla = {
   tarea: string | null;
   pareja_tecnico: string | null;
   pareja_asistente: string | null;
+  inicio: unknown;
 };
 
 /** id → nombre de pila (y apellido si hay dos con el mismo nombre). */
@@ -69,6 +70,7 @@ function aCharla(f: FilaCharla, nombres: Map<string, string>): CharlaListada {
     segmento: f.segmento === "gama_alta" ? "gama_alta" : null,
     tarea: f.tarea?.trim() || null,
     pareja: f.pareja_tecnico || f.pareja_asistente ? { tecnico: f.pareja_tecnico, asistente: f.pareja_asistente } : null,
+    inicio: leerInicio(f.inicio),
   };
 }
 

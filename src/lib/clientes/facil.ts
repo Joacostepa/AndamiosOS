@@ -25,6 +25,7 @@ import type { FilaParametro } from "../cotizador/tarifas.ts";
 import type { Tarifas } from "../cotizador/tipos.ts";
 import { detectarPlata } from "./filtro-salida.ts";
 import { normalizar, primeraCoincidencia } from "./texto.ts";
+import type { InicioObra } from "./vista.ts";
 
 // ── Parámetros ─────────────────────────────────────────────────────────────────────────
 
@@ -131,7 +132,16 @@ export type FichaCliente = {
    * es fácil.
    */
   segmento: Segmento | null;
+  /** Para cuándo piensan arrancar (JS, 02/12). Lo anota la IA con anotar_ficha. */
+  inicio?: InicioObra | null;
 };
+
+/**
+ * Las palabras de «fecha» que siguen sacando la bandeja de fácil aunque Tomás ya haya anotado para
+ * cuándo arrancan: el apuro y pedirnos un día («cuándo lo arman?»). Una fecha suelta («en marzo»,
+ * «la semana que viene») es la respuesta a «para cuándo» y va en `inicio` (JS, 02/12).
+ */
+const FECHA_QUE_IGUAL_FRENA = /urgen|apurad|inmediat|para hoy|hoy mismo|desde hoy|hoy a la|ya mismo|cuanto antes|lo antes posible|cuando arman|cuando pueden|cuando lo arman/;
 
 export function fichaVacia(): FichaCliente {
   return {
@@ -383,7 +393,9 @@ export function esFacil(ficha: FichaCliente, contexto: ContextoFacil): Resultado
   }
 
   // F9: el escaneo del código y las banderas de la IA. Basta una.
-  const alertas = ficha.mensajesCliente.flatMap(escanearPalabras);
+  // Con «para cuándo» ya anotado, una fecha suelta no frena: frena arrancar esta semana (abajo).
+  const alertas = ficha.mensajesCliente.flatMap(escanearPalabras)
+    .filter((a) => !(ficha.inicio && a.codigo === "fecha" && !FECHA_QUE_IGUAL_FRENA.test(a.palabra)));
   const porCodigo = new Map<string, AlertaPalabra>();
   for (const a of alertas) if (!porCodigo.has(a.codigo)) porCodigo.set(a.codigo, a);
   // Gama alta: su propio renglón, aunque el código lo haya marcado antes en la ficha (el
@@ -404,7 +416,8 @@ export function esFacil(ficha: FichaCliente, contexto: ContextoFacil): Resultado
     otro_trabajo: "La IA marcó: pide otro trabajo",
   };
   for (const b of new Set(ficha.banderas)) trabajo("bandera", false, BANDERA[b] ?? `La IA marcó: ${b}`);
-  if (!porCodigo.size && !ficha.banderas.length && !motivos.some((x) => x.codigo === "gama_alta")) trabajo("palabras", true, "Sin palabras de alerta");
+  if (ficha.inicio?.plazo === "esta_semana") trabajo("palabras", false, `Arranca en los próximos días («${ficha.inicio.cuando}»): lo coordina una persona`);
+  if (!porCodigo.size && !ficha.banderas.length && ficha.inicio?.plazo !== "esta_semana" && !motivos.some((x) => x.codigo === "gama_alta")) trabajo("palabras", true, "Sin palabras de alerta");
 
   // F2: CABA, según USIG.
   trabajo("caba", ficha.enCaba === true, ficha.enCaba === true ? "CABA" : ficha.enCaba === false ? "Fuera de CABA" : "Falta verificar que sea CABA");

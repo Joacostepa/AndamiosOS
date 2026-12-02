@@ -1,8 +1,8 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
-import type { DetalleCharla, ListaCharlas } from "@/lib/clientes/vista";
+import type { CharlaListada, DetalleCharla, ListaCharlas } from "@/lib/clientes/vista";
 import type { Auditoria, CorreccionAlquilerPedida, CorreccionPedida, ResultadoDecision, TarjetasCharla, VistaCorreccion } from "@/lib/clientes/vista-aprobacion";
 
 // La bandeja de WhatsApp de clientes del lado de la pantalla.
@@ -29,12 +29,27 @@ async function pedir<T>(url: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
-export function useCharlas() {
+/** `cerradas`: cuántas cerradas trae (60 de entrada; «Ver más» suma de a 60). */
+export function useCharlas(cerradas = 60) {
   return useQuery({
-    queryKey: ["clientes-charlas"],
-    queryFn: () => pedir<ListaCharlas>(`${BASE}/conversaciones`),
+    queryKey: ["clientes-charlas", cerradas],
+    queryFn: () => pedir<ListaCharlas>(`${BASE}/conversaciones${cerradas !== 60 ? `?cerradas=${cerradas}` : ""}`),
     refetchInterval: 8000,
     staleTime: 3000,
+    // Al pedir más cerradas, la lista de antes queda a la vista hasta que llegan.
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** La búsqueda en todas las charlas (JS, 02/12). Con menos de 2 letras no busca. */
+export function useBuscarCharlas(q: string) {
+  const t = q.trim();
+  return useQuery({
+    queryKey: ["clientes-buscar", t],
+    queryFn: () => pedir<{ charlas: CharlaListada[] }>(`${BASE}/buscar?q=${encodeURIComponent(t)}`),
+    enabled: t.length >= 2,
+    staleTime: 10_000,
+    placeholderData: keepPreviousData,
   });
 }
 

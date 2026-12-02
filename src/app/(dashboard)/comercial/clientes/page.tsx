@@ -38,7 +38,8 @@ function Bandeja() {
   const actual = params.get("c");
   const [filtro, setFiltro] = useState<Filtro>("vos");
   const ahora = useAhora();
-  const lista = useCharlas();
+  const [cerradas, setCerradas] = useState(60);
+  const lista = useCharlas(cerradas);
   const yo = lista.data?.yo ?? "";
 
   // Cambiar de charla sólo cambia la URL en el navegador (replaceState, que Next sincroniza con
@@ -68,7 +69,19 @@ function Bandeja() {
       <TriangleAlert className="size-4" /> {lista.error.message}
     </div>
   ) : (
-    <ListaCharlas charlas={lista.data?.charlas ?? []} yo={yo} filtro={filtro} onFiltro={setFiltro} actual={actual} onElegir={elegir} onAsomar={prefetch} ahora={ahora} />
+    <ListaCharlas
+      charlas={lista.data?.charlas ?? []}
+      yo={yo}
+      filtro={filtro}
+      onFiltro={setFiltro}
+      actual={actual}
+      onElegir={elegir}
+      onAsomar={prefetch}
+      ahora={ahora}
+      totalCerradas={lista.data?.totalCerradas ?? 0}
+      onMasCerradas={() => setCerradas((n) => n + 60)}
+      cargandoMas={lista.isPlaceholderData}
+    />
   );
 
   return (

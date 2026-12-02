@@ -24,6 +24,8 @@ export type CharlaListada = {
   tarea: string | null;
   /** La pareja asignada (técnico y vendedora), por nombre de pila. */
   pareja?: { tecnico: string | null; asistente: string | null } | null;
+  /** En la búsqueda: dónde apareció lo buscado, si no es el nombre (un mensaje, la dirección…). */
+  coincidencia?: string | null;
 };
 
 export type AdjuntoVista =
@@ -65,6 +67,8 @@ export type ListaCharlas = {
   /** Si falta WHATSAPP_CLIENTES_PHONE_NUMBER_ID, no se puede mandar nada. */
   numeroConfigurado: boolean;
   charlas: CharlaListada[];
+  /** Cuántas cerradas hay en total (en `charlas` vienen sólo las últimas). */
+  totalCerradas: number;
 };
 
 export type DetalleCharla = {

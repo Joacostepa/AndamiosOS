@@ -8,9 +8,13 @@ import { crearAlertas } from "@/lib/alertas/servicio";
 import { avisarPush } from "./push";
 import type { AdjuntoVista, CharlaListada, EstadoCharla, ItemHilo } from "./vista";
 import { anotarEvento } from "./webhook";
+import { coincide, digitosDe, limpiarBusqueda, normalizar, patronFlexible, recorte } from "./busqueda";
 
-/** Las cerradas que se muestran (las más recientes); las abiertas, todas. */
-const CERRADAS_EN_LISTA = 60;
+/** Las cerradas que se muestran de entrada (las más recientes); las abiertas, todas. «Ver más» suma de a 60. */
+export const CERRADAS_EN_LISTA = 60;
+const CERRADAS_MAXIMO = 2000;
+/** Lo que devuelve la búsqueda, como mucho. */
+const RESULTADOS_BUSQUEDA = 50;
 /** Lo último del hilo que se manda a la pantalla. */
 const ITEMS_EN_DETALLE = 400;
 
@@ -68,16 +72,74 @@ function aCharla(f: FilaCharla, nombres: Map<string, string>): CharlaListada {
   };
 }
 
-export async function listarCharlas(db: SupabaseClient): Promise<CharlaListada[]> {
+/**
+ * Las abiertas, todas, y las últimas `cuantasCerradas` cerradas, con cuántas cerradas hay en
+ * total (JS, 02/12: «las cerradas siempre marcan 60 y no me deja ver las anteriores»).
+ */
+export async function listarCharlas(db: SupabaseClient, cuantasCerradas = CERRADAS_EN_LISTA): Promise<{ charlas: CharlaListada[]; totalCerradas: number }> {
+  const limite = Math.min(Math.max(Math.trunc(cuantasCerradas) || CERRADAS_EN_LISTA, 1), CERRADAS_MAXIMO);
   const [abiertas, cerradas] = await Promise.all([
     db.from("cli_conversaciones").select(COLUMNAS_CHARLA).neq("estado", "cerrada").order("ultimo_mensaje_at", { ascending: false, nullsFirst: false }),
-    db.from("cli_conversaciones").select(COLUMNAS_CHARLA).eq("estado", "cerrada").order("ultimo_mensaje_at", { ascending: false, nullsFirst: false }).limit(CERRADAS_EN_LISTA),
+    db.from("cli_conversaciones").select(COLUMNAS_CHARLA, { count: "exact" }).eq("estado", "cerrada").order("ultimo_mensaje_at", { ascending: false, nullsFirst: false }).limit(limite),
   ]);
   if (abiertas.error) throw new Error(abiertas.error.message);
   if (cerradas.error) throw new Error(cerradas.error.message);
   const filas = [...(abiertas.data ?? []), ...(cerradas.data ?? [])] as FilaCharla[];
   const nombres = await nombresDe(db, filas.map((f) => f.asistente_id));
-  return filas.map((f) => aCharla(f, nombres));
+  return { charlas: filas.map((f) => aCharla(f, nombres)), totalCerradas: cerradas.count ?? cerradas.data?.length ?? 0 };
+}
+
+type FilaBuscada = FilaCharla & { a_nombre: string | null; contacto: string | null; direccion: string | null; mail: string | null };
+
+/**
+ * Busca en todas las charlas, abiertas y cerradas (JS, 02/12): el nombre del perfil, el
+ * teléfono, la ficha y lo que se escribió (también lo transcripto de los audios). Lo más
+ * reciente primero. `coincidencia`: dónde apareció, si no es el nombre.
+ */
+export async function buscarCharlas(db: SupabaseClient, qCruda: string): Promise<CharlaListada[]> {
+  const q = limpiarBusqueda(qCruda);
+  if (normalizar(q).length < 2) return [];
+  const p = `"${patronFlexible(q)}"`;
+  const digitos = digitosDe(q);
+  const columnas = `${COLUMNAS_CHARLA}, a_nombre:ficha->>nombre, contacto:ficha->>contacto, direccion:ficha->>direccion, mail:ficha->>mail`;
+  const enFicha = ["nombre_perfil", "ficha->>nombre", "ficha->>contacto", "ficha->>direccion", "ficha->>mail", "ficha->>tarea"].map((c) => `${c}.ilike.${p}`);
+  if (digitos) enFicha.push(`telefono.ilike."*${digitos}*"`);
+  const [porFicha, porHilo] = await Promise.all([
+    db.from("cli_conversaciones").select(columnas).or(enFicha.join(",")).order("ultimo_mensaje_at", { ascending: false, nullsFirst: false }).limit(300),
+    db.from("cli_hilo").select("conversacion_id, texto, transcripcion").neq("direccion", "evento").or(`texto.ilike.${p},transcripcion.ilike.${p}`).order("momento", { ascending: false }).limit(1000),
+  ]);
+  if (porFicha.error) throw new Error(porFicha.error.message);
+  if (porHilo.error) throw new Error(porHilo.error.message);
+
+  const encontradas = new Map<string, { fila: FilaCharla; coincidencia: string | null }>();
+  for (const f of (porFicha.data ?? []) as unknown as FilaBuscada[]) {
+    const coincidencia =
+      coincide(f.nombre_perfil, q) || (digitos && f.telefono.includes(digitos)) ? null
+      : coincide(f.a_nombre, q) ? `A nombre de: ${f.a_nombre}`
+      : coincide(f.contacto, q) ? `Escribe: ${f.contacto}`
+      : coincide(f.direccion, q) ? `Dirección: ${f.direccion}`
+      : coincide(f.mail, q) ? `Mail: ${f.mail}`
+      : coincide(f.tarea, q) ? `Trabajo: ${f.tarea}`
+      : undefined;
+    if (coincidencia !== undefined) encontradas.set(f.id, { fila: f, coincidencia });
+  }
+  // Del hilo, el mensaje más reciente que coincide de cada charla.
+  const delHilo = new Map<string, string>();
+  for (const h of (porHilo.data ?? []) as { conversacion_id: string; texto: string | null; transcripcion: string | null }[]) {
+    if (delHilo.has(h.conversacion_id) || encontradas.has(h.conversacion_id)) continue;
+    const t = coincide(h.texto, q) ? h.texto : coincide(h.transcripcion, q) ? h.transcripcion : null;
+    if (t) delHilo.set(h.conversacion_id, recorte(t, q));
+  }
+  if (delHilo.size) {
+    const { data, error } = await db.from("cli_conversaciones").select(COLUMNAS_CHARLA).in("id", [...delHilo.keys()]);
+    if (error) throw new Error(error.message);
+    for (const f of (data ?? []) as FilaCharla[]) encontradas.set(f.id, { fila: f, coincidencia: `«${delHilo.get(f.id)}»` });
+  }
+  const orden = [...encontradas.values()]
+    .sort((a, b) => (b.fila.ultimo_mensaje_at ?? "").localeCompare(a.fila.ultimo_mensaje_at ?? ""))
+    .slice(0, RESULTADOS_BUSQUEDA);
+  const nombres = await nombresDe(db, orden.map((e) => e.fila.asistente_id));
+  return orden.map((e) => ({ ...aCharla(e.fila, nombres), coincidencia: e.coincidencia }));
 }
 
 export async function leerCharla(db: SupabaseClient, id: string): Promise<CharlaListada | null> {

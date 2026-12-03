@@ -20,6 +20,8 @@ import { ApoyoOt, type ApoyoDeLaObra, type DatosApoyoOt } from "./apoyo-ot";
 import { ChipComodin } from "./grupo-comodines";
 import type { Comodin } from "@/lib/tablero/guardias-tipos";
 import { ChipTipoOt } from "@/components/habilitaciones/chip-tipo-ot";
+import { textoPrioridad, textoSubida } from "@/lib/tablero/subida";
+import { hoyBA } from "@/lib/tablero/dias-habiles";
 import { ETAPA_LABEL, type HabAlerta, type HabEtapa } from "@/lib/habilitaciones/tipos";
 import { ALERTA_LABEL } from "@/lib/habilitaciones/derivacion";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
@@ -1248,6 +1250,15 @@ export function PanelOt({
                       {detalle.fechaFirmeza === "confirmada" ? " · firme" : " · puede moverse"}
                     </span>
                   )}
+                </Dato>
+              )}
+
+              {/* CUÁNDO SE SUBIÓ Y CON QUÉ PRIORIDAD (Sistemas #11): cuando el cliente pide
+                  adelantar, es lo que dice si esta obra va antes que otra. */}
+              {ot.creadaEl && (
+                <Dato etiqueta="Subida">
+                  {textoSubida(ot.creadaEl, hoyBA())}
+                  <span className="block text-xs text-muted-foreground">{textoPrioridad(ot.urgencia)}</span>
                 </Dato>
               )}
 

@@ -9,6 +9,8 @@ test("grupoSugerido: los ocho papeles de los paquetes caen cada uno en su grupo"
   for (const n of ["Cláusula de no repetición", "Aviso de obra", "P.S 319/99", "Documentación de técnico de SyH", "RC"]) {
     assert.equal(grupoSugerido(n), "empresa", n);
   }
+  // Sistemas #12: el papel que se sumó a los cuatro paquetes.
+  assert.equal(grupoSugerido("Documentación de técnico de SyH (Básica)"), "empresa");
 });
 
 test("grupoSugerido: lo de vehículos y choferes, escrito a mano como venga", () => {

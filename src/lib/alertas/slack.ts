@@ -88,6 +88,8 @@ const DESTINOS: Record<TipoAlerta, Canal[]> = {
   guardia_respuesta: [],
   comodin_vencido: [],
   guardia_problema: [],
+  // Obra sumada a hoy: es de una persona (Agustina), va a su campanita.
+  hab_obra_hoy: [],
 };
 
 /**
@@ -344,6 +346,15 @@ const ESTILO: Record<
     plural: "guardias para revisar",
     destacado: false,
     prefijos: [],
+  },
+  // No sale a Slack (DESTINOS vacío); está porque el mapa tiene que cubrir todos los tipos.
+  hab_obra_hoy: {
+    color: "#ea580c",
+    emoji: "📋",
+    rotulo: "Obra sumada a hoy",
+    plural: "obras sumadas a hoy",
+    destacado: false,
+    prefijos: ["Se sumó una obra para hoy: "],
   },
 };
 

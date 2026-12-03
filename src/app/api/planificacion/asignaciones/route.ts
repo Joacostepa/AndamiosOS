@@ -21,6 +21,9 @@ import { registrarConfirmacion } from "@/lib/planificacion/confirmaciones";
 import { registrarMovimiento } from "@/lib/planificacion/movimientos";
 import { ACCIONES } from "@/lib/tablero/tipos-movimiento";
 import { VALORES_FRACCION } from "@/lib/tablero/fracciones";
+import { read as leerOdoo } from "@/lib/odoo/client";
+import { hoyBA } from "@/lib/tablero/dias-habiles";
+import { avisarObrasDeHoyLuego } from "@/lib/habilitaciones/aviso-obra-servidor";
 
 // Escrituras del Tablero de Planificación sobre x_aba_asignacion (Odoo).
 //
@@ -285,6 +288,10 @@ export async function POST(req: NextRequest) {
     if (freno) return freno;
     const ids = await crearAsignaciones(parsed.data.asignaciones);
     sincronizarLuego(parsed.data.asignaciones.map((a) => a.otId));
+    // Sistemas #15: una obra nueva para hoy le avisa a Habilitaciones.
+    avisarObrasDeHoyLuego(
+      parsed.data.asignaciones.map((a, i) => ({ asignacionId: ids[i] ?? 0, otId: a.otId, fechaAntes: null, fechaNueva: a.fecha })),
+    );
     // Los ids recién existen después de crear, así que el registro va acá y no antes.
     const movimientoId = await anotar(parsed.data.registro, ids);
     return NextResponse.json({ ids, movimientoId });
@@ -327,12 +334,28 @@ export async function PATCH(req: NextRequest) {
     if (!mover.success) return invalido(mover.error.issues);
     try {
       const ids = mover.data.movimientos.map((m) => m.id);
+      // Sistemas #15: la fecha de ANTES de las que van a hoy, para saber si la obra se sumó
+      // al día o sólo cambió de cuadrilla. Sólo si alguna va a hoy, y en paralelo con el
+      // candado: no suma espera.
+      const aHoy = mover.data.movimientos.filter((m) => m.fecha === hoyBA());
+      const antes = aHoy.length
+        ? leerOdoo<{ id: number; x_ot_id: [number, string] | false; x_fecha: string | false }>(
+            "x_aba_asignacion", aHoy.map((m) => m.id), ["x_ot_id", "x_fecha"],
+          ).catch(() => [])
+        : Promise.resolve([]);
       const candado = await frenoParaMover(mover.data.movimientos);
       if (candado) return candado;
       const freno = await frenoDeRoles({ mover: mover.data.movimientos });
       if (freno) return freno;
       await moverAsignaciones(mover.data.movimientos);
       liberarLuego(ids, quien.userId);
+      const previas = await antes;
+      avisarObrasDeHoyLuego(
+        aHoy.flatMap((m) => {
+          const p = previas.find((x) => x.id === m.id);
+          return p && p.x_ot_id ? [{ asignacionId: m.id, otId: p.x_ot_id[0], fechaAntes: p.x_fecha || null, fechaNueva: m.fecha }] : [];
+        }),
+      );
       // La OT no cambia al mover, así que se resuelve después de responder junto con la
       // sincronización, sin sumar una lectura al camino crítico.
       sincronizarLuego(otsDeAsignaciones(ids));

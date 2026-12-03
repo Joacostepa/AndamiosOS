@@ -102,7 +102,13 @@ export type TipoAlerta =
    * La palabra "guardia" no sale de la oficina: ninguno de estos va al capataz.
    */
   | "guardia_puesta" | "guardia_relleno" | "guardia_solicitud" | "guardia_respuesta" | "comodin_vencido"
-  | "guardia_problema";
+  | "guardia_problema"
+  /**
+   * Sistemas #15: Planificación sumó una obra a HOY (la creó o la movió desde otro día). A
+   * Agustina (destinatarioId), para que mande el aviso de obra que ya no estaba en la lista
+   * de la mañana. SÓLO CAMPANITA. Ver src/lib/habilitaciones/aviso-obra.ts.
+   */
+  | "hab_obra_hoy";
 
 export type Prioridad = "baja" | "media" | "alta" | "critica";
 

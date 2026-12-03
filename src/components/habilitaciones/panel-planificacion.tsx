@@ -6,7 +6,10 @@ import { format, parseISO } from "date-fns";
 import { es } from "date-fns/locale";
 import { CalendarDays, Check, RefreshCw, TriangleAlert } from "lucide-react";
 import { useTablero } from "@/hooks/use-tablero";
-import { useBandejaHabilitaciones } from "@/hooks/use-habilitaciones";
+import { useAvisosObra, useBandejaHabilitaciones, useMarcarAvisoObra } from "@/hooks/use-habilitaciones";
+import { resumenAvisos } from "@/lib/habilitaciones/aviso-obra";
+import { Checkbox } from "@/components/ui/checkbox";
+import { toast } from "sonner";
 import { armarAgenda, type TarjetaAgenda } from "@/lib/habilitaciones/agenda";
 import { hoyISO, sumarDias } from "@/lib/habilitaciones/derivacion";
 import { ChipTipoOt } from "@/components/habilitaciones/chip-tipo-ot";
@@ -172,6 +175,10 @@ function Cuerpo({ fondo }: { fondo: string }) {
         </div>
       )}
 
+      {/* EL AVISO DE OBRA DE HOY (Sistemas #15): todas las obras del día, con o sin
+          habilitar y sin importar el filtro de abajo. Es lo primero que se hace a la mañana. */}
+      {data && <AvisosDeHoy hoy={hoy} tarjetas={dias.find((d) => d.fecha === hoy)?.tarjetas ?? []} fondo={fondo} />}
+
       {isLoading && (
         <div className="space-y-2">
           <Skeleton className="h-5 w-32" />
@@ -210,6 +217,49 @@ function Cuerpo({ fondo }: { fondo: string }) {
         </section>
       ))}
     </div>
+  );
+}
+
+/**
+ * "Aviso de obra de hoy · 2 de 5 enviados", con un tilde por obra. Marcarlo no abre nada:
+ * es un registro de trabajo hecho, como tachar una lista.
+ */
+function AvisosDeHoy({ hoy, tarjetas, fondo }: { hoy: string; tarjetas: TarjetaAgenda[]; fondo: string }) {
+  const { data: enviados } = useAvisosObra(hoy);
+  const marcar = useMarcarAvisoObra(hoy);
+  // Una fila por obra: la agenda ya junta dos cuadrillas en la misma obra en una tarjeta.
+  const obras = tarjetas.filter((t, i) => tarjetas.findIndex((x) => x.otId === t.otId) === i);
+  const listos = enviados ?? new Set<number>();
+  const r = resumenAvisos(obras.map((t) => t.otId), listos);
+
+  return (
+    <section className="space-y-1 rounded-md border px-2.5 py-2">
+      <h3 className={`flex items-baseline gap-1.5 text-[12px] font-semibold ${fondo}`}>
+        Aviso de obra de hoy
+        <span
+          className="font-normal"
+          style={{ color: r.total > 0 && r.enviados < r.total ? HAB.sin_habilitar.color : "var(--muted-foreground)" }}
+        >
+          {r.total === 0 ? "· no hay obras hoy" : `· ${r.enviados} de ${r.total} enviado${r.total === 1 ? "" : "s"}`}
+        </span>
+      </h3>
+      {obras.map((t) => (
+        <label key={t.otId} className="flex min-w-0 items-center gap-2 py-0.5 text-[13px]">
+          <Checkbox
+            checked={listos.has(t.otId)}
+            onCheckedChange={(v) =>
+              marcar.mutate(
+                { otId: t.otId, enviado: v === true },
+                { onError: (e) => toast.error(e instanceof Error ? e.message : "No se pudo guardar") },
+              )
+            }
+            aria-label={`Aviso de obra enviado: ${t.direccion}`}
+          />
+          <span className={`truncate ${listos.has(t.otId) ? "text-muted-foreground line-through" : ""}`}>{t.direccion}</span>
+          <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">{t.cuadrilla ?? "Sin cuadrilla"}</span>
+        </label>
+      ))}
+    </section>
   );
 }
 

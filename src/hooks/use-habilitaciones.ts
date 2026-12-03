@@ -513,6 +513,51 @@ export function useParaLogistica(otId: number) {
   });
 }
 
+// ─── Sistemas #15: el aviso de obra diario ──────────────────────────────────
+
+/**
+ * Las obras de ese día que ya tienen el aviso de obra mandado (hab_avisos_obra). Directo a
+ * Supabase con la sesión del usuario: es un tilde, no pasa por Odoo ni deja historial.
+ */
+export function useAvisosObra(fecha: string) {
+  return useQuery({
+    queryKey: ["hab-avisos-obra", fecha],
+    queryFn: async () => {
+      const { data, error } = await createClient()
+        .from("hab_avisos_obra").select("odoo_ot_id").eq("fecha", fecha);
+      if (error) throw new Error(error.message);
+      return new Set((data ?? []).map((f) => Number(f.odoo_ot_id)));
+    },
+    // El panel puede quedar abierto todo el día y otra persona puede marcar.
+    refetchInterval: 120_000,
+  });
+}
+
+/** Marcar o desmarcar el aviso de una obra para ese día. Optimista: es un tilde. */
+export function useMarcarAvisoObra(fecha: string) {
+  const qc = useQueryClient();
+  const clave = ["hab-avisos-obra", fecha];
+  return useMutation({
+    mutationFn: async ({ otId, enviado }: { otId: number; enviado: boolean }) => {
+      const tabla = createClient().from("hab_avisos_obra");
+      const { error } = enviado
+        ? await tabla.upsert({ odoo_ot_id: otId, fecha }, { onConflict: "odoo_ot_id,fecha", ignoreDuplicates: true })
+        : await tabla.delete().eq("odoo_ot_id", otId).eq("fecha", fecha);
+      if (error) throw new Error(error.message);
+    },
+    onMutate: ({ otId, enviado }) => {
+      const previo = qc.getQueryData<Set<number>>(clave);
+      const sig = new Set(previo ?? []);
+      if (enviado) sig.add(otId);
+      else sig.delete(otId);
+      qc.setQueryData(clave, sig);
+      return { previo };
+    },
+    onError: (_e, _v, ctx) => qc.setQueryData(clave, ctx?.previo),
+    onSettled: () => qc.invalidateQueries({ queryKey: clave }),
+  });
+}
+
 // ─── Candado del tablero ────────────────────────────────────────────────────
 
 /**

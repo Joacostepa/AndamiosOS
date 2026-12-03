@@ -143,6 +143,8 @@ const actualizarSchema = z.object({
       // El tope es el mismo que el `size` del campo en Odoo: si acá entrara más, Odoo lo
       // cortaría en silencio y el motivo que se guarda no sería el que se escribió.
       motivoFija: z.string().max(300).nullable().optional(),
+      // Sistemas #19: a la tarde / a la mañana. Sólo cambia dónde se dibuja en la celda.
+      tarde: z.boolean().optional(),
       // "Hacer principal" / pasar a apoyo.
       apoyo: z.boolean().optional(),
     })

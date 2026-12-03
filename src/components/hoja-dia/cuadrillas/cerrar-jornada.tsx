@@ -31,7 +31,7 @@ function bloqueDe(o: ObraDia, fecha: string): Bloque {
   return {
     key: `hoja-${o.asignacionId}`, ids: [o.asignacionId], origen: "ot", otId: o.otId, cuadrillaId: o.cuadrillaOdooId,
     fechas: [fecha], partes: [o.parteId], fraccion: o.fraccion, fraccionesPorDia: [o.fraccion], estado: o.estadoAsignacion,
-    ordenDia: o.ordenDia, notas: null, motivoFija: null, multiDia: false,
+    ordenDia: o.ordenDia, notas: null, motivoFija: null, tarde: false, multiDia: false,
     // Un apoyo nunca llega acá a cerrar (no es candidata); sí a "Ver parte", que es el de
     // la principal. Si igual se intentara, el POST lo rechaza con 409.
     apoyo: o.apoyo === true,

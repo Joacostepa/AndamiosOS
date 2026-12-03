@@ -98,6 +98,13 @@ export type Bloque = {
    * trabada: es el error seguro, no el peligroso, y se arregla cortando acá.
    */
   motivoFija: string | null;
+  /**
+   * Va a la tarde: en el casillero se dibuja ABAJO y deja libre el espacio de arriba para
+   * otra obra (Sistemas #19, pedido de Juan). Sólo tiene sentido en una jornada parcial;
+   * en una de día entero no cambia nada porque la tarjeta llena la celda. Un bloque es
+   * "de tarde" si TODOS sus días lo son.
+   */
+  tarde: boolean;
   multiDia: boolean;
   /**
    * Es un tramo de APOYO a la principal de la obra (docs/tablero-planificacion/apoyo.md).
@@ -157,6 +164,7 @@ export function agruparBloques(asignaciones: AsignacionTablero[]): Bloque[] {
         // Alcanza con que UN día esté fijo para que la tarjeta no se arrastre: moverla
         // movería ese día también.
         motivoFija: tramo.find((t) => t.motivoFija)?.motivoFija ?? null,
+        tarde: tramo.every((t) => t.tarde === true),
         multiDia: tramo.length > 1,
         apoyo: primera.apoyo === true,
       });
@@ -371,7 +379,16 @@ export function repartirPorAltura(bloques: Bloque[], fechasVisibles: string[]): 
     const candidatos = [0, ...vecinos.map((v) => v.top + v.alto)].sort((a, b) => a - b);
     const libre = (top: number) =>
       vecinos.every((v) => top + alto[i] <= v.top + 1e-6 || top >= v.top + v.alto - 1e-6);
-    const top = candidatos.find(libre) ?? candidatos[candidatos.length - 1];
+    // LA DE LA TARDE VA AL FONDO (Sistemas #19): prueba desde abajo —pegada al piso de la
+    // celda o justo arriba de un vecino— y se queda con el hueco más bajo donde entre. Si
+    // no entra en ninguno (el día está lleno), se apila como cualquier otra.
+    const deTarde = ubicados[i].bloque.tarde && alto[i] < 1 - 1e-6
+      ? [1 - alto[i], ...vecinos.map((v) => v.top - alto[i])]
+          .filter((t) => t >= -1e-6)
+          .sort((a, b) => b - a)
+          .find(libre)
+      : undefined;
+    const top = deTarde !== undefined ? Math.max(0, deTarde) : candidatos.find(libre) ?? candidatos[candidatos.length - 1];
     puestos.push({ columnas, top, alto: alto[i] });
     return top;
   });

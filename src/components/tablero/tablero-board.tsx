@@ -2134,6 +2134,12 @@ export function TableroBoard() {
    * y el resultado se ve en la tarjeta: no hay nada que deshacer a ciegas. Lo contrario
    * está a un clic en el mismo menú.
    */
+  /** A la tarde o a la mañana (Sistemas #19): sólo cambia dónde se dibuja en el casillero. */
+  function tardeBloque(bloque: Bloque, tarde: boolean) {
+    if (sinGuardar(bloque)) return avisarGuardando();
+    actualizar.mutate({ ids: bloque.ids, cambio: { tarde } });
+  }
+
   function fijarBloque(bloque: Bloque, motivo: string | null) {
     if (sinGuardar(bloque)) return avisarGuardando();
     const antes = estadoDelBloque(bloque);
@@ -4077,6 +4083,7 @@ export function TableroBoard() {
           pedirFijar(panelBloque);
         }}
         onSoltar={() => panelBloque && fijarBloque(panelBloque, null)}
+        onTarde={(t) => panelBloque && tardeBloque(panelBloque, t)}
         onFraccion={(f) => panelBloque && cambiarFraccion(panelBloque, f)}
         onEditarJornadas={() => {
           if (!panelOt) return;

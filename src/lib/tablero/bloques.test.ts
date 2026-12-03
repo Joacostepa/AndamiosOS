@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { agruparBloques, planDeObras, primerBloqueDeObra } from "./bloques.ts";
+import { agruparBloques, planDeObras, primerBloqueDeObra, repartirPorAltura } from "./bloques.ts";
 import type { AsignacionTablero } from "./tipos.ts";
 
 let id = 1;
@@ -83,4 +83,35 @@ test("primerBloqueDeObra: la ficha abre en la principal, nunca en el apoyo", () 
   assert.equal(b?.apoyo, false);
   assert.equal(b?.cuadrillaId, 2);
   assert.equal(primerBloqueDeObra(bloques, 99), null);
+});
+
+// Sistemas #19: la obra de la tarde se dibuja abajo y deja libre el espacio de arriba.
+const DIAS = ["2026-11-09", "2026-11-10"];
+const ubic = (as: AsignacionTablero[]) =>
+  Object.fromEntries(repartirPorAltura(agruparBloques(as), DIAS).map((u) => [u.bloque.otId, [u.top, u.alto]]));
+
+test("repartirPorAltura: media jornada de la tarde va a la mitad de abajo", () => {
+  assert.deepEqual(ubic([asig({ otId: 1, fecha: DIAS[0], cuadrillaId: 2, fraccion: 0.5, tarde: true })]), { 1: [0.5, 0.5] });
+  // Sin marcar, como siempre: arriba.
+  assert.deepEqual(ubic([asig({ otId: 1, fecha: DIAS[0], cuadrillaId: 2, fraccion: 0.5 })]), { 1: [0, 0.5] });
+});
+
+test("repartirPorAltura: con una de la mañana en el día, cada una en su mitad sin importar el orden", () => {
+  const tardePrimero = ubic([
+    asig({ otId: 1, fecha: DIAS[0], cuadrillaId: 2, fraccion: 0.5, tarde: true, ordenDia: 0 }),
+    asig({ otId: 2, fecha: DIAS[0], cuadrillaId: 2, fraccion: 0.5, ordenDia: 1 }),
+  ]);
+  assert.deepEqual(tardePrimero, { 1: [0.5, 0.5], 2: [0, 0.5] });
+});
+
+test("repartirPorAltura: ¼ de la tarde con ½ de la mañana deja libre el cuarto del medio", () => {
+  const u = ubic([
+    asig({ otId: 1, fecha: DIAS[0], cuadrillaId: 2, fraccion: 0.5, ordenDia: 0 }),
+    asig({ otId: 2, fecha: DIAS[0], cuadrillaId: 2, fraccion: 0.25, tarde: true, ordenDia: 1 }),
+  ]);
+  assert.deepEqual(u, { 1: [0, 0.5], 2: [0.75, 0.25] });
+});
+
+test("repartirPorAltura: la jornada entera marcada de tarde no cambia nada", () => {
+  assert.deepEqual(ubic([asig({ otId: 1, fecha: DIAS[0], cuadrillaId: 2, tarde: true })]), { 1: [0, 1] });
 });

@@ -189,6 +189,11 @@ export type AsignacionTablero = {
    */
   motivoFija: string | null;
   /**
+   * Va a la tarde (x_tarde): en el casillero se dibuja abajo y deja libre el espacio de
+   * arriba (Sistemas #19). Opcional: ausente es false, como todo lo anterior al campo.
+   */
+  tarde?: boolean;
+  /**
    * Cuadrilla de APOYO: va a ayudar a la principal de la obra ese día (x_apoyo en Odoo).
    * Ausente o false = principal, que es todo lo que existía antes. Ver
    * docs/tablero-planificacion/apoyo.md y src/lib/tablero/apoyo.ts.
@@ -511,6 +516,8 @@ export type CambioAsignacion = {
   notas?: string | null;
   /** Texto = fijar a este día; null = soltar. */
   motivoFija?: string | null;
+  /** A la tarde (true) o a la mañana (false). Sólo cambia dónde se dibuja en el casillero. */
+  tarde?: boolean;
   /** Pasar a apoyo (true) o a principal (false). Es lo que usa "Hacer principal". */
   apoyo?: boolean;
 };

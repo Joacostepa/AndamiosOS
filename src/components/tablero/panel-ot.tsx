@@ -6,7 +6,7 @@ import { es } from "date-fns/locale";
 import {
   AlertTriangle, CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck,
   CircleDashed, ClipboardCheck, Construction, ExternalLink, Fence, FileText, LocateFixed,
-  MapPin, MoreHorizontal, Phone, Pin, PinOff, Plus, CalendarRange, Siren, Spade, Trash2, UserRound, UserRoundX, X,
+  ArrowDownToLine, ArrowUpToLine, MapPin, MoreHorizontal, Phone, Pin, PinOff, Plus, CalendarRange, Siren, Spade, Trash2, UserRound, UserRoundX, X,
 } from "lucide-react";
 import { useRef, useState } from "react";
 import { useDetalleOt } from "@/hooks/use-detalle-ot";
@@ -464,6 +464,7 @@ function AccionesJornada({
   onEstado,
   onFijar,
   onSoltar,
+  onTarde,
   onEditarJornadas,
   onCerrarJornada,
   onQuitar,
@@ -477,6 +478,8 @@ function AccionesJornada({
   onEstado: (e: "tentativa" | "confirmada") => void;
   onFijar: () => void;
   onSoltar: () => void;
+  /** A la tarde (true) o a la mañana (false): dónde se dibuja en el casillero. */
+  onTarde: (tarde: boolean) => void;
   onEditarJornadas: () => void;
   onCerrarJornada: (accion: NonNullable<AccionCierre>) => void;
   onQuitar: () => void;
@@ -512,6 +515,15 @@ function AccionesJornada({
         {bloque.motivoFija ? <PinOff /> : <Pin />}
         {bloque.motivoFija ? "Soltar" : "Fijar"}
       </Button>
+      {/* SÓLO EN UNA JORNADA PARCIAL DE UN DÍA (Sistemas #19): baja la tarjeta al fondo del
+          casillero y deja libre el espacio de arriba para otra obra. En una de día entero no
+          hay espacio que liberar. */}
+      {!bloque.multiDia && bloque.fraccion < 1 && (
+        <Button variant="outline" size="sm" className={boton} disabled={guardando} onClick={() => onTarde(!bloque.tarde)}>
+          {bloque.tarde ? <ArrowUpToLine /> : <ArrowDownToLine />}
+          {bloque.tarde ? "A la mañana" : "A la tarde"}
+        </Button>
+      )}
       <Button variant="outline" size="sm" className={boton} disabled={guardando} onClick={onEditarJornadas}>
         <CalendarRange />
         Jornadas
@@ -780,6 +792,7 @@ export function PanelOt({
   onEstado,
   onFijar,
   onSoltar,
+  onTarde,
   onFraccion,
   onEditarJornadas,
   onCerrarJornada,
@@ -860,6 +873,7 @@ export function PanelOt({
   onEstado: (e: "tentativa" | "confirmada") => void;
   onFijar: () => void;
   onSoltar: () => void;
+  onTarde: (tarde: boolean) => void;
   onFraccion: (f: FraccionStr) => void;
   onEditarJornadas: () => void;
   onCerrarJornada: (accion: NonNullable<AccionCierre>) => void;
@@ -1104,6 +1118,7 @@ export function PanelOt({
               onEstado={onEstado}
               onFijar={onFijar}
               onSoltar={onSoltar}
+              onTarde={onTarde}
               onEditarJornadas={onEditarJornadas}
               onCerrarJornada={onCerrarJornada}
               onQuitar={onQuitar}

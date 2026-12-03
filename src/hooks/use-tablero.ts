@@ -413,6 +413,7 @@ function accionDeCambio(c: CambioAsignacion): string {
   if (c.estado) return c.estado === "confirmada" ? "confirmó" : "volvió a tentativa";
   if (c.fraccion !== undefined) return "cambió la duración de";
   if (c.motivoFija !== undefined) return c.motivoFija ? "fijó" : "soltó";
+  if (c.tarde !== undefined) return c.tarde ? "pasó a la tarde" : "pasó a la mañana";
   if (c.notas !== undefined) return "dejó una nota en";
   if (c.fecha !== undefined || c.cuadrillaId !== undefined) return "movió";
   return "cambió";
@@ -465,6 +466,7 @@ export function useActualizarAsignaciones() {
                   ? { motivoFija: cambio.motivoFija || null }
                   : {}),
                 ...(cambio.apoyo !== undefined ? { apoyo: cambio.apoyo } : {}),
+                ...(cambio.tarde !== undefined ? { tarde: cambio.tarde } : {}),
               }
             : a,
         ),

@@ -119,7 +119,7 @@ const OT_FIELDS = [
 // junto, y un tablero que no supiera de apoyos contaría jornadas de más. El error llega
 // traducido ("Falta correr scripts/odoo-add-apoyo-a-asignacion.mjs", ver
 // campoDeApoyoFaltante en client.ts), no como el "Invalid field" crudo de Odoo.
-const ASIG_FIELDS = ["id", "x_ot_id", "x_fecha", "x_cuadrilla_id", "x_fraccion", "x_estado", "x_orden_dia", "x_notas", "x_parte_id", "x_motivo_fija", "x_apoyo"];
+const ASIG_FIELDS = ["id", "x_ot_id", "x_fecha", "x_cuadrilla_id", "x_fraccion", "x_estado", "x_orden_dia", "x_notas", "x_parte_id", "x_motivo_fija", "x_apoyo", "x_tarde"];
 
 type OdooOtRow = {
   id: number;
@@ -167,6 +167,7 @@ type OdooAsigRow = {
   x_notas: string | false;
   x_parte_id: M2O;
   x_motivo_fija: string | false;
+  x_tarde?: boolean;
   x_apoyo: boolean;
 };
 
@@ -301,6 +302,7 @@ function mapAsig(row: OdooAsigRow): AsignacionTablero {
     notas: str(row.x_notas),
     parteId: m2oId(row.x_parte_id),
     motivoFija: str(row.x_motivo_fija),
+    tarde: row.x_tarde === true,
     apoyo: row.x_apoyo === true,
   };
 }
@@ -765,6 +767,7 @@ export async function actualizarAsignaciones(ids: number[], cambio: CambioAsigna
   // para un char no es "" sino false — un "" pasaría a contar como fija.
   if (cambio.motivoFija !== undefined) values.x_motivo_fija = cambio.motivoFija || false;
   if (cambio.apoyo !== undefined) values.x_apoyo = cambio.apoyo;
+  if (cambio.tarde !== undefined) values.x_tarde = cambio.tarde;
   if (Object.keys(values).length === 0) return;
   await write("x_aba_asignacion", ids, values);
 }

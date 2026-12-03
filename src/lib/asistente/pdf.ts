@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { generarPdfPropuesta, nombreArchivoPropuesta, type DatosPropuesta, type ItemPdf } from "@/lib/cotizador/pdf/documento";
 import type { Tarifas } from "@/lib/cotizador/tipos";
+import { conNombreDeDescarga } from "@/lib/supabase/descarga";
 import type { Borrador } from "./datos";
 import type { PdfVista } from "./eventos";
 
@@ -127,14 +128,14 @@ export async function generarPdfDelBorrador(
     .single();
   if (e2) throw new Error(`No se pudo registrar el PDF: ${e2.message}`);
 
-  const { data: firmada } = await db.storage.from(BUCKET).createSignedUrl(path, 3600, { download: nombre });
-  return { vista: { id: fila.id, nombre, tipo, url: firmada?.signedUrl ?? "", version: b.version }, pdf, nombre };
+  const { data: firmada } = await db.storage.from(BUCKET).createSignedUrl(path, 3600);
+  return { vista: { id: fila.id, nombre, tipo, url: firmada?.signedUrl ? conNombreDeDescarga(firmada.signedUrl, nombre) : "", version: b.version }, pdf, nombre };
 }
 
 /** URL firmada de un PDF ya generado (para descargar o compartir). */
 export async function urlDePdf(db: SupabaseClient, pdfId: string): Promise<{ url: string; nombre: string } | null> {
   const { data } = await db.from("cotizacion_pdfs").select("storage_path, nombre").eq("id", pdfId).maybeSingle();
   if (!data) return null;
-  const { data: f } = await db.storage.from(BUCKET).createSignedUrl(data.storage_path, 3600, { download: data.nombre });
-  return f?.signedUrl ? { url: f.signedUrl, nombre: data.nombre } : null;
+  const { data: f } = await db.storage.from(BUCKET).createSignedUrl(data.storage_path, 3600);
+  return f?.signedUrl ? { url: conNombreDeDescarga(f.signedUrl, data.nombre), nombre: data.nombre } : null;
 }

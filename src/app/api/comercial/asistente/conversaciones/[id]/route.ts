@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { conNombreDeDescarga } from "@/lib/supabase/descarga";
 import { esAdmin } from "@/lib/auth/acceso";
 import {
   archivarConversacion, eliminarConversacionVacia, leerBorrador, leerConversacion, leerMensajes, type Accion,
@@ -40,8 +41,8 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
     ]);
     const conUrl = await Promise.all(
       (pdfs.data ?? []).map(async (p) => {
-        const { data } = await db.storage.from("comercial").createSignedUrl(p.storage_path, 3600, { download: p.nombre });
-        return { id: p.id, nombre: p.nombre, tipo: p.tipo as "preview" | "final", url: data?.signedUrl ?? "", version: p.borrador_version };
+        const { data } = await db.storage.from("comercial").createSignedUrl(p.storage_path, 3600);
+        return { id: p.id, nombre: p.nombre, tipo: p.tipo as "preview" | "final", url: data?.signedUrl ? conNombreDeDescarga(data.signedUrl, p.nombre) : "", version: p.borrador_version };
       }),
     );
     // Un turno corriendo que esta pantalla no está siguiendo (se recargó, se abrió en otra

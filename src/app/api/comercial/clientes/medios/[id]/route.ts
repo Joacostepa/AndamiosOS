@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { conNombreDeDescarga } from "@/lib/supabase/descarga";
 import { errorResponse, exigirModulo, invalido } from "../../../_comun";
 
 // GET /api/comercial/clientes/medios/:id — el adjunto de un mensaje del hilo (foto, audio,
@@ -25,9 +26,11 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     const descargar = req.nextUrl.searchParams.get("descargar") === "1";
     const { data, error } = await db.storage
       .from("comercial")
-      .createSignedUrl(adj.path, 600, descargar ? { download: adj.nombre ?? true } : undefined);
+      .createSignedUrl(adj.path, 600, descargar && !adj.nombre ? { download: true } : undefined);
     if (error || !data?.signedUrl) throw error ?? new Error("No se pudo firmar el archivo.");
-    return NextResponse.redirect(data.signedUrl, { status: 302, headers: { "Cache-Control": "private, max-age=300" } });
+    // El nombre va codificado aparte: storage-js no lo codifica y un «&» lo corta (descarga.ts).
+    const url = descargar && adj.nombre ? conNombreDeDescarga(data.signedUrl, adj.nombre) : data.signedUrl;
+    return NextResponse.redirect(url, { status: 302, headers: { "Cache-Control": "private, max-age=300" } });
   } catch (e) {
     return errorResponse(e);
   }

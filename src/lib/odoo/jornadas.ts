@@ -18,6 +18,7 @@
 
 import { searchRead, executeKw, create, read } from "./client";
 import { consultasDeAvance } from "./asignaciones";
+import { esUltimaDeLaOt } from "@/lib/partes/ultima";
 import { fetchPartes } from "./partes";
 import { claveDia, horarioSugeridoApoyo } from "@/lib/tablero/apoyo";
 import type { ApoyoListado, JornadaListado, ListadoJornadas } from "@/lib/tablero/tipos-jornada";
@@ -97,7 +98,16 @@ function diasAntes(iso: string, dias: number): string {
  *     gesto del planificador y se olvida; sin esta sección, una jornada que se trabajó
  *     pero nadie confirmó no tendría dónde cargarse.
  */
-export async function fetchListadoJornadas(fecha: string, hoy: string): Promise<ListadoJornadas> {
+export async function fetchListadoJornadas(
+  fecha: string,
+  hoy: string,
+  /**
+   * Las jornadas que fijó Operaciones en el tablero, por OT (plan_jornadas_ot). Viene de
+   * Supabase y se pide en paralelo con Odoo: se espera recién al armar las filas. Sin el
+   * dato se usa el estimado de Comercial, como antes (Sistemas #20).
+   */
+  jornadasPlan: Promise<ReadonlyMap<number, number>> = Promise.resolve(new Map()),
+): Promise<ListadoJornadas> {
   const dominioDelDia =
     fecha <= hoy
       ? [["x_fecha", "=", fecha], ["x_estado", "=", "confirmada"], SIN_APOYOS]
@@ -187,7 +197,7 @@ export async function fetchListadoJornadas(fecha: string, hoy: string): Promise<
   // Se leen TODOS de una: fetchPartes agrupa por `in` y son 5 llamadas fijas, no 5 por
   // parte. De a uno, un día con cinco jornadas cargadas eran 25 round-trips.
   const parteIds = [...new Set(todas.map((a) => m2oId(a.x_parte_id)).filter((x): x is number => !!x))];
-  const [partePorId, apoyos] = await Promise.all([fetchPartes(parteIds), apoyosRaw]);
+  const [partePorId, apoyos, planPorOt] = await Promise.all([fetchPartes(parteIds), apoyosRaw, jornadasPlan]);
 
   // Días distintos y sin apoyos (ver consultasDeAvance): `ultimaDeLaOt` sale de acá.
   const tomadasPorOt = gruposTomadas;
@@ -247,8 +257,11 @@ export async function fetchListadoJornadas(fecha: string, hoy: string): Promise<
       personalPrevisto: Number(ot?.x_personal_por_jornada) || 0,
       fleteSugerido: FLETES_SUGERIDOS_POR_DIA,
       parte: parteId ? (partePorId.get(parteId) ?? null) : null,
-      // Falta cerrar sólo ésta, y la obra no tiene jornadas sin planificar.
-      ultimaDeLaOt: asignadas - hechas === 1 && Math.ceil(jornadasOt) <= asignadas,
+      // Falta cerrar sólo ésta, y la obra no tiene jornadas sin planificar. Con la duración
+      // de Operaciones si la corrigió en el tablero (Sistemas #20).
+      ultimaDeLaOt: esUltimaDeLaOt({
+        asignadas, hechas, jornadasEstimadas: jornadasOt, jornadasPlan: planPorOt.get(otId),
+      }),
       // Precarga del as-built cuando se cierra la OT. Viaja acá y no en una llamada
       // aparte porque el listado ya lee la OT entera: es un campo más de un read que ya
       // se hace.

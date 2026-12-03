@@ -12,6 +12,8 @@ import { exigirPermisoDeApi } from "@/lib/auth/servidor";
 import { frenoDeGuardias } from "@/lib/planificacion/candado-guardias";
 import { VALORES_FRACCION } from "@/lib/tablero/fracciones";
 import { hoyBA } from "@/lib/tablero/dias-habiles";
+import { createClient } from "@/lib/supabase/server";
+import { jornadasPlanTodas } from "@/lib/planificacion/jornadas-plan";
 
 // Listado de partes diarios.
 //
@@ -65,7 +67,13 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Parámetro 'fecha' inválido" }, { status: 400 });
   }
   try {
-    return NextResponse.json(await fetchListadoJornadas(fecha, hoy));
+    // La duración que fijó Operaciones (Sistemas #20). Si Supabase falla, el listado sale
+    // igual con el estimado de Comercial: los partes no pueden depender de esto.
+    const jornadasPlan = createClient()
+      .then((db) => jornadasPlanTodas(db))
+      .then((planes) => new Map(planes.map((p) => [p.otId, p.jornadas])))
+      .catch(() => new Map<number, number>());
+    return NextResponse.json(await fetchListadoJornadas(fecha, hoy, jornadasPlan));
   } catch (e) {
     return errorResponse(e);
   }

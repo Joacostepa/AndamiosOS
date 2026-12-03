@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { format, parseISO } from "date-fns";
 import { es } from "date-fns/locale";
 import { Hammer } from "lucide-react";
 import { ChipTipoOt } from "@/components/habilitaciones/chip-tipo-ot";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CORAL } from "@/lib/tablero/colores";
+import { desborda } from "@/lib/tablero/desborda";
 
 /**
  * Qué estructura hay que montar o bajar.
@@ -97,14 +98,32 @@ export function DetalleTecnico({
   );
 }
 
-/** Tres renglones y "ver más": son de largo libre y no pueden empujar todo lo demás. */
+/**
+ * Tres renglones y "ver más": son de largo libre y no pueden empujar todo lo demás.
+ *
+ * El "ver más" sale de MEDIR si el texto se cortó, no de contar caracteres (Sistemas #5):
+ * cuánto entra en tres renglones depende del ancho de la caja, y con la cuenta una
+ * observación de 180 caracteres quedaba cortada en el panel sin forma de leerla.
+ */
 function Observaciones({ texto }: { texto: string }) {
   const [entera, setEntera] = useState(false);
-  const larga = texto.length > 180 || texto.split("\n").length > 3;
+  const [cortada, setCortada] = useState(false);
+  const ref = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || entera) return;
+    const medir = () => setCortada(desborda(el.scrollHeight, el.clientHeight));
+    medir();
+    // El panel cambia de ancho (se abre, se achica la ventana): se vuelve a medir.
+    const ro = new ResizeObserver(medir);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [texto, entera]);
+  const larga = entera || cortada;
   return (
     <div className="mt-2.5 border-t border-foreground/10 pt-2">
       <p className="text-xs uppercase tracking-wide text-muted-foreground">Observaciones de comercial</p>
-      <p className={`mt-0.5 whitespace-pre-wrap text-sm leading-snug ${entera ? "" : "line-clamp-3"}`}>{texto}</p>
+      <p ref={ref} className={`mt-0.5 whitespace-pre-wrap text-sm leading-snug ${entera ? "" : "line-clamp-3"}`}>{texto}</p>
       {larga && (
         <button
           type="button"

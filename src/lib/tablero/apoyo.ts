@@ -15,7 +15,10 @@
 // respuesta: si el listado de partes y la bandeja del tablero contaran distinto, la misma
 // obra diría "falta 1" en una pantalla y "faltan 2" en la otra.
 //
-// Sin imports a propósito: la corren los tests con node --experimental-strip-types.
+// Sin imports de la app a propósito: la corren los tests con node --experimental-strip-types.
+// El único es horas.ts, que tampoco importa nada.
+
+import { horaSalidaDe, horasJornadaDe } from "./horas.ts";
 
 /** La clave de "esta obra, este día". Es la unidad del parte: uno por obra y por día. */
 export function claveDia(otId: number, fecha: string): string {
@@ -113,13 +116,17 @@ const HORAS_JORNADA = 8;
  * La jornada entera es el horario de siempre, de 8 a 17. Se redondea al cuarto de hora
  * para no precargar un "16:12" que nadie dice. Es una precarga: el que carga el parte la
  * corrige si fue a la mañana.
+ *
+ * Con la fecha de un sábado la salida es a las 15 y la jornada son 7 horas de corrido
+ * (Sistemas #9): el día entero de 8 a 15, ½ de 11:30 a 15.
  */
-export function horarioSugeridoApoyo(fraccion: number): { horaDesde: number; horaHasta: number } {
+export function horarioSugeridoApoyo(fraccion: number, fecha?: string | null): { horaDesde: number; horaHasta: number } {
+  const salida = fecha ? horaSalidaDe(fecha) : HORA_SALIDA;
   if (!Number.isFinite(fraccion) || fraccion >= 1 || fraccion <= 0) {
-    return { horaDesde: HORA_ENTRADA, horaHasta: HORA_SALIDA };
+    return { horaDesde: HORA_ENTRADA, horaHasta: salida };
   }
-  const desde = HORA_SALIDA - HORAS_JORNADA * fraccion;
-  return { horaDesde: Math.round(desde * 4) / 4, horaHasta: HORA_SALIDA };
+  const desde = salida - (fecha ? horasJornadaDe(fecha) : HORAS_JORNADA) * fraccion;
+  return { horaDesde: Math.round(desde * 4) / 4, horaHasta: salida };
 }
 
 /**

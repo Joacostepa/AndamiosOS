@@ -93,16 +93,43 @@ export function duracionTurno(desde: number, hasta: number): number {
 }
 
 /**
+ * El sábado se trabaja de 8 a 15 DE CORRIDO: sin hora de almuerzo (Sistemas #9, decisión
+ * de Joaquín del 03/12). Esa jornada de 7 horas es la jornada entera del sábado: contra
+ * ella se compara lo planificado, no contra las 8 de lunes a viernes.
+ *
+ * `fecha` es "AAAA-MM-DD" (o un ISO que empiece así). Se lee como fecha de calendario,
+ * sin zona horaria: un `new Date("2026-10-24")` es medianoche UTC y en Buenos Aires cae
+ * el viernes.
+ */
+export function esSabado(fecha: string | null | undefined): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(fecha ?? "");
+  if (!m) return false;
+  return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay() === 6;
+}
+
+/** Hora de salida de una jornada entera ese día: 15 el sábado, 17 el resto. */
+export function horaSalidaDe(fecha: string | null | undefined): number {
+  return esSabado(fecha) ? 15 : 17;
+}
+
+/** Horas trabajadas de una jornada entera ese día: 7 el sábado (de corrido), 8 el resto. */
+export function horasJornadaDe(fecha: string | null | undefined): number {
+  return esSabado(fecha) ? 7 : 8;
+}
+
+/**
  * Horas efectivas de un rango, descontando el solapamiento con el almuerzo (12 a 13).
  * Replica lo que calcula Odoo en x_aba_mano_obra.x_horas, para poder previsualizar las
- * horas-hombre sin ida y vuelta al servidor.
+ * horas-hombre sin ida y vuelta al servidor. Con la fecha de un sábado no se descuenta
+ * el almuerzo, igual que en Odoo (scripts/odoo-sabado-sin-almuerzo.mjs).
  *
  * En el turno que cruza la medianoche el almuerzo no descuenta nada, y sale solo: la
  * ventana 12-13 no cae dentro de 22→26. No hay rama especial.
  */
-export function horasEfectivas(desde: number, hasta: number): number {
+export function horasEfectivas(desde: number, hasta: number, fecha?: string | null): number {
   const bruto = duracionTurno(desde, hasta);
   if (bruto === 0) return 0;
+  if (esSabado(fecha)) return bruto;
   const solape = Math.min(desde + bruto, 13) - Math.max(desde, 12);
   return solape > 0 ? bruto - solape : bruto;
 }
@@ -121,6 +148,18 @@ export const ATAJOS_SALIDA: { hora: number; fraccion: string; horas: number }[] 
   { hora: 15, fraccion: "¾", horas: 6 },
   { hora: 17, fraccion: "1", horas: 8 },
 ];
+
+/**
+ * Los atajos de ese día. El sábado la jornada entera termina a las 15: el "15:00 · ¾" de
+ * la semana pasa a ser el "15:00 · 1" y el 17:00 no se ofrece.
+ */
+export function atajosSalidaDe(fecha: string | null | undefined): typeof ATAJOS_SALIDA {
+  if (!esSabado(fecha)) return ATAJOS_SALIDA;
+  return [
+    ...ATAJOS_SALIDA.filter((a) => a.hora < 15),
+    { hora: 15, fraccion: "1", horas: 7 },
+  ];
+}
 
 /**
  * Qué fracción de jornada representan esas horas-hombre, para comparar con lo planificado.

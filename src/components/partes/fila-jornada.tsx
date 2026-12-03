@@ -16,11 +16,13 @@ import { textoChipApoyo } from "@/lib/tablero/apoyo";
 import { direccionDeObra } from "@/lib/tablero/titulo";
 import { fraccionLabel } from "@/lib/tablero/fracciones";
 import {
-  ATAJOS_SALIDA,
+  atajosSalidaDe,
   cruzaMedianoche,
   duracionTurno,
   formatHora,
+  horaSalidaDe,
   horasEfectivas,
+  horasJornadaDe,
   MAX_HORAS_TURNO,
   parseHora,
 } from "@/lib/tablero/horas";
@@ -160,7 +162,8 @@ export function borradorDe(j: JornadaListado): Borrador {
     camionEnObra: false,
     personas: j.personalPrevisto > 0 ? String(j.personalPrevisto) : "",
     desde: "08:00",
-    hasta: "17:00",
+    // El sábado se sale a las 15 (Sistemas #9).
+    hasta: formatHora(horaSalidaDe(j.fecha)),
     fletes: String(j.fleteSugerido),
     fletesExtra: [],
     tercerizado: false,
@@ -183,24 +186,24 @@ function fletesDelParte(parte: ParteCargado): number {
   return (parte.flete?.cantidad ?? 0) + (parte.fletesExtra ?? []).reduce((s, f) => s + f.cantidad, 0);
 }
 
-/** Horas-hombre de un renglón de texto. 0 si todavía no se entiende. */
-function horasHombreRenglon(personas: string, desdeTxt: string, hastaTxt: string): number {
+/** Horas-hombre de un renglón de texto. 0 si todavía no se entiende. El sábado, sin almuerzo. */
+function horasHombreRenglon(personas: string, desdeTxt: string, hastaTxt: string, fecha: string): number {
   const d = parseHora(desdeTxt);
   const h = parseHora(hastaTxt);
   const p = Number(personas);
   if (d === null || h === null || !Number.isFinite(p) || p <= 0) return 0;
-  return horasEfectivas(d, h) * p;
+  return horasEfectivas(d, h, fecha) * p;
 }
 
 /**
  * Horas-hombre del borrador, con el mismo cálculo que hace Odoo (sin la hora de almuerzo).
  * Incluye a los apoyos que fueron: el parte es uno solo y su total es el de toda la gente.
  */
-export function horasHombreDe(b: Borrador): number {
-  const principal = horasHombreRenglon(b.personas, b.desde, b.hasta);
+export function horasHombreDe(b: Borrador, fecha: string): number {
+  const principal = horasHombreRenglon(b.personas, b.desde, b.hasta, fecha);
   if (b.estado !== "ejecutado") return principal;
   return (b.apoyos ?? []).reduce(
-    (s, a) => (a.fue ? s + horasHombreRenglon(a.personas, a.desde, a.hasta) : s),
+    (s, a) => (a.fue ? s + horasHombreRenglon(a.personas, a.desde, a.hasta, fecha) : s),
     principal,
   );
 }
@@ -313,7 +316,7 @@ export function FilaJornada({
     null;
 
   const set = (cambio: Partial<Borrador>) => borrador && onCambio({ ...borrador, ...cambio });
-  const hh = borrador ? horasHombreDe(borrador) : 0;
+  const hh = borrador ? horasHombreDe(borrador, jornada.fecha) : 0;
 
   // LA GENTE DEL APOYO SEGÚN SU HOJA DEL DÍA (apoyo.md, etapa 3). Se pide sólo con la fila
   // abierta y algún apoyo todavía sin personas, y se aplica UNA vez por apoyo: si después
@@ -344,11 +347,14 @@ export function FilaJornada({
 
   // La fracción real del día es tiempo, no gente: la capacidad del tablero es por
   // cuadrilla-día. Comparar contra lo planificado es el desvío del día, visible en el
-  // único momento en que quien tiene el dato real lo puede notar.
+  // único momento en que quien tiene el dato real lo puede notar. La jornada entera del
+  // sábado son 7 horas de corrido (8 a 15): ese día completo coincide con "1 de jornada".
   const desde = borrador ? parseHora(borrador.desde) : null;
   const hasta = borrador ? parseHora(borrador.hasta) : null;
   const fraccionReal =
-    desde !== null && hasta !== null ? horasEfectivas(desde, hasta) / 8 : null;
+    desde !== null && hasta !== null
+      ? horasEfectivas(desde, hasta, jornada.fecha) / horasJornadaDe(jornada.fecha)
+      : null;
 
   return (
     <div
@@ -616,7 +622,7 @@ export function FilaJornada({
                 {/* Los atajos son la entrada principal: 5 horarios cubren el 99% de lo
                     cargado y todos arrancan a las 8. Escribir es la excepción. */}
                 <div className="flex flex-wrap items-center gap-1">
-                  {ATAJOS_SALIDA.map((a) => (
+                  {atajosSalidaDe(jornada.fecha).map((a) => (
                     <Button
                       key={a.hora}
                       type="button"
@@ -925,7 +931,7 @@ function SubFilaApoyo({
 }) {
   const desde = parseHora(apoyo.desde);
   const hasta = parseHora(apoyo.hasta);
-  const hh = apoyo.fue ? horasHombreRenglon(apoyo.personas, apoyo.desde, apoyo.hasta) : 0;
+  const hh = apoyo.fue ? horasHombreRenglon(apoyo.personas, apoyo.desde, apoyo.hasta, fecha) : 0;
   return (
     <div className="space-y-2 rounded-md border border-dashed px-2.5 py-2">
       <div className="flex flex-wrap items-center gap-2">

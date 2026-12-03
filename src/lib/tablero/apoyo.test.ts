@@ -69,6 +69,14 @@ test("horarioSugeridoApoyo: día entero de 8 a 17, fracciones contadas desde la 
   assert.deepEqual(horarioSugeridoApoyo(Number.NaN), { horaDesde: 8, horaHasta: 17 });
 });
 
+test("horarioSugeridoApoyo: el sábado la salida es a las 15 y la jornada son 7 horas (Sistemas #9)", () => {
+  const sab = "2026-10-24";
+  assert.deepEqual(horarioSugeridoApoyo(1, sab), { horaDesde: 8, horaHasta: 15 });
+  assert.deepEqual(horarioSugeridoApoyo(0.5, sab), { horaDesde: 11.5, horaHasta: 15 });
+  // Un día de semana con fecha, igual que sin fecha.
+  assert.deepEqual(horarioSugeridoApoyo(0.5, "2026-10-26"), { horaDesde: 13, horaHasta: 17 });
+});
+
 test("planDeApoyos: los que fueron y los no mencionados se vinculan; los que no fueron se borran", () => {
   const plan = planDeApoyos(
     [

@@ -25,6 +25,7 @@ import type {
 import { ACCIONES_PARADA, CUADRILLA_DEPOSITO, DEPOSITO, TIPOS_VIAJE, TIPO_AUSENCIA_TXT, esDeposito } from "./tipos.ts";
 export { DEPOSITO, esDeposito } from "./tipos.ts";
 import { durConTramo, huecoMinimo, llegadaCon, vueltaCon } from "./tiempos.ts";
+import { esSabado, horaSalidaDe } from "../tablero/horas.ts";
 
 // ═══════════════════════════ Horas y fechas ═══════════════════════════════════
 
@@ -2730,7 +2731,10 @@ export function horariosCierre(dia: DiaHoja, c: number, otId: number): { persona
   const obs = obrasCon(dia, c);
   const i = obs.findIndex((x) => x.o.otId === otId);
   if (i < 0) return [];
-  const fin = toMin(P(dia).finJornada) ?? 17 * 60;
+  // El sábado la jornada termina a las 15 (Sistemas #9). Sólo acá, en lo que precarga el
+  // parte: el fin de jornada de los camiones y los busca es otra cosa y no se toca.
+  const finParam = toMin(P(dia).finJornada) ?? 17 * 60;
+  const fin = esSabado(dia.fecha) ? Math.min(finParam, horaSalidaDe(dia.fecha) * 60) : finParam;
   const desde = i === 0 ? Math.min(toMin(h.encuentro.hora) ?? obs[0].t, obs[0].t) : obs[i].t;
   let hasta: number | null = null;
   if (i < obs.length - 1) hasta = obs[i + 1].t;

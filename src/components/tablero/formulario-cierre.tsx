@@ -27,7 +27,7 @@ import { useDetalleOt } from "@/hooks/use-detalle-ot";
 import { usePrecargaCierre } from "@/hooks/use-hoja-dia";
 import { ComoQuedoArmado } from "@/components/partes/como-quedo-armado";
 import { CORAL, OK, OK_SOLIDO, PELIGRO, PELIGRO_SOLIDO } from "@/lib/tablero/colores";
-import { horasEfectivas } from "@/lib/tablero/horas";
+import { horaSalidaDe, horasEfectivas } from "@/lib/tablero/horas";
 import type { Bloque } from "@/lib/tablero/bloques";
 import type { OtTablero } from "@/lib/tablero/tipos";
 import { horarioSugeridoApoyo } from "@/lib/tablero/apoyo";
@@ -40,7 +40,6 @@ import { nombrePropio } from "@/lib/tablero/titulo";
 // La app nunca manda costos ni horas-hombre: los calcula Odoo con la tarifa vigente.
 
 const JORNADA_DESDE = 8;
-const JORNADA_HASTA = 17;
 
 type FotoEnFormulario = FotoComprimida & { momento: string };
 
@@ -251,7 +250,7 @@ export function FormularioCierre({
       .map((l) => ({ tarea, personas: l.personas, horaDesde: horaADecimal(l.desde), horaHasta: horaADecimal(l.hasta), cuadrillaId: a.cuadrillaId }))
       .filter((l) => l.personas > 0 && l.horaHasta > l.horaDesde);
     if (suyas.length) return suyas;
-    return [{ tarea, personas: 0, ...horarioSugeridoApoyo(a.fraccion), cuadrillaId: a.cuadrillaId }];
+    return [{ tarea, personas: 0, ...horarioSugeridoApoyo(a.fraccion, fecha), cuadrillaId: a.cuadrillaId }];
   }
 
   useEffect(() => {
@@ -323,7 +322,7 @@ export function FormularioCierre({
   }, [bloque]);
 
   const horasHombre = manoObra.reduce(
-    (s, l) => s + horasEfectivas(l.horaDesde, l.horaHasta) * (l.personas || 0),
+    (s, l) => s + horasEfectivas(l.horaDesde, l.horaHasta, fechaParte || fecha) * (l.personas || 0),
     0,
   );
 
@@ -334,7 +333,8 @@ export function FormularioCierre({
         tarea: ot?.tipo === "desarme" ? "desarme" : "armado",
         personas: completa ? Math.max(1, ot?.personalPorJornada ?? 1) : 1,
         horaDesde: JORNADA_DESDE,
-        horaHasta: JORNADA_HASTA,
+        // El sábado se sale a las 15 (Sistemas #9).
+        horaHasta: horaSalidaDe(fechaParte || fecha),
       },
     ]);
   }

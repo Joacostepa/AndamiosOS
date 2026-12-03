@@ -213,7 +213,7 @@ function Contenido() {
     const hhGuardadas = cargadas.reduce((s, j) => s + (j.parte?.horasHombre ?? 0), 0);
     const hhBorrador = Object.entries(borradores).reduce((s, [id, b]) => {
       const j = filas.find((x) => x.asignacionId === Number(id));
-      return j && !j.parte && b.estado === "ejecutado" ? s + horasHombreDe(b) : s;
+      return j && !j.parte && b.estado === "ejecutado" ? s + horasHombreDe(b, j.fecha) : s;
     }, 0);
     const fletes =
       cargadas.reduce(

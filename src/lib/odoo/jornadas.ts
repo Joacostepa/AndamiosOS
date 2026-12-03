@@ -211,7 +211,7 @@ export async function fetchListadoJornadas(fecha: string, hoy: string): Promise<
       fraccion,
       estadoAsignacion: a.x_estado === "confirmada" ? "confirmada" : "tentativa",
       parteId: m2oId(a.x_parte_id),
-      horarioSugerido: horarioSugeridoApoyo(fraccion),
+      horarioSugerido: horarioSugeridoApoyo(fraccion, f),
     });
     apoyosPorDia.set(k, lista);
   }

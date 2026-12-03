@@ -21,6 +21,8 @@ import { BotonAyuda } from "@/components/habilitaciones/boton-ayuda";
 import { BotonPlanificacion } from "@/components/habilitaciones/planificacion-contexto";
 import { useTour } from "@/hooks/use-tour";
 import { PASOS_FICHA, TOUR_FICHA } from "@/lib/habilitaciones/tour";
+import { etiquetaContacto } from "@/lib/habilitaciones/grupos";
+import { ParaLogistica } from "@/components/habilitaciones/para-logistica";
 import { TIPO_GESTION_LABEL } from "@/lib/habilitaciones/tipos";
 import { partesTitulo, direccionDeObra } from "@/lib/tablero/titulo";
 import type { FichaHabilitacion } from "@/lib/habilitaciones/tipos";
@@ -132,27 +134,42 @@ function Ficha({ ficha, otId }: { ficha: FichaHabilitacion; otId: number }) {
             <ListadoRequisitos
               otId={otId}
               requisitos={ficha.requisitos}
+              porPlataforma={ficha.porPlataforma}
+              plataformaNombre={ficha.plataformaNombre}
               contacto={
-                // A QUIÉN MANDARLE LOS PAPELES, pegado a los papeles. Sólo si hay algo
-                // cargado: las órdenes viejas no lo tienen y nunca lo van a tener.
-                contacto && ficha.triage === "aplica" && !ficha.habilitadaEl ? (
-                  <p
-                    data-tour="contacto-papeles"
-                    className="flex flex-wrap items-center gap-x-2 gap-y-0.5 border-b bg-muted/40 px-3 py-2 text-[13px]"
-                  >
-                    <span className="text-muted-foreground">Mandárselos a</span>
-                    <span className="font-medium">{contacto.nombre ?? "—"}</span>
-                    {contacto.celular && (
-                      <a href={`tel:${contacto.celular.replace(/[^+\d]/g, "")}`} className="underline underline-offset-2">
-                        {contacto.celular}
-                      </a>
+                // A QUIÉN MANDARLE LOS PAPELES, pegado a los papeles, y la vendedora para
+                // ponerla en copia. Sólo lo que está cargado: las órdenes viejas no tienen
+                // contacto. SIEMPRE A LA VISTA (Sistemas #6): antes se escondía al habilitar.
+                contacto || ficha.vendedora ? (
+                  <div data-tour="contacto-papeles" className="space-y-0.5 border-b bg-muted/40 px-3 py-2 text-[13px]">
+                    {contacto && (
+                      <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span className="text-muted-foreground">{etiquetaContacto(ficha)}</span>
+                        <span className="font-medium">{contacto.nombre ?? "—"}</span>
+                        {contacto.celular && (
+                          <a href={`tel:${contacto.celular.replace(/[^+\d]/g, "")}`} className="underline underline-offset-2">
+                            {contacto.celular}
+                          </a>
+                        )}
+                        {contacto.email && (
+                          <a href={`mailto:${contacto.email}`} className="underline underline-offset-2">
+                            {contacto.email}
+                          </a>
+                        )}
+                      </p>
                     )}
-                    {contacto.email && (
-                      <a href={`mailto:${contacto.email}`} className="underline underline-offset-2">
-                        {contacto.email}
-                      </a>
+                    {ficha.vendedora && (
+                      <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span className="text-muted-foreground">Vendedora</span>
+                        <span className="font-medium">{ficha.vendedora.nombre}</span>
+                        {ficha.vendedora.email && (
+                          <a href={`mailto:${ficha.vendedora.email}`} className="underline underline-offset-2">
+                            {ficha.vendedora.email}
+                          </a>
+                        )}
+                      </p>
                     )}
-                  </p>
+                  </div>
                 ) : null
               }
               pie={<Vencimiento ficha={ficha} otId={otId} />}
@@ -161,6 +178,7 @@ function Ficha({ ficha, otId }: { ficha: FichaHabilitacion; otId: number }) {
           <div data-tour="notas">
             <NotasObra otId={otId} notas={ficha.notas} />
           </div>
+          <ParaLogistica key={ficha.observaciones ?? ""} otId={otId} texto={ficha.observaciones} />
         </div>
 
         <div className="min-w-0 space-y-4">

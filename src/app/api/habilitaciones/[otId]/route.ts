@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { fetchFicha } from "@/lib/habilitaciones/servicio";
+import { fetchFicha, guardarParaLogistica, guardarPlataforma } from "@/lib/habilitaciones/servicio";
 import { errorResponse, invalido, parseOtId, sesion, sincronizarLuego } from "../_comun";
 
 // GET   /api/habilitaciones/:otId — la ficha: los dos trámites, requisitos, notas e historial.
-// PATCH /api/habilitaciones/:otId — el vencimiento de la habilitación.
+// PATCH /api/habilitaciones/:otId — el vencimiento de la habilitación, si los papeles se
+//                                     cargan por plataforma, o lo que se le deja a
+//                                     Logística (Sistemas #6). Uno por pedido.
 //
 // El vencimiento es el único input de Odoo que no se deriva de los requisitos: lo pone
 // Agustina cuando el cliente le dice hasta cuándo vale la documentación. Odoo se encarga
@@ -30,11 +32,48 @@ const schema = z.object({
   vencimiento: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
 });
 
+const plataformaSchema = z.object({
+  porPlataforma: z.boolean(),
+  plataformaNombre: z.string().trim().max(120).nullable().optional(),
+});
+
+// El mismo techo que las notas de la obra.
+const logisticaSchema = z.object({ paraLogistica: z.string().max(2000).nullable() });
+
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ otId: string }> }) {
   const otId = parseOtId((await ctx.params).otId);
   if (!otId) return invalido("Id de OT inválido");
 
-  const parsed = schema.safeParse(await req.json().catch(() => null));
+  const cuerpo = await req.json().catch(() => null);
+
+  const plataforma = plataformaSchema.safeParse(cuerpo);
+  if (plataforma.success) {
+    try {
+      const { db, userId } = await sesion();
+      await guardarPlataforma(db, otId, plataforma.data.porPlataforma, plataforma.data.plataformaNombre ?? null, userId);
+      return NextResponse.json({ ok: true });
+    } catch (e) {
+      return errorResponse(e);
+    }
+  }
+
+  const logistica = logisticaSchema.safeParse(cuerpo);
+  if (logistica.success) {
+    try {
+      const { db, userId } = await sesion();
+      await guardarParaLogistica(db, otId, logistica.data.paraLogistica, userId);
+      return NextResponse.json({ ok: true });
+    } catch (e) {
+      return errorResponse(e);
+    }
+  }
+
+  // Un texto demasiado largo no es una fecha mal escrita: que el mensaje diga qué pasó.
+  if (cuerpo && typeof cuerpo === "object" && ("porPlataforma" in cuerpo || "paraLogistica" in cuerpo)) {
+    return invalido("El texto es demasiado largo");
+  }
+
+  const parsed = schema.safeParse(cuerpo);
   if (!parsed.success) return invalido("Fecha de vencimiento inválida");
 
   try {

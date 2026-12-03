@@ -90,7 +90,7 @@ const OT_FIELDS = [
   "id", "x_name", "x_order_id", "x_tipo", "x_estado", "x_urgencia", "x_motivo_urgencia",
   "x_duracion_est", "x_jornadas_num", "x_personal_por_jornada", "x_cuadrilla_prevista_id",
   "x_hab_semaforo", "x_hab_alerta", "x_hab_vencimiento", "x_tecnico", "x_contacto_obra",
-  "x_tel_obra", "x_observaciones", "x_dias_obra", "x_horas_hombre", "x_cant_docs",
+  "x_tel_obra", "x_observaciones", "x_hab_obs", "x_dias_obra", "x_horas_hombre", "x_cant_docs",
   "x_doc_ids", "x_fecha_programada", "x_fecha_comprometida", "x_fecha_desde", "x_fecha_antes_de",
   // Related a la venta: la dirección de obra sin pasar por el truncado de x_name.
   "x_direccion_obra", "x_obra_referencia",
@@ -140,6 +140,7 @@ type OdooOtRow = {
   x_contacto_obra: string | false;
   x_tel_obra: string | false;
   x_observaciones: string | false;
+  x_hab_obs: string | false;
   x_dias_obra: number | false;
   x_horas_hombre: number | false;
   x_cant_docs: number | false;
@@ -271,6 +272,7 @@ function mapOt(row: OdooOtRow, base: string, actionId: number | null, conSyh: Re
     contactoObra: str(row.x_contacto_obra),
     telObra: str(row.x_tel_obra),
     observaciones: str(row.x_observaciones),
+    paraLogistica: str(row.x_hab_obs),
     diasObra: num(row.x_dias_obra),
     horasHombre: num(row.x_horas_hombre),
     cantDocs: num(row.x_cant_docs),

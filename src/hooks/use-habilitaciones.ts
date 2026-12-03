@@ -7,6 +7,7 @@ import type {
   AdjuntoRequisito, Bandeja, EstadoRequisito, FichaHabilitacion, Paquete, TipoGestion,
 } from "@/lib/habilitaciones/tipos";
 import type { FriccionDeOt } from "@/app/api/habilitaciones/candado/route";
+import type { GrupoRequisito } from "@/lib/habilitaciones/grupos";
 
 // Habilitaciones. La gestión vive en Supabase y el estado en Odoo; todo pasa por
 // /api/habilitaciones para que el reparto quede en un solo lugar.
@@ -476,6 +477,38 @@ export function useVencimiento(otId: number) {
   return useMutation({
     mutationFn: (vencimiento: string | null) =>
       pedir(`/api/habilitaciones/${otId}`, { method: "PATCH", body: JSON.stringify({ vencimiento }) }),
+    onSuccess: aplicar,
+  });
+}
+
+// ─── Sistemas #6: plataforma, grupos y lo que se le deja a Logística ────────
+
+/** Si los papeles se cargan por plataforma, y cuál. Vuelve a pedir la ficha. */
+export function usePlataforma(otId: number) {
+  const aplicar = useAplicar(otId);
+  return useMutation({
+    mutationFn: (v: { porPlataforma: boolean; plataformaNombre: string | null }) =>
+      pedir(`/api/habilitaciones/${otId}`, { method: "PATCH", body: JSON.stringify(v) }),
+    onSuccess: aplicar,
+  });
+}
+
+/** En qué grupo va un papel: Operarios / Empresa / Vehículos. */
+export function useGrupoRequisito(otId: number) {
+  const aplicar = useAplicar(otId);
+  return useMutation({
+    mutationFn: (v: { requisitoId: string; grupo: GrupoRequisito }) =>
+      pedir(`/api/habilitaciones/${otId}/requisitos`, { method: "PATCH", body: JSON.stringify(v) }),
+    onSuccess: aplicar,
+  });
+}
+
+/** Lo que Habilitaciones le deja a Logística (x_hab_obs en Odoo). Vuelve a pedir la ficha. */
+export function useParaLogistica(otId: number) {
+  const aplicar = useAplicar(otId);
+  return useMutation({
+    mutationFn: (paraLogistica: string | null) =>
+      pedir(`/api/habilitaciones/${otId}`, { method: "PATCH", body: JSON.stringify({ paraLogistica }) }),
     onSuccess: aplicar,
   });
 }

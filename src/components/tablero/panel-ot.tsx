@@ -1199,6 +1199,7 @@ export function PanelOt({
               error={errorDetalle}
               onReintentar={() => refetch()}
               observaciones={ot.observaciones}
+              paraLogistica={ot.paraLogistica}
             />
             <QueNecesita trabajo={detalle?.trabajo} />
             {/* Pegados a lo que hay que hacer: el croquis y el texto se leen juntos, y la

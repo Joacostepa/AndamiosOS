@@ -27,6 +27,7 @@ export function DetalleTecnico({
   error = false,
   onReintentar,
   observaciones,
+  paraLogistica,
   tipo,
   clasificacion,
 }: {
@@ -44,6 +45,11 @@ export function DetalleTecnico({
    * atrás", "no antes de las 9"), así que se leen junto con qué hay que hacer.
    */
   observaciones?: string | null;
+  /**
+   * Lo que Habilitaciones le deja a Logística (Sistemas #6). Sólo en el panel del
+   * tablero: en la ficha de Habilitaciones es la caja editable "Para Logística".
+   */
+  paraLogistica?: string | null;
   /**
    * x_tipo de la OT. En el panel del tablero ya va como badge arriba y no se pasa; en la
    * ficha de Habilitaciones va acá, porque qué papeles pedir depende de si se arma o se
@@ -93,7 +99,8 @@ export function DetalleTecnico({
           Sin detalle técnico cargado. Pedíselo a Comercial antes de mandar la cuadrilla.
         </p>
       )}
-      {observaciones?.trim() && <Observaciones texto={observaciones.trim()} />}
+      {observaciones?.trim() && <Observaciones titulo="Observaciones de comercial" texto={observaciones.trim()} />}
+      {paraLogistica?.trim() && <Observaciones titulo="De Habilitaciones" texto={paraLogistica.trim()} />}
     </div>
   );
 }
@@ -105,7 +112,7 @@ export function DetalleTecnico({
  * cuánto entra en tres renglones depende del ancho de la caja, y con la cuenta una
  * observación de 180 caracteres quedaba cortada en el panel sin forma de leerla.
  */
-function Observaciones({ texto }: { texto: string }) {
+function Observaciones({ titulo, texto }: { titulo: string; texto: string }) {
   const [entera, setEntera] = useState(false);
   const [cortada, setCortada] = useState(false);
   const ref = useRef<HTMLParagraphElement>(null);
@@ -122,7 +129,7 @@ function Observaciones({ texto }: { texto: string }) {
   const larga = entera || cortada;
   return (
     <div className="mt-2.5 border-t border-foreground/10 pt-2">
-      <p className="text-xs uppercase tracking-wide text-muted-foreground">Observaciones de comercial</p>
+      <p className="text-xs uppercase tracking-wide text-muted-foreground">{titulo}</p>
       <p ref={ref} className={`mt-0.5 whitespace-pre-wrap text-sm leading-snug ${entera ? "" : "line-clamp-3"}`}>{texto}</p>
       {larga && (
         <button

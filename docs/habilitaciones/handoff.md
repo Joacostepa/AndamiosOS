@@ -70,6 +70,24 @@ Capturas del rediseño andando con los datos del 09/10: https://claude.ai/artifa
 2. **Preguntarle a Agustina** (JS) qué le resultó raro de la pantalla nueva, antes de seguir
    tocando.
 
+## Sistemas #6 (03/12): pedidos de Agustina del 21/10
+
+- **El contacto de SyH ya no se esconde al habilitar.** Antes sólo se veía con "Aplica" y sin
+  habilitar. Ahora se ve siempre que haya uno; cambia la etiqueta (`etiquetaContacto` en
+  `grupos.ts`).
+- **La vendedora** (`sale.order.user_id` + mail de `res.users`) va debajo del contacto, para
+  ponerla en copia. La lee `fetchOt` sólo con `{ agenda: true }` (la ficha).
+- **"Para Logística"**: un texto, el vigente, en `x_aba_orden_trabajo.x_hab_obs` (estaba vacío en
+  todas las OTs). Lo escribe `escribirParaLogistica` (otra excepción a `escribirInputs`, como
+  el responsable) y lo muestra el panel de la OT del tablero, debajo de las observaciones de
+  Comercial ("De Habilitaciones"). Cada cambio va al historial con el tipo nuevo `logistica`.
+- **Plataforma**: `hab_ots.por_plataforma` + `plataforma_nombre`, arriba de los papeles.
+- **Operarios / Empresa / Vehículos**: `hab_requisitos.grupo`. NULL = lo sugiere el nombre
+  (`grupoSugerido`); se guarda sólo cuando alguien lo cambia en la fila. Lo no reconocido
+  queda "Sin grupo".
+- Migración `20261203000001_habilitaciones_plataforma_y_grupos.sql`: **antes del código**, porque
+  `COLUMNAS_CABECERA` lee las columnas nuevas y sin ellas la bandeja y la ficha fallan.
+
 ## Pendientes
 
 - **Los avisos de pospuestas y de permiso sólo se calculan cuando alguien abre la bandeja**

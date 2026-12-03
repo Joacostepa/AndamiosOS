@@ -8,6 +8,7 @@ export type EstadoRequisito = "pendiente" | "enviado" | "observado" | "aprobado"
 
 /** Los 4 valores escribibles de x_hab_estado en Odoo. */
 import type { TrabajoOt } from "@/lib/tablero/tipos";
+import type { GrupoRequisito } from "./grupos";
 export type { TrabajoOt };
 
 export type HabEstado = "pendiente" | "en_curso" | "habilitada" | "no_aplica";
@@ -36,7 +37,7 @@ export type TramiteEstado = "no_presentado" | "presentado" | "emitido";
 export type TipoGestion =
   | "triage" | "consulta" | "reclamo" | "envio" | "aprobacion"
   | "observacion" | "permiso" | "renovacion" | "excepcion" | "posposicion"
-  | "requisitos" | "habilitacion";
+  | "requisitos" | "habilitacion" | "logistica";
 
 /**
  * Las etapas dicen QUÉ PASÓ, no de quién es la pelota.
@@ -84,6 +85,7 @@ export const TIPO_GESTION_LABEL: Record<TipoGestion, string> = {
   posposicion: "Posposición",
   requisitos: "Requisitos",
   habilitacion: "Habilitación",
+  logistica: "Para Logística",
 };
 
 /** De quién es el próximo movimiento y desde cuándo. Lo calcula esperaDe (derivacion.ts). */
@@ -119,6 +121,8 @@ export type Requisito = {
   motivo_obs: string | null;
   origen: "paquete" | "manual";
   orden: number;
+  /** Operarios / Empresa / Vehículos. null = el que sugiere el nombre (grupos.ts). */
+  grupo?: GrupoRequisito | null;
   adjuntos?: AdjuntoRequisito[];
 };
 
@@ -332,7 +336,17 @@ export type FichaHabilitacion = {
   fechaEnvio: string | null;
   fechaHabilitada: string | null;
   vencimiento: string | null;
+  /**
+   * x_hab_obs de la OT: lo que Habilitaciones le deja a Logística (estado de la
+   * documentación, personal reducido, contratista adicional aprobado). Se ve en el panel
+   * de la OT del tablero (Sistemas #6).
+   */
   observaciones: string | null;
+  /** La vendedora de la venta (sale.order.user_id), para ponerla en copia en los mails. */
+  vendedora: { nombre: string; email: string | null } | null;
+  /** Los papeles se cargan en una plataforma del cliente, no por mail. */
+  porPlataforma: boolean;
+  plataformaNombre: string | null;
   triage: "aplica" | "no_aplica" | null;
   /** Fecha en que alguien declaró habilitada la obra. null = todavía no se habilitó. */
   habilitadaEl: string | null;

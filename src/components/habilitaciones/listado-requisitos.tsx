@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { format, parseISO } from "date-fns";
 import { es } from "date-fns/locale";
 import {
@@ -9,8 +9,10 @@ import {
 import { toast } from "sonner";
 import {
   useAdjuntosDeOt, useAgregarRequisito, useBorrarAdjunto, useBorrarRequisito,
-  useCambiarRequisito, useMarcarTodos, usePaquetes, useSubirAdjunto, urlFirmada,
+  useCambiarRequisito, useGrupoRequisito, useMarcarTodos, usePaquetes, usePlataforma,
+  useSubirAdjunto, urlFirmada,
 } from "@/hooks/use-habilitaciones";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -21,6 +23,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { diasEntre, hoyISO } from "@/lib/habilitaciones/derivacion";
+import { agruparRequisitos, grupoDe, GRUPO_LABEL, GRUPOS, type GrupoRequisito } from "@/lib/habilitaciones/grupos";
 import { AVISO, OK, PELIGRO_SUAVE, PELIGRO_TEXTO } from "@/lib/tablero/colores";
 import type { AdjuntoRequisito, EstadoRequisito, Requisito } from "@/lib/habilitaciones/tipos";
 
@@ -60,11 +63,16 @@ type Confirmacion = { titulo: string; descripcion: string; boton: string; accion
 export function ListadoRequisitos({
   otId,
   requisitos,
+  porPlataforma,
+  plataformaNombre,
   contacto,
   pie,
 }: {
   otId: number;
   requisitos: Requisito[];
+  /** Los papeles se cargan en una plataforma del cliente (Sistemas #6). */
+  porPlataforma: boolean;
+  plataformaNombre: string | null;
   /** A quién mandárselos: va pegado a los papeles, que es cuando hace falta. */
   contacto?: React.ReactNode;
   /** Lo que va al pie de la lista (el vencimiento de la documentación). */
@@ -74,6 +82,7 @@ export function ListadoRequisitos({
   const marcarTodos = useMarcarTodos(otId);
   const agregar = useAgregarRequisito(otId);
   const borrar = useBorrarRequisito(otId);
+  const cambiarGrupo = useGrupoRequisito(otId);
   const { data: paquetes } = usePaquetes();
   // UNA consulta para los archivos de toda la obra, no una por requisito: ver
   // useAdjuntosDeOt. Cada fila recibe los suyos ya resueltos.
@@ -173,6 +182,8 @@ export function ListadoRequisitos({
 
       {contacto}
 
+      <Plataforma key={plataformaNombre ?? ""} otId={otId} porPlataforma={porPlataforma} nombre={plataformaNombre} />
+
       {/* MASIVO Y DE A UNO CONVIVEN: la oficina manda un mail con todos los papeles y el
           cliente contesta "está todo bien" —gestos únicos que registrar de a uno son
           dieciséis clics— pero también se manda y se aprueba de a uno. Cada botón dice
@@ -210,8 +221,15 @@ export function ListadoRequisitos({
         </div>
       )}
 
+      {/* DESGLOSADOS EN OPERARIOS / EMPRESA / VEHÍCULOS (Sistemas #6), como los piden las
+          plataformas de los clientes. El grupo lo sugiere el nombre y se cambia en la fila. */}
       <ul>
-        {requisitos.map((r) => {
+        {agruparRequisitos(requisitos).map((g) => (
+          <Fragment key={g.grupo ?? "sin-grupo"}>
+            <li className="border-b bg-muted/40 px-3 py-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              {g.label} · {g.requisitos.length}
+            </li>
+        {g.requisitos.map((r) => {
           const Icono = ICONO[r.estado];
           const sinRespuesta =
             r.estado === "enviado" && r.fecha_envio ? diasEntre(r.fecha_envio, hoyISO()) : null;
@@ -240,6 +258,29 @@ export function ListadoRequisitos({
                             : "Por preparar"}
                   </span>
                 </span>
+
+                <Select
+                  items={GRUPO_LABEL}
+                  value={grupoDe(r)}
+                  onValueChange={(v: string | null) => {
+                    if (!v || v === grupoDe(r)) return;
+                    cambiarGrupo.mutate(
+                      { requisitoId: r.id, grupo: v as GrupoRequisito },
+                      { onError: (e) => toast.error(e instanceof Error ? e.message : "No se pudo cambiar el grupo") },
+                    );
+                  }}
+                >
+                  <SelectTrigger size="sm" className="w-28 text-[11px]" aria-label={`Grupo de ${r.nombre}`}>
+                    <SelectValue placeholder="Grupo…" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {GRUPOS.map((x) => (
+                      <SelectItem key={x.valor} value={x.valor} className="text-[12px]">
+                        {x.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
 
                 <Adjuntos
                   otId={otId}
@@ -340,6 +381,8 @@ export function ListadoRequisitos({
             </li>
           );
         })}
+          </Fragment>
+        ))}
       </ul>
 
       {/* data-tour: el recorrido guiado se cuelga de este nodo (ver lib/habilitaciones/tour.ts) */}
@@ -389,6 +432,45 @@ export function ListadoRequisitos({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+/**
+ * "Se cargan por plataforma" y cuál (Sistemas #6). Algunos clientes no reciben los papeles
+ * por mail: hay que subirlos a su plataforma de contratistas, y eso cambia cómo se manda
+ * todo. El nombre se guarda al salir del campo, como el vencimiento.
+ */
+function Plataforma({ otId, porPlataforma, nombre }: { otId: number; porPlataforma: boolean; nombre: string | null }) {
+  const guardar = usePlataforma(otId);
+  // Se reinicia con `key` cuando cambia lo guardado (ver quien lo usa).
+  const [texto, setTexto] = useState(nombre ?? "");
+  const enviar = (v: { porPlataforma: boolean; plataformaNombre: string | null }) =>
+    guardar.mutate(v, { onError: (e) => toast.error(e instanceof Error ? e.message : "No se pudo guardar") });
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-2 text-[13px]">
+      <label className="flex items-center gap-2">
+        {/* Sin `disabled` mientras guarda: con un nombre escrito, el blur del campo guarda
+            justo antes del clic en la casilla, y el clic se perdía. */}
+        <Checkbox
+          checked={porPlataforma}
+          onCheckedChange={(v) => enviar({ porPlataforma: v === true, plataformaNombre: v === true ? texto || null : null })}
+        />
+        Se cargan por plataforma
+      </label>
+      {porPlataforma && (
+        <Input
+          value={texto}
+          onChange={(e) => setTexto(e.target.value)}
+          onBlur={() => {
+            if (texto.trim() !== (nombre ?? "")) enviar({ porPlataforma: true, plataformaNombre: texto.trim() || null });
+          }}
+          placeholder="¿Cuál? — ej: el portal de contratistas del cliente"
+          className="h-7 max-w-72 flex-1 text-[12px]"
+          maxLength={120}
+        />
+      )}
     </div>
   );
 }

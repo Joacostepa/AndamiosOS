@@ -13,7 +13,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
-  agendaDe, escribirInputs, fetchOt, fetchOtsActivas, leerOt, otsExistentes, primerasJornadas,
+  agendaDe, escribirInputs, escribirParaLogistica, fetchOt, fetchOtsActivas, leerOt, otsExistentes, primerasJornadas,
   urlOdooOt, urlOdooVenta,
 } from "@/lib/odoo/habilitaciones";
 import { claveDe, crearAlertas, type NuevaAlerta } from "@/lib/alertas/servicio";
@@ -28,6 +28,7 @@ import type {
   Bandeja, EstadoRequisito, FichaHabilitacion, FilaBandeja, Gestion, InputsHabilitacion,
   Nota, Paquete, Requisito, TipoGestion,
 } from "./tipos";
+import { GRUPO_LABEL, type GrupoRequisito } from "./grupos";
 
 type DB = SupabaseClient;
 
@@ -73,6 +74,8 @@ type FilaHabOt = {
   sync_estado: "pendiente" | "sincronizado" | "error" | "huerfana";
   sync_error: string | null;
   sync_intentos: number;
+  por_plataforma: boolean;
+  plataforma_nombre: string | null;
 };
 
 /**
@@ -91,7 +94,7 @@ type FilaHabOt = {
 // El nombre de quien habilitó viaja embebido en la misma consulta: ir a buscarlo aparte
 // sería otra ida a Supabase, que es lo único que cuesta (ver fetchGestionDe).
 const COLUMNAS_CABECERA =
-  "odoo_ot_id, created_at, triage, triage_fecha, hab_estado, hab_fecha_consulta, hab_fecha_envio, hab_fecha, hab_vencimiento, habilitada_el, habilitada_motivo, habilitador:user_profiles!habilitada_por(nombre), pospuesta_hasta, pospuesta_motivo, pospuesta_aviso, pospusador:user_profiles!pospuesta_por(nombre), sync_estado, sync_error, sync_intentos";
+  "odoo_ot_id, created_at, triage, triage_fecha, hab_estado, hab_fecha_consulta, hab_fecha_envio, hab_fecha, hab_vencimiento, habilitada_el, habilitada_motivo, habilitador:user_profiles!habilitada_por(nombre), pospuesta_hasta, pospuesta_motivo, pospuesta_aviso, pospusador:user_profiles!pospuesta_por(nombre), sync_estado, sync_error, sync_intentos, por_plataforma, plataforma_nombre";
 
 async function cabecerasDe(
   db: DB,
@@ -478,6 +481,9 @@ export async function fetchFicha(db: DB, otId: number): Promise<FichaHabilitacio
     fechaHabilitada: base.fechaHabilitada,
     vencimiento: base.vencimiento,
     observaciones: base.observaciones,
+    vendedora: enOdoo.vendedora ?? null,
+    porPlataforma: cab?.por_plataforma ?? false,
+    plataformaNombre: cab?.plataforma_nombre ?? null,
     triage: cab?.triage ?? null,
     habilitadaEl: cab?.habilitada_el ?? null,
     habilitadaMotivo: cab?.habilitada_motivo ?? null,
@@ -1120,6 +1126,53 @@ export async function agregarRequisito(
   });
   if (error) throw new Error(error.message);
   await registrarGestion(db, otId, "requisitos", `Se agregó: ${nombre}`, autorId);
+}
+
+// ─── Sistemas #6: plataforma, grupos y lo que se le deja a Logística ────────
+
+/**
+ * Los papeles de la obra se cargan en una plataforma del cliente (y cuál). Queda en el
+ * historial sólo si cambió algo: guardar el mismo nombre dos veces no es un hecho.
+ */
+export async function guardarPlataforma(
+  db: DB, otId: number, porPlataforma: boolean, nombre: string | null, autorId: string | null,
+): Promise<void> {
+  const limpio = porPlataforma ? nombre?.trim() || null : null;
+  const { data: antes, error: e0 } = await db
+    .from("hab_ots").select("por_plataforma, plataforma_nombre").eq("odoo_ot_id", otId).single();
+  if (e0) throw new Error(e0.message);
+  if (antes.por_plataforma === porPlataforma && (antes.plataforma_nombre ?? null) === limpio) return;
+  const { error } = await db
+    .from("hab_ots").update({ por_plataforma: porPlataforma, plataforma_nombre: limpio }).eq("odoo_ot_id", otId);
+  if (error) throw new Error(error.message);
+  await registrarGestion(
+    db, otId, "requisitos",
+    porPlataforma ? `Se cargan por plataforma${limpio ? `: ${limpio}` : ""}` : "Ya no se cargan por plataforma",
+    autorId,
+  );
+}
+
+/** Mover un papel a Operarios / Empresa / Vehículos. */
+export async function cambiarGrupoRequisito(
+  db: DB, otId: number, requisitoId: string, grupo: GrupoRequisito, autorId: string | null,
+): Promise<void> {
+  const { data, error } = await db
+    .from("hab_requisitos").update({ grupo }).eq("id", requisitoId).eq("odoo_ot_id", otId)
+    .select("nombre").single();
+  if (error) throw new Error(error.message);
+  await registrarGestion(db, otId, "requisitos", `${data.nombre}: va en ${GRUPO_LABEL[grupo]}`, autorId);
+}
+
+/**
+ * Lo que Habilitaciones le deja a Logística. Vive en Odoo (x_hab_obs) porque lo lee el
+ * tablero, que no depende de Supabase; el historial dice quién lo cambió y qué dejó.
+ */
+export async function guardarParaLogistica(
+  db: DB, otId: number, texto: string | null, autorId: string | null,
+): Promise<void> {
+  const limpio = texto?.trim() || null;
+  await escribirParaLogistica(otId, limpio);
+  await registrarGestion(db, otId, "logistica", limpio ?? "Se borraron las observaciones para Logística", autorId);
 }
 
 /**

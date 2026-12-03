@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import {
-  agregarRequisito, aplicarPaquete, borrarRequisito,
+  agregarRequisito, aplicarPaquete, borrarRequisito, cambiarGrupoRequisito,
   fetchGestionDe, marcarTodosLosRequisitos, moverRequisito,
 } from "@/lib/habilitaciones/servicio";
 import { db as conectar, errorResponse, invalido, parseOtId, sesion, sincronizarLuego } from "../../_comun";
@@ -54,6 +54,13 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ otId: stri
 // a uno. Conviven.
 const masivoSchema = z.object({ todos: z.enum(["enviado", "aprobado"]) });
 
+// Sistemas #6: en qué grupo va un papel (Operarios / Empresa / Vehículos). No cambia su
+// estado, así que no resincroniza Odoo.
+const grupoSchema = z.object({
+  requisitoId: z.string().uuid(),
+  grupo: z.enum(["operarios", "empresa", "vehiculos"]),
+});
+
 const patchSchema = z
   .object({
     requisitoId: z.string().uuid(),
@@ -80,6 +87,17 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ otId: str
       const { movidos, gestion } = await marcarTodosLosRequisitos(base, otId, masivo.data.todos);
       if (movidos > 0) sincronizarLuego(base, otId);
       return NextResponse.json({ ok: true, movidos, gestion });
+    } catch (e) {
+      return errorResponse(e);
+    }
+  }
+
+  const grupo = grupoSchema.safeParse(cuerpo);
+  if (grupo.success) {
+    try {
+      const { db, userId } = await sesion();
+      await cambiarGrupoRequisito(db, otId, grupo.data.requisitoId, grupo.data.grupo, userId);
+      return NextResponse.json({ ok: true, gestion: await fetchGestionDe(db, otId) });
     } catch (e) {
       return errorResponse(e);
     }

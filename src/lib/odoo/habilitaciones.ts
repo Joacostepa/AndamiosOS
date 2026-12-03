@@ -114,6 +114,12 @@ export type OtConPermiso = {
    */
   ejecutar?: { detalleTecnico: string | null; estructuraConfirmadaEl: string | null };
   /**
+   * La vendedora de la venta (user_id), con su mail para ponerla en copia (Sistemas #6).
+   * Sólo con `fetchOt(id, { agenda: true })`, que es la ficha: es una lectura más a
+   * res.users y la bandeja no la muestra.
+   */
+  vendedora?: { nombre: string; email: string | null } | null;
+  /**
    * Las fechas del acuerdo y las jornadas del tablero. Sólo con `fetchOt(id, { agenda:
    * true })`, que es la ficha: los avisos y las rutas que llaman a fetchOt por el título
    * no tienen por qué pagar la lectura de asignaciones.
@@ -210,11 +216,20 @@ export async function fetchOt(
 
   const ventaId = m2oId(ot.x_order_id);
   const ventas = ventaId
-    ? await read<FilaVenta & { x_estructura_fecha: string | false }>(
-        VENTA, [ventaId], [...CAMPOS_VENTA, "x_estructura_fecha"],
+    ? await read<FilaVenta & { x_estructura_fecha: string | false; user_id: M2O }>(
+        VENTA, [ventaId], [...CAMPOS_VENTA, "x_estructura_fecha", ...(opts.agenda ? ["user_id"] : [])],
       )
     : [];
+  const vendedoraId = opts.agenda ? m2oId(ventas[0]?.user_id ?? false) : null;
+  // El mail no viene en el many2one. Si no se puede leer, la ficha muestra el nombre igual:
+  // un mail que falta no puede tirar abajo la ficha entera.
+  const usuario = vendedoraId
+    ? (await read<{ id: number; email: string | false }>("res.users", [vendedoraId], ["email"]).catch(() => []))[0]
+    : undefined;
   return {
+    ...(vendedoraId
+      ? { vendedora: { nombre: m2oName(ventas[0]!.user_id) ?? "—", email: str(usuario?.email ?? false) } }
+      : {}),
     ot,
     permiso: mapPermiso(ventas[0], str(ot.x_tecnico)),
     trabajo: leerTrabajo(ventas[0]),
@@ -260,6 +275,15 @@ export async function escribirInputs(otId: number, inputs: InputsHabilitacion): 
     x_hab_fecha: inputs.hab_fecha ?? false,
     x_hab_vencimiento: inputs.hab_vencimiento ?? false,
   });
+}
+
+/**
+ * Lo que Habilitaciones le deja a Logística, en x_hab_obs (Sistemas #6). Lo lee el panel
+ * de la OT del tablero (asignaciones.ts). Es la otra excepción a escribirInputs, como el
+ * responsable: no se deriva de los requisitos, lo escribe Agustina tal cual.
+ */
+export async function escribirParaLogistica(otId: number, texto: string | null): Promise<void> {
+  await write(OT, [otId], { x_hab_obs: texto || false });
 }
 
 /** El responsable de la habilitación. Hoy está vacío en las 400 OTs. */

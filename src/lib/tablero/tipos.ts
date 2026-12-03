@@ -279,6 +279,12 @@ export type OtTablero = {
   contactoObra: string | null;
   telObra: string | null;
   observaciones: string | null;
+  /**
+   * Lo que Habilitaciones le deja a Logística (x_hab_obs): estado de la documentación,
+   * personal reducido, contratista adicional aprobado. Sistemas #6. Opcional para no
+   * tocar las OTs armadas a mano en los tests.
+   */
+  paraLogistica?: string | null;
   diasObra: number;
   horasHombre: number;
   cantDocs: number;

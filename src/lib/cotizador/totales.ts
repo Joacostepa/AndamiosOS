@@ -26,6 +26,16 @@ export type Totales = {
   subtotalEnLetras: string;
 };
 
+/**
+ * Lo que dice el PDF como «precio base del alquiler» cuando no hay renovación calculada (JS,
+ * 04/12: la S03220, desglosada, decía el subtotal entero, con la mano de obra y los fletes). Es
+ * el canon locativo: las líneas que se repiten cada período. Sólo si no hay ninguna (todo de
+ * única vez) queda el subtotal, como antes.
+ */
+export function precioBaseDelAlquiler(t: { subtotal: number; canonLocativo?: number | null }): number {
+  return t.canonLocativo && t.canonLocativo > 0 ? t.canonLocativo : t.subtotal;
+}
+
 export function calcularTotales(
   lineas: Linea[],
   opciones: { ivaPct: number; renovacionPct: number | null; renovacionBase?: number | null },

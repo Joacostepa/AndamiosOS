@@ -8,6 +8,7 @@ import { tarifasDesdeParametros } from "./tarifas.ts";
 import { cotizarBandeja } from "./bandeja.ts";
 import { cotizarFachada } from "./fachada.ts";
 import { cotizarAlquiler } from "./alquiler.ts";
+import { precioBaseDelAlquiler } from "./totales.ts";
 import { cotizarManoObra, valorJornadaPersona } from "./mano-obra.ts";
 import { cotizarComplementario } from "./complementarios.ts";
 import { cotizarVentaMaterial } from "./venta-material.ts";
@@ -273,4 +274,10 @@ test("CUIT: el de ABA valida; un dígito mal no", () => {
   assert.equal(validarCuit("30711116505").valido, false);
   assert.equal(validarCuit("20-1234").valido, false);
   assert.equal(validarCuit("99-71111650-4").valido, false);
+});
+
+test("precio base del alquiler: el canon; el subtotal sólo si todo es de única vez (JS, 04/12)", () => {
+  assert.equal(precioBaseDelAlquiler({ subtotal: 46_340_500, canonLocativo: 17_455_500 }), 17_455_500);
+  assert.equal(precioBaseDelAlquiler({ subtotal: 5_000_000, canonLocativo: 0 }), 5_000_000);
+  assert.equal(precioBaseDelAlquiler({ subtotal: 5_000_000 }), 5_000_000);
 });

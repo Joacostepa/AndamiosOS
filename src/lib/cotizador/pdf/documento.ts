@@ -15,6 +15,7 @@ import path from "node:path";
 import { createElement as h, type ReactElement, type ReactNode } from "react";
 import { Circle, Document, Font, Image, Page, Svg, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import { enLetras } from "../letras.ts";
+import { precioBaseDelAlquiler } from "../totales.ts";
 
 // ── Branding (medido sobre el membrete original, ver generar_propuesta.py) ──────────────
 const RED = "#AF2C19";
@@ -79,7 +80,8 @@ export type DatosPropuesta = {
   base: ItemPdf[];
   adicionales: ItemPdf[];
   opcionales: ItemPdf[];
-  totales: { subtotal: number; iva: number; total: number; ivaPct: number };
+  /** `canonLocativo`: lo que se repite cada período (sin mano de obra, fletes ni ingeniería). */
+  totales: { subtotal: number; iva: number; total: number; ivaPct: number; canonLocativo?: number };
   renovacion: { pct: number; monto: number; incluyePrimerMes?: string } | null;
   periodoDias: number;
   mostrarTotalConIva: boolean;
@@ -539,7 +541,7 @@ export function Propuesta(d: DatosPropuesta): ReactElement {
       ]
     : [
         h(Text, { key: "b", style: { fontWeight: 700 } }, "Canon locativo:"),
-        ` el precio base del alquiler es de ${money(d.totales.subtotal)} + IVA por un período de ${d.periodoDias} (${enLetras(d.periodoDias)}) días corridos o fracción menor.`,
+        ` el precio base del alquiler es de ${money(precioBaseDelAlquiler(d.totales))} + IVA por un período de ${d.periodoDias} (${enLetras(d.periodoDias)}) días corridos o fracción menor.`,
       ];
 
   // Criterio §4.7 (y decisión de JS del 12/10): en cuotas, el ajuste por CAC va por cuota al

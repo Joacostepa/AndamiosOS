@@ -6,6 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { TARIFAS_AGO26 as T } from "../cotizador/prueba-tarifas.ts";
 import { borradorVacio, recalcular, type DatosBorrador } from "../asistente/borrador.ts";
+import { precioBaseDelAlquiler } from "../cotizador/totales.ts";
 import { agregarRender, alternarRender, aplicarFormulario, categoriaParaPrecio, esAlcanceRedactado, formularioDesdeBorrador, idFila, referenciaDelAlcance, rendersElegidos, type Formulario } from "./formulario.ts";
 
 const ctx = { tarifas: T };
@@ -118,6 +119,10 @@ test("desglosado con los montos del vendedor y un renglón sin monto", () => {
   assert.equal(d.lineasManuales.length, 6);
   assert.equal(r.totales.subtotal, 9_576_000);
   assert.equal(d.cotizador?.filasSinMonto.length, 1);
+  // El «precio base del alquiler» del PDF es el alquiler, no el subtotal (JS, 04/12, S03220).
+  assert.equal(r.totales.renovacion, null);
+  assert.equal(r.totales.canonLocativo, 2_986_000);
+  assert.equal(precioBaseDelAlquiler(r.totales), 2_986_000);
   const leido = formularioDesdeBorrador(d);
   assert.equal(leido.desglose.filas.length, 7);
   assert.equal(leido.desglose.filas.at(-1)?.precio, null);

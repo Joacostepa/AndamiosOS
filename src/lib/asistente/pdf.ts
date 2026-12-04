@@ -89,7 +89,7 @@ export async function datosPropuestaDe(
     base: r.lineas.filter((l) => l.seccion === "base").map(item),
     adicionales: r.lineas.filter((l) => l.seccion === "adicional").map(item),
     opcionales: r.lineas.filter((l) => l.seccion === "opcional").map(item),
-    totales: { subtotal: r.totales.subtotal, iva: r.totales.iva, total: r.totales.total, ivaPct: p.tarifas.ivaPct },
+    totales: { subtotal: r.totales.subtotal, iva: r.totales.iva, total: r.totales.total, ivaPct: p.tarifas.ivaPct, canonLocativo: r.totales.canonLocativo },
     renovacion: r.totales.renovacion ? { pct: r.totales.renovacion.pct, monto: r.totales.renovacion.monto } : null,
     periodoDias: d.condiciones.periodoDias,
     mostrarTotalConIva: d.condiciones.mostrarTotalConIva,

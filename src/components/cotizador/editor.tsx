@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowLeft, Bot, Check, ExternalLink, FileText, Loader2, Paperclip, Sparkles, X } from "lucide-react";
+import { ArrowLeft, Bot, Check, ExternalLink, FileText, Loader2, MessageCircle, Paperclip, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
@@ -41,6 +41,53 @@ type Faltante = { texto: string; seccion: string };
 /** El nombre de un dato que completó la IA, para el aviso y la lista de lo que falta. */
 function etiquetaIa(clave: string): string {
   return (ETIQUETAS as Record<string, string>)[clave] ?? (clave.startsWith("fila:") ? "un renglón" : clave);
+}
+
+/**
+ * «Mandar con Tomás» (JS, 08/12): la propuesta por el WhatsApp de clientes con la plantilla de
+ * Meta y el PDF adjunto a la orden, como «Enviar propuesta por WhatsApp» de Odoo. La oportunidad
+ * pasa a Propuesta Enviada y, si el cliente contesta, lo atiende Tomás.
+ */
+function MandarConTomas({ id, numero, compacto = false }: { id: string; numero: string | null; compacto?: boolean }) {
+  const router = useRouter();
+  const [mandando, setMandando] = useState(false);
+  const mandar = async () => {
+    setMandando(true);
+    try {
+      const res = await fetch(`/api/comercial/asistente/cotizador/${id}/whatsapp`, { method: "POST" });
+      const r = (await res.json().catch(() => ({}))) as { ok?: boolean; texto?: string; conversacionId?: string; error?: string };
+      if (r.ok) {
+        toast.success(`${numero ?? "La propuesta"} salió por WhatsApp con Tomás`, {
+          description: r.texto,
+          action: r.conversacionId ? { label: "Ver la charla", onClick: () => router.push(`/comercial/clientes?c=${r.conversacionId}`) } : undefined,
+        });
+      } else {
+        toast.error(r.texto ?? r.error ?? "No se pudo mandar por WhatsApp.");
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "No se pudo mandar por WhatsApp.");
+    } finally {
+      setMandando(false);
+    }
+  };
+  if (compacto) {
+    return (
+      <Button variant="outline" className="h-11 gap-2" onClick={() => void mandar()} disabled={mandando}>
+        {mandando ? <Loader2 className="size-4 animate-spin" /> : <MessageCircle className="size-4" />} Mandar con Tomás
+      </Button>
+    );
+  }
+  return (
+    <div className="rounded-xl border border-border p-3.5 text-[14px]">
+      <p className="mb-1 flex items-center gap-2 font-semibold"><MessageCircle className="size-4 text-primary" /> O mandarla con Tomás</p>
+      <p className="mb-3 text-[13px] text-muted-foreground">
+        Sale desde el WhatsApp de clientes con la plantilla de Meta y el PDF, aunque el cliente no haya escrito. La oportunidad pasa a Propuesta Enviada, arranca el seguimiento y, si contesta, lo atiende Tomás.
+      </p>
+      <Button variant="outline" className="h-11 w-full gap-2" onClick={() => void mandar()} disabled={mandando}>
+        {mandando ? <Loader2 className="size-4 animate-spin" /> : <MessageCircle className="size-4" />} {mandando ? "Mandando…" : "Mandar con Tomás"}
+      </Button>
+    </div>
+  );
 }
 
 export function Editor({ id }: { id: string }) {
@@ -495,6 +542,7 @@ export function Editor({ id }: { id: string }) {
         {servidor.odooVentaUrl && (
           <a href={servidor.odooVentaUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1 px-2 text-[14px] text-primary hover:underline">Ver en Odoo <ExternalLink className="size-3.5" /></a>
         )}
+        {servidor.odooVentaNombre && <MandarConTomas id={id} numero={servidor.odooVentaNombre} compacto />}
         <Button variant={verChat ? "default" : "outline"} className="h-11 gap-2" onClick={() => setVerChat(true)}>
           <Bot className="size-4" /> Asistente
         </Button>
@@ -638,6 +686,7 @@ export function Editor({ id }: { id: string }) {
               {listo.pdf && listo.whatsapp ? (
                 <TarjetaMandar pdf={listo.pdf} texto={listo.whatsapp} telefono={servidor.datos.cliente.celular} nombre={servidor.datos.cliente.contacto} />
               ) : listo.pdf ? <TarjetaPdf pdf={listo.pdf} /> : null}
+              {listo.numero && <MandarConTomas id={id} numero={listo.numero} />}
               <DialogFooter>
                 <Button variant="outline" className="h-11" onClick={() => setListo(null)}>Seguir acá</Button>
                 <Button className="h-11 bg-hd-boton text-white hover:bg-hd-boton-hover" onClick={() => router.push("/comercial/asistente/cotizar")}>Cotizar otro</Button>

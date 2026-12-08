@@ -14,3 +14,17 @@ export async function iaClientesActiva(db: SupabaseClient): Promise<boolean> {
   }
 }
 
+
+/**
+ * ¿Está prendido el seguimiento automático de las propuestas (seguimiento/correr.ts)?
+ * `clientes_seguimiento_activo` en Parámetros; sin la fila o ante cualquier error, no.
+ */
+export async function seguimientoActivo(db: SupabaseClient): Promise<boolean> {
+  try {
+    const { data, error } = await db.from("cotizacion_parametros").select("valor").eq("clave", "clientes_seguimiento_activo").maybeSingle();
+    if (error) return false;
+    return Number(data?.valor ?? 0) === 1;
+  } catch {
+    return false;
+  }
+}

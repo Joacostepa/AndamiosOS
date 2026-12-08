@@ -101,6 +101,7 @@ export async function updateSession(request: NextRequest) {
     "/api/cron/direccion",
     "/api/cron/guardias-viernes",
     "/api/cron/guardias-relleno",
+    "/api/cron/seguimiento-propuestas",
     "/api/operaciones/geocodificar",
     "/cotizador",
     "/api/public",

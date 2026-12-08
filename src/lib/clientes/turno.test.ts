@@ -303,6 +303,21 @@ test("la propuesta con la plantilla (tarjeta u Odoo): Tomás la ve como algo del
   assert.doesNotMatch(String(cliente.texto), /te comparto la propuesta/);
 });
 
+test("el seguimiento de la propuesta: Tomás lo ve y sabe cómo seguir si el cliente contesta (JS, 08/12)", async () => {
+  const m = crearMundo();
+  m.escribe("Hola, quería una bandeja para el frente");
+  await atenderCharla(m.deps(guion(respuestaTexto("Dale, en qué dirección es?"))), m.charla.id);
+  m.escribe("Hola Marcela, cómo estás? Te escribo de Andamios Buenos Aires por la propuesta de Alberti 1460. Pudieron verla con el consorcio? Quedamos atentos, saludos.", {
+    direccion: "saliente", autor: "plantilla", tipo: "text", adjunto: { plantilla: "seguimiento_propuesta", lead: 1, fecha: "2026-12-14" },
+  });
+  m.escribe("Sí, la vimos, pero al final elegimos otra empresa. Gracias igual");
+  await atenderCharla(m.deps(guion(respuestaTexto("Gracias por avisarnos, Marcela. Cualquier cosa, acá estamos."))), m.charla.id);
+  const aviso = ultimoAviso(m);
+  assert.match(aviso, /El equipo le escribió para el seguimiento de la propuesta: «Hola Marcela/);
+  assert.match(aviso, /eligió a otro o que no sigue, agradecele con calidez/);
+  assert.doesNotMatch(aviso, /presentate en pocas palabras/);
+});
+
 // ── La bandeja fácil, de punta a punta ─────────────────────────────────────────────────
 
 test("escenario 1: bandeja fácil → cotización pendiente, sin montos para el modelo ni para el cliente", async () => {

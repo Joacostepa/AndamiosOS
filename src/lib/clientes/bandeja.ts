@@ -174,6 +174,8 @@ function aAdjunto(id: string, a: Record<string, unknown> | null): AdjuntoVista |
   }
   const pendiente = a.pendiente === true;
   const path = typeof a.path === "string" ? a.path : null;
+  // Un texto de plantilla (el seguimiento) guarda sólo de qué plantilla es: no hay archivo.
+  if (!path && !pendiente && !a.error && typeof a.plantilla === "string") return null;
   // Si se pudo bajar pero falló la transcripción, el adjunto está bien: el error va aparte.
   const error = !path && typeof a.error === "string" ? a.error : null;
   return {

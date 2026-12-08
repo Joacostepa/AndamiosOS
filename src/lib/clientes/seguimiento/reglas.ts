@@ -1,0 +1,165 @@
+// El seguimiento de las propuestas por Tomás (JS, 08/12): las reglas que NO dependen del modelo.
+// Puro, con tests (reglas.test.ts).
+//
+// JS: «andamios es una pyme familiar, no quiero que pierda la cercanía con los clientes, y
+// siempre es importante que antes de enviar nada lea la charla». Va en automático (sin
+// aprobación), así que lo que nunca tiene que pasar lo decide el código, no el modelo: los
+// «bloqueos». Con un bloqueo no sale nada, diga lo que diga el modelo. El modelo lee la charla
+// igual, para la nota de Odoo y para lo que sólo se ve leyendo (contrató a otro, dio una fecha).
+//
+// Los criterios salen de la skill de seguimiento manual de JS
+// (~/.claude/skills/seguimiento-whatsapp/SKILL.md): próximo contacto a 7 días después de
+// escribir, 10 si se saltea, nunca fin de semana, y a los 3 mensajes sin respuesta se le
+// propone a JS cerrarla (nunca se marca perdida sola).
+
+import { diaIso, sumarDias, type Feriados } from "../../tablero/dias-habiles.ts";
+
+/** De lunes a viernes sin feriados (el «hábil» del tablero incluye el sábado; acá no: JS). */
+export function esDiaDeOficina(fecha: string, feriados: Feriados): boolean {
+  return diaIso(fecha) <= 5 && !feriados.has(fecha);
+}
+
+function siguienteDeOficina(fecha: string, feriados: Feriados): string {
+  let f = fecha;
+  for (let i = 0; i < 31 && !esDiaDeOficina(f, feriados); i++) f = sumarDias(f, 1);
+  return f;
+}
+
+export const PLANTILLA_SEGUIMIENTO = { nombre: "seguimiento_propuesta", idioma: "es_AR" } as const;
+
+/** El texto fijo de la plantilla; {{3}} es la pregunta que escribe Tomás. */
+export const TEXTO_SEGUIMIENTO =
+  "Hola {{1}}, cómo estás? Te escribo de Andamios Buenos Aires por la propuesta de {{2}}. {{3}} Quedamos atentos, saludos.";
+
+export const DIAS_DESPUES_DE_ESCRIBIR = 7;
+export const DIAS_SI_SE_SALTEA = 10;
+/** Si el cliente escribió en estos días, no se le hace seguimiento: la charla está viva. */
+export const DIAS_RESPUESTA_RECIENTE = 7;
+/** Si le escribimos (Tomás, alguien del equipo o una plantilla) en estos días, tampoco. */
+export const DIAS_NUESTRO_RECIENTE = 3;
+export const MAX_SIN_RESPUESTA = 3;
+
+export type ItemSeguimiento = {
+  direccion: "entrante" | "saliente" | "evento";
+  autor: "cliente" | "persona" | "sistema" | "ia" | "plantilla";
+  momento: string;
+  texto?: string | null;
+  transcripcion?: string | null;
+  adjunto?: Record<string, unknown> | null;
+};
+
+export type Bloqueo =
+  | "dio_de_baja"
+  | "le_debemos_respuesta"
+  | "respondio_hace_poco"
+  | "le_escribimos_hace_poco"
+  | "pendiente_nuestro"
+  | "tres_sin_respuesta";
+
+export const TEXTO_BLOQUEO: Record<Bloqueo, string> = {
+  dio_de_baja: "pidió no recibir más mensajes",
+  le_debemos_respuesta: "el cliente hizo una pregunta y nadie le contestó",
+  respondio_hace_poco: `el cliente escribió en los últimos ${DIAS_RESPUESTA_RECIENTE} días`,
+  le_escribimos_hace_poco: `le escribimos en los últimos ${DIAS_NUESTRO_RECIENTE} días`,
+  pendiente_nuestro: "hay una cotización esperando aprobación en la bandeja",
+  tres_sin_respuesta: `ya recibió ${MAX_SIN_RESPUESTA} seguimientos sin contestar`,
+};
+
+const DIA = 24 * 3_600_000;
+
+export const esSeguimiento = (it: ItemSeguimiento) => it.direccion === "saliente" && it.autor === "plantilla" && it.adjunto?.plantilla === PLANTILLA_SEGUIMIENTO.nombre;
+
+/** Los seguimientos que salieron después del último mensaje del cliente. */
+export function seguimientosSinRespuesta(hilo: ItemSeguimiento[]): number {
+  const orden = [...hilo].sort((a, b) => a.momento.localeCompare(b.momento));
+  let n = 0;
+  for (const it of orden) {
+    if (it.direccion === "entrante") n = 0;
+    else if (esSeguimiento(it)) n++;
+  }
+  return n;
+}
+
+/** Lo que frena el seguimiento de hoy, decida lo que decida el modelo. */
+/**
+ * Lo que escribió el cliente desde nuestro último mensaje, si hay algo (el último mensaje es suyo).
+ * Un «👍» o «la veo y te digo» no pide respuesta: eso lo pesa el modelo. Una pregunta sí.
+ */
+export function ultimoDelCliente(hilo: ItemSeguimiento[]): string[] {
+  const mensajes = hilo.filter((it) => it.direccion !== "evento").sort((a, b) => a.momento.localeCompare(b.momento));
+  const out: string[] = [];
+  for (let i = mensajes.length - 1; i >= 0 && mensajes[i].direccion === "entrante"; i--) {
+    const t = (mensajes[i].transcripcion || mensajes[i].texto || "").trim();
+    if (t) out.unshift(t);
+  }
+  return out;
+}
+
+/** `tarjetasPendientes`: SÓLO cotizaciones esperando el OK (las de técnico abiertas no frenan). */
+export function bloqueos(o: { hilo: ItemSeguimiento[]; optOut: boolean; tarjetasPendientes: number; ahora: Date }): Bloqueo[] {
+  const b: Bloqueo[] = [];
+  const t = o.ahora.getTime();
+  const mensajes = o.hilo.filter((it) => it.direccion !== "evento").sort((a, b) => a.momento.localeCompare(b.momento));
+  const ultimo = mensajes.at(-1);
+  const ultimoEntrante = mensajes.filter((it) => it.direccion === "entrante").at(-1);
+  const ultimoNuestro = mensajes.filter((it) => it.direccion === "saliente").at(-1);
+  if (o.optOut) b.push("dio_de_baja");
+  if (ultimo?.direccion === "entrante" && ultimoDelCliente(o.hilo).some((t) => t.includes("?"))) b.push("le_debemos_respuesta");
+  if (ultimoEntrante && t - Date.parse(ultimoEntrante.momento) < DIAS_RESPUESTA_RECIENTE * DIA) b.push("respondio_hace_poco");
+  if (ultimoNuestro && t - Date.parse(ultimoNuestro.momento) < DIAS_NUESTRO_RECIENTE * DIA) b.push("le_escribimos_hace_poco");
+  if (o.tarjetasPendientes > 0) b.push("pendiente_nuestro");
+  if (seguimientosSinRespuesta(o.hilo) >= MAX_SIN_RESPUESTA) b.push("tres_sin_respuesta");
+  return b;
+}
+
+/** Qué número de seguimiento sería el de hoy (1, 2 o 3). */
+export function intentoDeHoy(hilo: ItemSeguimiento[]): number {
+  return Math.min(seguimientosSinRespuesta(hilo) + 1, MAX_SIN_RESPUESTA);
+}
+
+/** Dentro de `dias` días, y si cae sábado, domingo o feriado, el día de oficina siguiente. */
+export function proximoContacto(hoy: string, dias: number, feriados: Feriados): string {
+  return siguienteDeOficina(sumarDias(hoy, dias), feriados);
+}
+
+/** La fecha que propuso el modelo, si sirve (hábil, de 3 días a 6 meses); si no, la de siempre. */
+export function fechaParaPosponer(propuesta: string | null | undefined, hoy: string, feriados: Feriados): string {
+  if (propuesta && /^\d{4}-\d{2}-\d{2}$/.test(propuesta) && propuesta >= sumarDias(hoy, 3) && propuesta <= sumarDias(hoy, 183)) {
+    return siguienteDeOficina(propuesta, feriados);
+  }
+  return proximoContacto(hoy, DIAS_SI_SE_SALTEA, feriados);
+}
+
+/**
+ * La pregunta de Tomás ({{3}}) tal como la va a ver el cliente, o el motivo por el que no sirve.
+ * Meta: un renglón, sin más de 4 espacios seguidos. Nosotros: corta, una pregunta, sin «¿»,
+ * sin montos, links ni ofertas (precios, descuentos, visitas, plazos).
+ */
+export function validarPregunta(p: string | null | undefined): { ok: true; texto: string } | { ok: false; motivo: string } {
+  const t = (p ?? "").replace(/¿\s*/g, "").replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim();
+  if (t.length < 8) return { ok: false, motivo: "la pregunta quedó vacía o muy corta" };
+  if (t.length > 160) return { ok: false, motivo: "la pregunta es muy larga" };
+  if (!t.includes("?")) return { ok: false, motivo: "no es una pregunta" };
+  if (/[$%@]|https?:|www\.|\d{4,}/i.test(t)) return { ok: false, motivo: "tiene montos, números o links" };
+  if (/\b(descuento|bonific|precio|promo|oferta|visita|plazo|gratis|rebaja)/i.test(t)) return { ok: false, motivo: "habla de precios, ofertas, visitas o plazos" };
+  if (/\b(tom[aá]s|asistente|ia|inteligencia artificial|bot)\b/i.test(t)) return { ok: false, motivo: "se presenta o habla del asistente" };
+  return { ok: true, texto: t };
+}
+
+/** «Propuesta S03220 — Cliente — Alberti 1460 (CABA) — Trabajo» → «Alberti 1460». */
+export function obraDelTitulo(titulo: string): string | null {
+  const partes = titulo.split(/\s+[—–-]\s+/).map((p) => p.trim()).filter(Boolean);
+  if (partes.length < 3 || !/^propuesta\b/i.test(partes[0])) return null;
+  const dir = partes[2].replace(/\s*\([^)]*\)\s*$/, "").trim();
+  return dir && /\d/.test(dir) ? dir : null;
+}
+
+/** «Propuesta S03220 — …» → «S03220». */
+export function propuestaDelTitulo(titulo: string): string | null {
+  return titulo.match(/\bS\d{4,6}\b/)?.[0] ?? null;
+}
+
+/** El mensaje como lo ve el cliente, para el hilo. */
+export function textoSeguimiento(nombre: string, obra: string, pregunta: string): string {
+  return TEXTO_SEGUIMIENTO.replace("{{1}}", nombre).replace("{{2}}", obra).replace("{{3}}", pregunta);
+}

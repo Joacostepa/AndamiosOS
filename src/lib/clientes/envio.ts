@@ -14,6 +14,8 @@ import { MAX_TEXTO } from "@/lib/whatsapp/formato";
 import { explicarError } from "./estados";
 import { avisarPush } from "./push";
 import { PLANTILLA_PROPUESTA, archivoPropuesta, parametrosPropuesta, textoPropuesta } from "./plantilla-propuesta";
+import { PLANTILLA_SEGUIMIENTO, textoSeguimiento } from "./seguimiento/reglas";
+import { limpiarParametro } from "./plantilla-propuesta";
 
 const BUCKET = "comercial";
 /** Lo que WhatsApp muestra como foto; lo demás sale como documento. */
@@ -223,5 +225,44 @@ export async function mandarPropuesta(
       return enviarPlantilla(telefono, PLANTILLA_PROPUESTA, { documento: { link: data.signedUrl, nombre: nombreArchivo }, cuerpo: parametrosPropuesta(p.nombre, p.numero) }, desde);
     },
     antes,
+  );
+}
+
+/**
+ * El seguimiento de una propuesta con la plantilla «seguimiento_propuesta» (seguimiento/): el
+ * nombre, la obra y la pregunta que escribió Tomás después de leer la charla. Una sola vez por
+ * oportunidad y día: la fila se anota primero y, si ya hay otra de hoy para esa oportunidad que no
+ * falló, gana la más vieja (YaSalio).
+ */
+export async function mandarSeguimiento(
+  db: SupabaseClient,
+  conversacionId: string,
+  telefono: string,
+  p: { nombre: string; obra: string; pregunta: string; leadId: number; fecha: string },
+) {
+  const desde = numero();
+  const params = [limpiarParametro(p.nombre) || "cómo estás", limpiarParametro(p.obra, 80), limpiarParametro(p.pregunta, 160)];
+  const texto = textoSeguimiento(params[0], params[1], params[2]);
+  return salir(
+    db,
+    conversacionId,
+    { autor: "plantilla" },
+    { tipo: "text", texto, adjunto: { plantilla: PLANTILLA_SEGUIMIENTO.nombre, lead: p.leadId, fecha: p.fecha } },
+    texto.replace(/\s+/g, " "),
+    () => enviarPlantilla(telefono, PLANTILLA_SEGUIMIENTO, { cuerpo: params }, desde),
+    async (filaId) => {
+      const { data } = await db
+        .from("cli_hilo")
+        .select("id, created_at, adjunto")
+        .eq("conversacion_id", conversacionId)
+        .eq("autor", "plantilla")
+        .neq("estado", "error")
+        .eq("adjunto->>plantilla", PLANTILLA_SEGUIMIENTO.nombre)
+        .eq("adjunto->>fecha", p.fecha);
+      const mismas = ((data ?? []) as { id: string; created_at: string; adjunto: { lead?: number } | null }[])
+        .filter((h) => h.adjunto?.lead === p.leadId)
+        .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+      if (mismas.length && mismas[0].id !== filaId) throw new YaSalio("El seguimiento de esta oportunidad ya salió hoy.");
+    },
   );
 }

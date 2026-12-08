@@ -6,7 +6,7 @@ import { formatDistanceToNowStrict, parseISO } from "date-fns";
 import { es } from "date-fns/locale";
 import { cn } from "@/lib/utils";
 import { filtrar, telefonoLegible, type CharlaListada, type Filtro } from "@/lib/clientes/vista";
-import { PastillaEstado, PastillaGamaAlta, PastillaInicio, PastillaVentana } from "./pastillas";
+import { PastillaCanal, PastillaEstado, PastillaGamaAlta, PastillaInicio, PastillaVentana } from "./pastillas";
 import { useBuscarCharlas } from "@/hooks/use-clientes-whatsapp";
 
 // La lista de charlas (docs/sofia/crm-propuesta.md §7): filtros «Para vos», «Todas» y
@@ -221,6 +221,7 @@ function FilaLista({
           <span className="flex flex-wrap items-center gap-1.5">
             <PastillaGamaAlta segmento={c.segmento} />
             <PastillaEstado charla={c} yo={yo} />
+            <PastillaCanal canal={c.canal} />
             {c.estado !== "cerrada" && <PastillaInicio inicio={c.inicio} ahora={ahora} />}
             {c.estado !== "cerrada" && <PastillaVentana ultimoEntranteAt={c.ultimoEntranteAt} ahora={ahora} corta />}
           </span>

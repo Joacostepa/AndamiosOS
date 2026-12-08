@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CalendarClock, Gem } from "lucide-react";
+import { CalendarClock, Gem, Globe, Mail } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { inicioCercano, pastilla, type CharlaListada, type Tono } from "@/lib/clientes/vista";
 import { textoVentana, ventana } from "@/lib/clientes/ventana";
@@ -37,6 +37,16 @@ export function PastillaGamaAlta({ segmento }: { segmento: CharlaListada["segmen
   return (
     <Pastilla tono="gama" className="font-semibold">
       <Gem className="size-3" aria-hidden /> Gama alta
+    </Pastilla>
+  );
+}
+
+/** Empezó por una consulta por mail o por el formulario de la web (JS, 08/12). */
+export function PastillaCanal({ canal }: { canal: CharlaListada["canal"] }) {
+  if (!canal) return null;
+  return (
+    <Pastilla tono="suave">
+      {canal === "web" ? <Globe className="size-3" aria-hidden /> : <Mail className="size-3" aria-hidden />} {canal === "web" ? "Web" : "Mail"}
     </Pastilla>
   );
 }

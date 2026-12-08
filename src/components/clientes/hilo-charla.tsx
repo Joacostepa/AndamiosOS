@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment } from "react";
-import { AlertCircle, Bot, Check, CheckCheck, Clock, Download, FileText, Loader2, MapPin } from "lucide-react";
+import { AlertCircle, Bot, Check, CheckCheck, Clock, Download, FileText, Globe, Loader2, Mail, MapPin } from "lucide-react";
 import { format, isToday, isYesterday, parseISO } from "date-fns";
 import { es } from "date-fns/locale";
 import { cn } from "@/lib/utils";
@@ -119,6 +119,16 @@ function Burbuja({ item, nombreCliente }: { item: ItemHilo; nombreCliente: strin
             {sale && <Tildes estado={item.estado} />}
           </span>
         </div>
+        {item.mail && (
+          <div className="flex items-start gap-1.5 border-b border-border pb-1.5 text-[13px] text-muted-foreground">
+            {item.mail.canal === "web" ? <Globe className="mt-0.5 size-3.5 shrink-0" aria-hidden /> : <Mail className="mt-0.5 size-3.5 shrink-0" aria-hidden />}
+            <span className="min-w-0">
+              <span className="font-semibold text-foreground">{item.mail.canal === "web" ? "Formulario de la web" : "Mail"}</span>
+              {item.mail.canal === "mail" && item.mail.asunto && <span> · {item.mail.asunto}</span>}
+              {item.mail.de && <span className="block truncate">{item.mail.de}</span>}
+            </span>
+          </div>
+        )}
         {item.adjunto && <Adjunto a={item.adjunto} tipo={item.tipo} nombreCliente={item.direccion === "entrante" ? nombreCliente : (item.autorNombre ?? "ABA")} />}
         {item.texto && !textoEsAdjunto && <p className="break-words whitespace-pre-wrap">{item.texto}</p>}
         {item.tipo === "audio" && item.transcripcion && (

@@ -16,6 +16,7 @@ import { avisarPush } from "./push";
 import { PLANTILLA_PROPUESTA, archivoPropuesta, parametrosPropuesta, textoPropuesta } from "./plantilla-propuesta";
 import { PLANTILLA_NUMERO_NUEVO, PLANTILLA_SEGUIMIENTO, PLANTILLAS_SEGUIMIENTO, TOPE_PRESENTACIONES_DIA, textoSeguimiento } from "./seguimiento/reglas";
 import { limpiarParametro } from "./plantilla-propuesta";
+import { PLANTILLA_CONSULTA, textoConsulta } from "./mail/leer";
 
 const BUCKET = "comercial";
 /** Lo que WhatsApp muestra como foto; lo demás sale como documento. */
@@ -278,6 +279,41 @@ export async function mandarSeguimiento(
         const orden = ((deHoy ?? []) as { id: string; created_at: string }[]).sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
         if (orden.findIndex((f) => f.id === filaId) >= TOPE_PRESENTACIONES_DIA) throw new TopeDelDia("Ya salieron las presentaciones de hoy.");
       }
+    },
+  );
+}
+
+/**
+ * La plantilla «consulta_recibida» (mail/correr.ts): el primer WhatsApp a quien escribió por mail o
+ * por el formulario de la web. Una sola por mail: si ya salió (o está saliendo) la de ese mail, gana
+ * la más vieja (YaSalio).
+ */
+export async function mandarConsultaRecibida(
+  db: SupabaseClient,
+  conversacionId: string,
+  telefono: string,
+  p: { nombre: string; consulta: string; gmailId: string; canal: "web" | "mail" },
+) {
+  const desde = numero();
+  const params = [limpiarParametro(p.nombre) || "cómo estás", limpiarParametro(p.consulta, 100)];
+  const texto = textoConsulta(params[0], params[1]);
+  return salir(
+    db,
+    conversacionId,
+    { autor: "plantilla" },
+    { tipo: "text", texto, adjunto: { plantilla: PLANTILLA_CONSULTA.nombre, gmail: p.gmailId, canal: p.canal } },
+    texto.replace(/\s+/g, " "),
+    () => enviarPlantilla(telefono, PLANTILLA_CONSULTA, { cuerpo: params }, desde),
+    async (filaId) => {
+      const { data } = await db
+        .from("cli_hilo")
+        .select("id, created_at")
+        .eq("conversacion_id", conversacionId)
+        .eq("autor", "plantilla")
+        .neq("estado", "error")
+        .eq("adjunto->>gmail", p.gmailId);
+      const mismas = ((data ?? []) as { id: string; created_at: string }[]).sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+      if (mismas.length && mismas[0].id !== filaId) throw new YaSalio("La plantilla de este mail ya salió.");
     },
   );
 }

@@ -282,6 +282,13 @@ export function textoDelCliente(it: ItemNuevo): string {
         ? `[Compartió una ubicación: ${donde}] (si es la obra, verificá esa dirección)`
         : "[Compartió una ubicación sin dirección escrita: pedile calle y altura]";
     }
+    case "email": {
+      // Una consulta que llegó por mail o por el formulario de la web (mail/correr.ts, JS 08/12).
+      const a = it.adjunto ?? {};
+      const por = a.canal === "web" ? "por el formulario de la web" : "por mail";
+      const asunto = typeof a.asunto === "string" && a.asunto && a.canal !== "web" ? ` (asunto: «${a.asunto}»)` : "";
+      return `[Consulta que mandó ${por}${asunto}]\n${t || "(sin texto)"}`;
+    }
     case "interactive":
     case "button":
       return `[Tocó el botón «${t}»]`;
@@ -301,6 +308,11 @@ function notaDelEquipo(it: ItemNuevo): string | null {
       : "";
     const contexto = typeof it.adjunto?.contexto === "string" ? ` Lo que se sabe de la propuesta: ${it.adjunto.contexto}` : "";
     return `(${hora(it.momento)}) El equipo le escribió para el seguimiento de la propuesta: «${it.texto?.trim() ?? ""}».${nuevo}${contexto} Si contesta, seguí desde ahí con calidez y registrá con agendar_seguimiento cuándo volver a escribirle (ver «Seguimiento de propuestas»): si quiere avanzar o pregunta por montos o condiciones, derivá a una persona; si dice que eligió a otro o que no sigue, agradecele con calidez, dejale la puerta abierta y no insistas.`;
+  }
+  // El primer WhatsApp por una consulta que llegó por mail o por la web (JS, 08/12).
+  if (it.autor === "plantilla" && it.direccion === "saliente" && it.adjunto?.plantilla === "consulta_recibida") {
+    const por = it.adjunto?.canal === "web" ? "el formulario de la web" : "mail";
+    return `(${hora(it.momento)}) Le escribimos con la plantilla por la consulta que mandó por ${por} (está arriba, con sus adjuntos): «${it.texto?.trim() ?? ""}». Ya se presentó como Tomás. Cuando conteste: no te presentes ni lo saludes de nuevo; anotá en la ficha todo lo que ya dijo en la consulta y en los adjuntos (anotar_ficha); en tu primer mensaje resumile en pocas palabras lo que entendiste («Por lo que nos mandaste: …», 2 o 3 renglones cortos con lo esencial: el trabajo, el lugar y las medidas), así queda en la charla, y preguntá sólo lo que falta o no se entiende, de a una o dos cosas. Nunca le preguntes algo que ya está en la consulta. Si contesta que no, que ya lo resolvió, agradecele y no insistas.`;
   }
   if (it.autor === "plantilla" && it.direccion === "saliente") {
     const archivo = typeof it.adjunto?.nombre === "string" ? ` (${it.adjunto.nombre})` : "";
@@ -577,7 +589,7 @@ async function unaTanda(
   const textoCliente = cliente.texto;
   for (const e of entrantes) {
     const t = e.tipo === "audio" ? e.transcripcion : e.texto;
-    if (t?.trim() && (e.tipo === "text" || e.tipo === "audio" || e.tipo === "image" || e.tipo === "document")) {
+    if (t?.trim() && (e.tipo === "text" || e.tipo === "audio" || e.tipo === "image" || e.tipo === "document" || e.tipo === "email")) {
       ficha.mensajesCliente.push(t.trim());
       // Gama alta (PALABRAS_GAMA_ALTA): lo marca el código, no el modelo. Se guarda con la ficha.
       if (palabraGamaAlta(t)) ficha.segmento = "gama_alta";
@@ -597,7 +609,8 @@ async function unaTanda(
   let docsAlAceptar: DepsDocumentos | null = null;
 
   const [historia, feriados, pendientes] = await Promise.all([repo.leerHistoria(charla.id), deps.feriados(), repo.pendientes(charla.id)]);
-  if (conPropuesta && historia.length === 0 && !o.saludoEnviado) {
+  const conConsulta = nuevos.some((n) => n.autor === "plantilla" && n.direccion === "saliente" && n.adjunto?.plantilla === "consulta_recibida");
+  if (conPropuesta && !conConsulta && historia.length === 0 && !o.saludoEnviado) {
     notasEquipo.push("Es tu primer mensaje en esta charla y el cliente todavía no sabe quién sos: presentate en pocas palabras (sos Tomás, el asistente de ABA) y contestale lo que escribió.");
   }
   const at = atencion(o.ahora, cfg.horario, feriados);

@@ -104,7 +104,7 @@ export async function charlaPara(db: SupabaseClient, telefono: string, numero: s
         .limit(1)
         .maybeSingle();
       const plantillaSalida = (ultimaSalida?.adjunto as { plantilla?: string } | null)?.plantilla;
-      const contestaPlantilla = o.iaActiva && ultimaSalida?.autor === "plantilla" && (plantillaSalida === "seguimiento_propuesta" || plantillaSalida === "seguimiento_numero_nuevo");
+      const contestaPlantilla = o.iaActiva && ultimaSalida?.autor === "plantilla" && (plantillaSalida === "seguimiento_propuesta" || plantillaSalida === "seguimiento_numero_nuevo" || plantillaSalida === "consulta_recibida");
       const { data: reabierta, error } = await db
         .from("cli_conversaciones")
         .update({
@@ -240,12 +240,22 @@ export async function recibirMensajes(db: SupabaseClient, valor: AvisoClientes, 
  * Los avisos de entrega de lo que salió (enviado, entregado, leído, error). Sólo avanzan
  * (estados.ts). Un wamid que no está en el hilo se ignora.
  */
-export async function registrarStatuses(db: SupabaseClient, statuses: StatusMeta[]): Promise<void> {
+/**
+ * Los avisos de entrega. Devuelve las plantillas de consultas por mail que no llegaron (el número no
+ * tiene WhatsApp): la ruta las pasa a mail/correr.ts → plantillaNoLlego después de responder.
+ */
+export async function registrarStatuses(db: SupabaseClient, statuses: StatusMeta[]): Promise<{ gmail: string; motivo: string }[]> {
+  const noLlegaron: { gmail: string; motivo: string }[] = [];
   for (const s of statuses) {
     const st = leerStatus(s);
     if (!st) continue;
-    const { data: fila } = await db.from("cli_hilo").select("id, estado").eq("wamid", st.wamid).maybeSingle();
+    const { data: fila } = await db.from("cli_hilo").select("id, estado, autor, adjunto").eq("wamid", st.wamid).maybeSingle();
     if (!fila || !avanza(fila.estado as EstadoHilo, st.estado)) continue;
+    // La plantilla de una consulta por mail no llegó (el número no tiene WhatsApp, 131026).
+    const adj = fila.adjunto as { plantilla?: string; gmail?: string } | null;
+    if (st.estado === "error" && fila.autor === "plantilla" && adj?.plantilla === "consulta_recibida" && adj.gmail) {
+      noLlegaron.push({ gmail: adj.gmail, motivo: st.error ? `${st.error.codigo ?? ""} ${st.error.detalle ?? ""}`.trim() : "Meta no lo entregó" });
+    }
     await db
       .from("cli_hilo")
       .update({
@@ -256,6 +266,7 @@ export async function registrarStatuses(db: SupabaseClient, statuses: StatusMeta
       .eq("id", fila.id)
       .eq("estado", fila.estado);
   }
+  return noLlegaron;
 }
 
 /** Paso 2, después del 200. Cada cosa por su lado: que un audio roto no frene a los demás. */

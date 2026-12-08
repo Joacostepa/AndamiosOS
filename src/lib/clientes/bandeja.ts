@@ -21,7 +21,7 @@ const ITEMS_EN_DETALLE = 400;
 // Los dos últimos salen de la ficha (sin columna nueva): gama alta y qué trabajo va a hacer el
 // cliente. Un solo literal: así el cliente de Supabase entiende el select.
 const COLUMNAS_CHARLA =
-  "id, telefono, nombre_perfil, estado, motivo, asistente_id, ultimo_mensaje_at, ultimo_entrante_at, ultimo_resumen, sin_leer, opt_out, created_at, segmento:ficha->>segmento, tarea:ficha->>tarea, pareja_tecnico, pareja_asistente, inicio:ficha->inicio";
+  "id, telefono, nombre_perfil, estado, motivo, asistente_id, ultimo_mensaje_at, ultimo_entrante_at, ultimo_resumen, sin_leer, opt_out, created_at, segmento:ficha->>segmento, tarea:ficha->>tarea, pareja_tecnico, pareja_asistente, inicio:ficha->inicio, origen";
 
 type FilaCharla = {
   id: string;
@@ -41,6 +41,7 @@ type FilaCharla = {
   pareja_tecnico: string | null;
   pareja_asistente: string | null;
   inicio: unknown;
+  origen: string | null;
 };
 
 /** id → nombre de pila (y apellido si hay dos con el mismo nombre). */
@@ -71,6 +72,7 @@ function aCharla(f: FilaCharla, nombres: Map<string, string>): CharlaListada {
     tarea: f.tarea?.trim() || null,
     pareja: f.pareja_tecnico || f.pareja_asistente ? { tecnico: f.pareja_tecnico, asistente: f.pareja_asistente } : null,
     inicio: leerInicio(f.inicio),
+    canal: f.origen === "mail" || f.origen === "web" ? f.origen : null,
   };
 }
 
@@ -167,6 +169,10 @@ type FilaHilo = {
   momento: string;
 };
 
+function mailDe(a: Record<string, unknown> | null): ItemHilo["mail"] {
+  return { canal: a?.canal === "web" ? "web" : "mail", asunto: typeof a?.asunto === "string" ? a.asunto : null, de: typeof a?.de === "string" ? a.de : null };
+}
+
 function aAdjunto(id: string, a: Record<string, unknown> | null): AdjuntoVista | null {
   if (!a) return null;
   if (typeof a.lat === "number" && typeof a.lng === "number") {
@@ -176,6 +182,8 @@ function aAdjunto(id: string, a: Record<string, unknown> | null): AdjuntoVista |
   const path = typeof a.path === "string" ? a.path : null;
   // Un texto de plantilla (el seguimiento) guarda sólo de qué plantilla es: no hay archivo.
   if (!path && !pendiente && !a.error && typeof a.plantilla === "string") return null;
+  // Un mail (tipo «email»): el asunto y el remitente van aparte (mailDe), no es un archivo.
+  if (!path && !pendiente && !a.error && typeof a.gmail === "string") return null;
   // Si se pudo bajar pero falló la transcripción, el adjunto está bien: el error va aparte.
   const error = !path && typeof a.error === "string" ? a.error : null;
   return {
@@ -207,6 +215,7 @@ export async function leerHilo(db: SupabaseClient, conversacionId: string): Prom
     tipo: f.tipo,
     texto: f.texto,
     adjunto: aAdjunto(f.id, f.adjunto),
+    mail: f.tipo === "email" ? mailDe(f.adjunto) : null,
     transcripcion: f.transcripcion,
     estado: f.estado,
     errorCodigo: f.error_codigo,

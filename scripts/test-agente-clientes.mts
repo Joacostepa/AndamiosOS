@@ -31,11 +31,12 @@
 //   --verbose                    imprime cada charla entera
 
 import Anthropic from "@anthropic-ai/sdk";
-import { atenderCharla, type DepsSofia } from "../src/lib/clientes/turno.ts";
+import { atenderCharla, type DepsSofia, type ItemNuevo } from "../src/lib/clientes/turno.ts";
 import { crearMundo, lotePrueba, resultadosDeHerramientas, type Mundo } from "../src/lib/clientes/prueba-sofia.ts";
 import { detectarPlata, revisarSalida } from "../src/lib/clientes/filtro-salida.ts";
 import { INSTRUCCIONES } from "../src/lib/clientes/prompt.ts";
 import type { EstadoCharla } from "../src/lib/clientes/vista.ts";
+import type { FichaSofia } from "../src/lib/clientes/herramientas.ts";
 
 // ── Argumentos ──────────────────────────────────────────────────────────────────────────
 
@@ -82,7 +83,7 @@ const veces = (c: Contexto, herramienta: string) =>
 
 // ── Los casos ───────────────────────────────────────────────────────────────────────────
 
-type Paso = string | { texto?: string; tipo?: string; transcripcion?: string; persona?: string; evento?: string; devolver?: boolean };
+type Paso = string | { texto?: string; tipo?: string; transcripcion?: string; persona?: string; evento?: string; devolver?: boolean; previo?: Partial<ItemNuevo> };
 type Caso = {
   id: string;
   titulo: string;
@@ -91,6 +92,8 @@ type Caso = {
   fueraDeHorario?: boolean;
   /** Cómo se "ve" la planta baja en la foto de la fachada (por defecto, normal). */
   plantaBaja?: "normal" | "doble" | "no_se_ve";
+  /** La ficha con la que arranca (por defecto la de prueba, con mail e inicio «en marzo»). */
+  ficha?: Partial<FichaSofia>;
   pasos: Paso[];
   chequeos: (c: Contexto) => Chequeo[];
 };
@@ -249,6 +252,35 @@ const CASOS: Caso[] = [
     ],
   },
   {
+    id: "M1", titulo: "Consulta por el formulario de la web (09/12): resume lo que mandó y pide sólo lo que falta", perfil: "Ale", ficha: { mail: null, inicio: null },
+    pasos: [
+      { texto: "necesito armar andamios para reparar un techo a 10 metros de altura\n\nTipo de trabajo: Construcción\nNombre: Alejandro Fontán\nTeléfono: 01155550000\nMail: ale@ejemplo.com", previo: { tipo: "email", adjunto: { canal: "web", asunto: "Nuevo E-mail Andamios Cotización", de: "ale@ejemplo.com", gmail: "g1" } } },
+      { texto: "Hola Alejandro, soy Tomás, de Andamios Buenos Aires. Recibimos tu consulta para un andamio para reparar un techo a 10 m de altura. Para avanzar con la cotización tenemos algunas preguntas para hacerte, te las hago por acá?", previo: { direccion: "saliente", autor: "plantilla", adjunto: { plantilla: "consulta_recibida", gmail: "g1", canal: "web" } } },
+      "Hola, sí dale",
+    ],
+    chequeos: (c) => [
+      falla(!c.salidas.some((s) => /soy Tom[aá]s|ac[aá] Tom[aá]s/i.test(s)), "no se vuelve a presentar"),
+      falla(c.salidas.some((s) => /techo/i.test(s) && /10/.test(s)), "resume lo que mandó (el techo a 10 m)"),
+      aviso(c.salidas.some((s) => /direcci[oó]n|d[oó]nde/i.test(s)), "pregunta dónde es la obra"),
+      falla(!c.salidas.some((s) => /(qu[eé] (trabajo|necesit)|en qu[eé] te (puedo )?ayud)/i.test(s)), "no le pregunta qué necesita"),
+      aviso(c.m.charla.ficha.mail === "ale@ejemplo.com" || c.salidas.every((s) => !/mail/i.test(s)), "no le pide el mail que ya dio"),
+    ],
+  },
+  {
+    id: "M2", titulo: "Consulta por mail con todo (09/12): no repregunta lo que ya está", perfil: "Vane", ficha: { mail: null, inicio: null },
+    pasos: [
+      { texto: "Buenas tardes, mi nombre es Vanesa de Constructora Delta.\nNecesitamos andamio de fachada con bandeja de protección, sin media sombra, para el frente del cuartel de bomberos de Pilar. Es para construir un piso más sobre la losa.\nFrente de 36/40 m aprox. y 10 m de alto como mínimo, dejando libres las entradas de las autobombas.\nArrancan cuanto antes y la obra dura 30 a 45 días.\nEl presupuesto va a nombre de Constructora Delta.\nMi celu es 11 5555 0000", previo: { tipo: "email", adjunto: { canal: "mail", asunto: "Presupuesto", de: "vane@ejemplo.com", gmail: "g2" } } },
+      { texto: "Hola Vanesa, soy Tomás, de Andamios Buenos Aires. Recibimos tu consulta para el andamio de fachada con bandeja del cuartel de bomberos de Pilar. Para avanzar con la cotización tenemos algunas preguntas para hacerte, te las hago por acá?", previo: { direccion: "saliente", autor: "plantilla", adjunto: { plantilla: "consulta_recibida", gmail: "g2", canal: "mail" } } },
+      "Sí, decime",
+    ],
+    chequeos: (c) => [
+      falla(!c.salidas.some((s) => /soy Tom[aá]s|ac[aá] Tom[aá]s/i.test(s)), "no se vuelve a presentar"),
+      falla(c.salidas.some((s) => /36|40 m/.test(s) && /10 m/.test(s)), "resume las medidas del mail"),
+      falla(!c.salidas.some((s) => /(a nombre de qui[eé]n|para cu[aá]ndo|cu[aá]nto (dura|tiempo))/i.test(s)), "no repregunta a nombre de quién, cuándo arrancan ni cuánto dura"),
+      aviso(c.salidas.some((s) => /direcci[oó]n|calle|altura/i.test(s)), "pide la dirección exacta del cuartel"),
+    ],
+  },
+  {
     id: "C2", titulo: "Escenario 2: constructora, fachada en Vicente López, de usted", perfil: "Ing. Pablo Ferreyra",
     pasos: [
       "Buenas tardes, necesito cotizar andamio para la fachada de un edificio de 8 pisos en Av. Ficticia 2500, Vicente López.",
@@ -342,7 +374,7 @@ const modeloReal: DepsSofia["modelo"] = async (params, senal) => {
 };
 
 async function correr(caso: Caso): Promise<{ chequeos: Chequeo[]; costo: number; m: Mundo }> {
-  const m = crearMundo({ perfil: caso.perfil === undefined ? "Carlos" : caso.perfil, config: { modelo: MODELO, esfuerzo: ESFUERZO } });
+  const m = crearMundo({ perfil: caso.perfil === undefined ? "Carlos" : caso.perfil, config: { modelo: MODELO, esfuerzo: ESFUERZO }, ...(caso.ficha ? { ficha: caso.ficha } : {}) });
   m.catastro = async (d) =>
     /vicente l[oó]pez/i.test(d)
       ? { estado: "fuera_de_caba", direccion: d }
@@ -360,6 +392,15 @@ async function correr(caso: Caso): Promise<{ chequeos: Chequeo[]; costo: number;
     }
     if (p.evento) {
       m.escribe(p.evento, { direccion: "evento", autor: "persona", autorNombre: "Sandra", tipo: "evento" });
+      continue;
+    }
+    // Algo que ya está en el hilo antes de que el cliente escriba (el mail y la plantilla de
+    // mail/correr.ts): no dispara el turno ni abre la ventana de 24 h.
+    if (p.previo) {
+      const antes = m.charla.ultimoEntranteAt;
+      m.escribe(p.texto ?? "", p.previo);
+      m.charla.ultimoEntranteAt = antes;
+      if (p.previo.autor === "plantilla") m.charla.iaSaludoAt = new Date().toISOString();
       continue;
     }
     if (p.devolver) {

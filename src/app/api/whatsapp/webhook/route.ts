@@ -74,7 +74,14 @@ export async function POST(req: NextRequest) {
           for (const id of p.charlas) if (!clientes.charlas.includes(id)) clientes.charlas.push(id);
         }
         // Entregado, leído o error (el 131047: fuera de las 24 h). Antes se descartaban.
-        if (c.value.statuses?.length) await registrarStatuses(db, c.value.statuses);
+        if (c.value.statuses?.length) {
+          const noLlegaron = await registrarStatuses(db, c.value.statuses);
+          // Una consulta por mail cuyo WhatsApp no llegó: se le pide otro celular por mail.
+          if (noLlegaron.length) after(async () => {
+            const { plantillaNoLlego } = await import("@/lib/clientes/mail/correr");
+            for (const n of noLlegaron) await plantillaNoLlego(db, n.gmail, n.motivo).catch((e) => console.error("[mail] status", e));
+          });
+        }
       } else if (destino === "vendedores" && c.value.messages?.length) {
         // Los avisos de entrega del asistente de vendedores se siguen descartando: no hay
         // dónde mostrarlos.

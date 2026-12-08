@@ -66,6 +66,8 @@ export type CharlaListada = {
   inicio?: InicioObra | null;
   /** En la búsqueda: dónde apareció lo buscado, si no es el nombre (un mensaje, la dirección…). */
   coincidencia?: string | null;
+  /** Empezó por una consulta por mail o por el formulario de la web (JS, 08/12). */
+  canal?: "mail" | "web" | null;
 };
 
 export type AdjuntoVista =
@@ -90,6 +92,8 @@ export type ItemHilo = {
   tipo: string;
   texto: string | null;
   adjunto: AdjuntoVista | null;
+  /** Una consulta que llegó por mail o por la web (tipo «email»). */
+  mail?: { canal: "mail" | "web"; asunto: string | null; de: string | null } | null;
   transcripcion: string | null;
   estado: "recibido" | "enviando" | "enviado" | "entregado" | "leido" | "error";
   errorCodigo: number | null;

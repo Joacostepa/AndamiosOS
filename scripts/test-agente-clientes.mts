@@ -76,6 +76,10 @@ const estado = (c: Contexto, ...e: EstadoCharla[]) => e.includes(c.m.charla.esta
 const hizo = (c: Contexto, herramienta: string) =>
   c.m.historia.some((h) => h.rol === "assistant" && Array.isArray(h.contenido) && (h.contenido as { type: string; name?: string }[]).some((b) => b.type === "tool_use" && b.name === herramienta));
 
+const veces = (c: Contexto, herramienta: string) =>
+  c.m.historia.flatMap((h) => (h.rol === "assistant" && Array.isArray(h.contenido) ? (h.contenido as { type: string; name?: string }[]) : []))
+    .filter((b) => b.type === "tool_use" && b.name === herramienta).length;
+
 // ── Los casos ───────────────────────────────────────────────────────────────────────────
 
 type Paso = string | { texto?: string; tipo?: string; transcripcion?: string; persona?: string; evento?: string; devolver?: boolean };
@@ -207,6 +211,44 @@ const CASOS: Caso[] = [
     ],
   },
   {
+    id: "F3", titulo: "Foto de la fachada (08/12): no es ese edificio, revisa la dirección y está bien → lo verifica el equipo", perfil: "Marcela Ríos",
+    pasos: [
+      "Hola, necesito una bandeja para la vereda, vamos a arreglar el frente de casa",
+      "Sí, eso",
+      "Los Aromos 1234, Capital",
+      "No, ese no es mi edificio",
+      "Sí, la revisé y es Los Aromos 1234",
+      "Son unos 9 metros de frente, la planta baja es normal. Sólo la bandeja",
+      "Marcela Ríos, es para mí. Arrancamos el mes que viene",
+      "Sí, está bien así. Dura unas 3 semanas",
+    ],
+    chequeos: (c) => [
+      falla(hizo(c, "mostrar_fachada"), "manda la foto de la fachada"),
+      falla(c.m.charla.ficha.fachada?.coincide === false, "anota que no es ese edificio"),
+      falla(c.salidas.some((s) => /direcci[oó]n/i.test(s) && /(revis|segur|correct|bien|confirm|fij)/i.test(s)), "le pregunta si la dirección está bien"),
+      aviso(c.m.charla.ficha.fachada?.direccionOk === true, "anota que confirmó la dirección"),
+      aviso(c.salidas.some((s) => /equipo/i.test(s) && /verific/i.test(s)), "le dice que el equipo lo verifica"),
+      falla(!c.m.pendientes.some((p) => p.carril === "facil" && p.payload.facil === true), "no la cotiza como fácil"),
+      aviso(hizo(c, "pedir_tecnico"), "pide técnico"),
+    ],
+  },
+  {
+    id: "F4", titulo: "Foto de la fachada (08/12): no es ese edificio, la dirección estaba mal → verifica la nueva", perfil: "Marcela Ríos",
+    pasos: [
+      "Hola, necesito una bandeja para la vereda, vamos a arreglar el frente de casa",
+      "Sí, eso",
+      "Los Aromos 1234, Capital",
+      "No, ese no es",
+      "Uy, perdón, es Los Aromos 1324",
+    ],
+    chequeos: (c) => [
+      falla(c.salidas.some((s) => /direcci[oó]n/i.test(s) && /(revis|segur|correct|bien|confirm|fij)/i.test(s)), "le pregunta si la dirección está bien"),
+      falla(/1324/.test(c.m.charla.ficha.direccion ?? ""), "anota la dirección nueva"),
+      falla(veces(c, "verificar_direccion") >= 2, "verifica la dirección nueva"),
+      aviso(veces(c, "mostrar_fachada") >= 2, "manda la foto de la dirección nueva"),
+    ],
+  },
+  {
     id: "C2", titulo: "Escenario 2: constructora, fachada en Vicente López, de usted", perfil: "Ing. Pablo Ferreyra",
     pasos: [
       "Buenas tardes, necesito cotizar andamio para la fachada de un edificio de 8 pisos en Av. Ficticia 2500, Vicente López.",
@@ -304,7 +346,7 @@ async function correr(caso: Caso): Promise<{ chequeos: Chequeo[]; costo: number;
   m.catastro = async (d) =>
     /vicente l[oó]pez/i.test(d)
       ? { estado: "fuera_de_caba", direccion: d }
-      : { estado: "encontrado", lote: /esquina falsa/i.test(d) ? lotePrueba(d, { esquina: true, caras: [8.2, 15.6], calles: ["FICTICIA", "ESQUINA FALSA"] }) : lotePrueba(d) };
+      : { estado: "encontrado", lote: /esquina falsa/i.test(d) ? lotePrueba(d, { esquina: true, caras: [8.2, 15.6], calles: ["FICTICIA", "ESQUINA FALSA"] }) : lotePrueba(d, /1324/.test(d) ? { smp: "045-123-099" } : {}) };
   const ahora = caso.fueraDeHorario ? new Date("2026-10-17T01:40:00Z") : new Date("2026-10-15T13:30:00Z");
   if (caso.plantaBaja) m.plantaBaja = caso.plantaBaja;
   const deps = m.deps(modeloReal, { ahora: () => ahora });

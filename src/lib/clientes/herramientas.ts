@@ -71,6 +71,11 @@ export type FachadaFicha = {
   at: string;
   alturaDeLaFoto: boolean;
   coincide: boolean | null;
+  /**
+   * Si dijo que no es ese edificio, Tomás le pregunta si la dirección está bien (JS, 08/12):
+   * true si la revisó y confirma que es esa (lo verifica el equipo).
+   */
+  direccionOk?: boolean | null;
 };
 
 export type FichaSofia = FichaCliente & {
@@ -339,6 +344,7 @@ const esquemaFicha = z.object({
   trabajo: z.enum(["bandeja", "alquiler_simple", "fachada", "otro"]).optional().describe("bandeja de protección; alquiler de material sin montaje; andamio de fachada; otro trabajo."),
   altura_bandeja: z.number().min(1).max(12).optional().describe("Altura de la bandeja en metros: 3 si la planta baja es de altura normal (la estándar), 6 si es de doble altura."),
   fachada_coincide: z.boolean().optional().describe("Después de la foto de la fachada: true si el cliente confirmó que es ese edificio, false si dijo que no es."),
+  fachada_direccion_ok: z.boolean().optional().describe("Después de que dijo que el edificio de la foto no es el suyo y le preguntaste si la dirección está bien: true si la revisó y confirma que es esa. Si te pasa otra dirección, anotá la dirección (no esto)."),
   necesita_andamio: z.boolean().optional().describe("Si además de la bandeja necesita andamio para trabajar en el frente."),
   direccion: texto(160).optional().describe("La dirección de la obra como la dio el cliente (calle, altura y localidad). Después verificala con verificar_direccion."),
   cubre_todo_el_frente: z.boolean().optional().describe("Si la bandeja va por todo el frente (true) o sólo por una parte (false)."),
@@ -459,6 +465,10 @@ async function anotarFicha(i: z.infer<typeof esquemaFicha>, { ficha, servicios }
     }
     anotado.push(i.fachada_coincide ? "el edificio de la foto es el de la obra" : "el edificio de la foto NO es el de la obra");
   }
+  if (i.fachada_direccion_ok !== undefined && ficha.fachada) {
+    ficha.fachada.direccionOk = i.fachada_direccion_ok;
+    anotado.push(i.fachada_direccion_ok ? "confirma que la dirección está bien" : "la dirección no está bien");
+  }
   if (i.direccion !== undefined && i.direccion !== ficha.direccion) {
     // Otra dirección: lo verificado era de la anterior (esFacil también lo mira). La foto de la
     // fachada se decide por la parcela al verificar (limpiarFotoAjena), no por el texto.
@@ -508,7 +518,12 @@ async function anotarFicha(i: z.infer<typeof esquemaFicha>, { ficha, servicios }
   const sinAltura = i.direccion !== undefined && !tieneAltura(ficha.direccion) && !reclamados.includes("altura")
     ? ` Ojo: a la dirección le falta la altura (el número de la calle). En tu próximo mensaje pedile la dirección exacta, con calle y altura, y explicale para qué: así el equipo ubica la obra en el mapa y la puede medir. Si es una esquina, la altura de una de las calles; si es un barrio cerrado, un club o un predio, la dirección de la entrada.`
     : "";
-  return { contenido: anotado.length ? `Guardado en la ficha: ${anotado.join(", ")}. (No se lo digas al cliente: seguí con lo que falta.)${sinAltura}` : "No había nada nuevo para guardar." };
+  // No es ese edificio (JS, 08/12): primero que revise la dirección; si está bien, lo verifica el equipo.
+  const fachada = i.fachada_coincide === false && ficha.fachada?.direccionOk !== true
+    ? ` ${QUE_HACER_NO_ES_EL_EDIFICIO}`
+    : i.fachada_direccion_ok === true ? ` ${QUE_HACER_DIRECCION_OK}`
+    : i.fachada_direccion_ok === false && i.direccion === undefined ? ` ${QUE_HACER_DIRECCION_MAL}` : "";
+  return { contenido: anotado.length ? `Guardado en la ficha: ${anotado.join(", ")}. (No se lo digas al cliente: seguí con lo que falta.)${sinAltura}${fachada}` : "No había nada nuevo para guardar." };
 }
 
 // ── validar_cuit ───────────────────────────────────────────────────────────────────────
@@ -652,6 +667,17 @@ const QUE_HACER_RECLAMO =
 const QUE_DECIR_PENDIENTE =
   "Decile que ya tenés todo, que el presupuesto lo prepara el equipo y que le llega por este mismo chat (fuera de horario, cuándo le escribe una persona). Sin montos, sin plazos («en un rato» también es un plazo) y sin nombres.";
 
+/** El cliente dice que el edificio de la foto no es el suyo (JS, 08/12): que revise la dirección. */
+export const QUE_HACER_NO_ES_EL_EDIFICIO =
+  "Como dijo que el edificio de la foto no es el suyo, en tu próximo mensaje preguntale si está seguro de que la dirección que te pasó es la de la obra y pedile que la revise por las dudas (calle y altura), sin dar a entender que se equivocó (por ejemplo: «Estás seguro de que la dirección es <la que te pasó>? Revisala por las dudas, así te cotizamos el edificio correcto»). Una sola vez. Si te pasa otra dirección, anotala y verificala de nuevo (sale otra foto). Si te confirma que la dirección está bien, anotá fachada_direccion_ok en true; si dice que estaba mal pero no te pasa la buena, anotá fachada_direccion_ok en false y pedile la correcta, con calle y altura.";
+
+/** Dijo que la dirección estaba mal y todavía no pasó la buena. */
+const QUE_HACER_DIRECCION_MAL = "Dijo que la dirección que te pasó no era la de la obra: pedile la correcta, con calle y altura, y cuando la pase anotala y verificala de nuevo (sale otra foto).";
+
+/** Revisó la dirección y está bien, pero la foto no es su edificio: lo verifica el equipo. */
+export const QUE_HACER_DIRECCION_OK =
+  "Decile en una frase que el equipo lo verifica (por ejemplo: «Perfecto, entonces lo verifica el equipo, así el presupuesto sale con la fachada correcta»), sin pedirle más fotos ni otra dirección, y seguí con lo que falta. No uses las medidas ni los pisos del catastro (pueden ser de otro edificio): si no te dijo cuánto mide el frente, preguntáselo. Esta bandeja no es fácil: al final, el resumen y pedir_tecnico (en el resumen, que el edificio de la foto no es el suyo y que confirmó la dirección).";
+
 async function prepararCotizacionFacil(_i: z.infer<typeof esquemaNada>, { ficha, servicios }: ContextoHerramienta): Promise<ResultadoHerramienta> {
   if (ficha.trabajo && ficha.trabajo !== "bandeja") {
     return { contenido: json({ estado: "no_corresponde", que_hacer: "Esto es para bandejas. Para otros trabajos usá preparar_pedido_simple o pedir_tecnico." }) };
@@ -663,12 +689,17 @@ async function prepararCotizacionFacil(_i: z.infer<typeof esquemaNada>, { ficha,
   const reclamo = reclamarDatos(ficha, { conDireccion: true, conInicio: true });
   if (reclamo.length) return { contenido: json({ estado: "faltan_datos", preguntar: reclamo, que_hacer: QUE_HACER_RECLAMO }) };
 
-  if (fotoVigente(ficha)?.coincide === false) {
+  const foto = fotoVigente(ficha);
+  if (foto?.coincide === false && foto.direccionOk !== true) {
+    const que_hacer = foto.direccionOk === false ? QUE_HACER_DIRECCION_MAL : QUE_HACER_NO_ES_EL_EDIFICIO;
+    return { contenido: json({ estado: "faltan_datos", motivos: ["el cliente dijo que el edificio de la foto no es el de la obra"], que_hacer }) };
+  }
+  if (foto?.coincide === false) {
     return {
       contenido: json({
         estado: "no_es_facil",
-        motivos: ["el cliente dijo que el edificio de la foto no es el de la obra"],
-        que_hacer: "Si te pasa otra dirección, anotala y verificala de nuevo. Si no, este presupuesto lo arma el equipo: usá pedir_tecnico con un resumen (que el edificio de la foto no es el suyo) y decile que se lo pasás al equipo para que quede bien.",
+        motivos: ["el cliente dijo que el edificio de la foto no es el de la obra y confirmó la dirección"],
+        que_hacer: `Este presupuesto lo arma el equipo. ${QUE_HACER_DIRECCION_OK}`,
       }),
     };
   }
@@ -1439,7 +1470,7 @@ async function mostrarFachada(_i: z.infer<typeof esquemaFachada>, { ficha, servi
         : "Una foto de Google de la cuadra (sin marcar), con el epígrafe «Es este el edificio?».",
       planta_baja: r.plantaBaja,
       lo_que_se_ve: r.detalle,
-      que_hacer: `${queHacerConLaPlantaBaja(r.plantaBaja, ficha.trabajo, alturaPuesta)} No repitas la pregunta del epígrafe ni describas la foto. Si en el mismo mensaje tenés que preguntar otra cosa (si la bandeja va por todo el frente), hacelo breve. Cuando conteste si es ese edificio, anotá fachada_coincide; si dice que no, pedile una foto del frente o la dirección exacta. Si no tenés nada que decir, escribí exactamente ${NADA_REFERENCIA}.`,
+      que_hacer: `${queHacerConLaPlantaBaja(r.plantaBaja, ficha.trabajo, alturaPuesta)} No repitas la pregunta del epígrafe ni describas la foto. Si en el mismo mensaje tenés que preguntar otra cosa (si la bandeja va por todo el frente), hacelo breve. Cuando conteste si es ese edificio, anotá fachada_coincide. Si no tenés nada que decir, escribí exactamente ${NADA_REFERENCIA}.`,
     }),
   };
 }

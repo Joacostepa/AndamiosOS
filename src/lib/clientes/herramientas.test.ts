@@ -984,13 +984,40 @@ test("la foto es de la parcela: otra parcela al verificar la borra (y su altura)
   assert.equal(c.ficha.alturaBandeja, null);
 });
 
-test("el cliente dice que no es ese edificio: sale la altura de la foto y no es fácil", async () => {
+test("el cliente dice que no es ese edificio: sale la altura de la foto, revisa la dirección y, si está bien, no es fácil", async () => {
   const c = contexto({ ...MARCELA, alturaBandeja: null }, { mandarFotoFachada: enviada("doble") });
   await ejecutarHerramientaSofia("mostrar_fachada", {}, c);
-  await ejecutarHerramientaSofia("anotar_ficha", { fachada_coincide: false }, c);
+  const anotado = (await ejecutarHerramientaSofia("anotar_ficha", { fachada_coincide: false }, c)).contenido;
   assert.equal(c.ficha.alturaBandeja, null);
+  // JS, 08/12: primero le pregunta si la dirección está bien.
+  assert.match(anotado, /revise por las dudas/);
   await ejecutarHerramientaSofia("anotar_ficha", { altura_bandeja: 3 }, c);
+  const antes = JSON.parse((await ejecutarHerramientaSofia("preparar_cotizacion_facil", {}, c)).contenido);
+  assert.equal(antes.estado, "faltan_datos");
+  assert.match(antes.que_hacer, /dirección/);
+  // Confirma la dirección: lo verifica el equipo y no es fácil.
+  const ok = (await ejecutarHerramientaSofia("anotar_ficha", { fachada_direccion_ok: true }, c)).contenido;
+  assert.match(ok, /el equipo lo verifica/);
+  assert.equal(c.ficha.fachada?.direccionOk, true);
   const r = JSON.parse((await ejecutarHerramientaSofia("preparar_cotizacion_facil", {}, c)).contenido);
   assert.equal(r.estado, "no_es_facil");
   assert.match(r.motivos.join(" "), /no es el de la obra/);
+  assert.match(r.que_hacer, /pedir_tecnico/);
+});
+
+test("no es ese edificio y la dirección estaba mal: pide la buena; con otra parcela sale otra foto", async () => {
+  const c = contexto({ ...MARCELA, alturaBandeja: null }, { mandarFotoFachada: enviada("normal") });
+  await ejecutarHerramientaSofia("mostrar_fachada", {}, c);
+  await ejecutarHerramientaSofia("anotar_ficha", { fachada_coincide: false }, c);
+  const mal = (await ejecutarHerramientaSofia("anotar_ficha", { fachada_direccion_ok: false }, c)).contenido;
+  assert.match(mal, /pedile la correcta/);
+  await ejecutarHerramientaSofia("anotar_ficha", { altura_bandeja: 3 }, c);
+  const r = JSON.parse((await ejecutarHerramientaSofia("preparar_cotizacion_facil", {}, c)).contenido);
+  assert.equal(r.estado, "faltan_datos");
+  assert.match(r.que_hacer, /pedile la correcta/);
+  // Pasa otra dirección, de otra parcela: la foto vieja se borra y se puede mandar la nueva.
+  c.mundo.catastro = async (d) => ({ estado: "encontrado", lote: lotePrueba(d, { smp: "045-123-099" }) });
+  await ejecutarHerramientaSofia("anotar_ficha", { direccion: "Los Aromos 1300, CABA" }, c);
+  await ejecutarHerramientaSofia("verificar_direccion", { direccion: "Los Aromos 1300, CABA" }, c);
+  assert.equal(c.ficha.fachada, null);
 });

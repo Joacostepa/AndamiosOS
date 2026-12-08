@@ -91,10 +91,21 @@ export async function charlaPara(db: SupabaseClient, telefono: string, numero: s
       .limit(1)
       .maybeSingle();
     if (cerrada) {
+      // Si lo último que salió fue una plantilla nuestra (la propuesta o el seguimiento), el cliente
+      // le contesta a eso: lo atiende Tomás, aunque la charla haya sido de alguien (JS, 08/12).
+      const { data: ultimaSalida } = await db
+        .from("cli_hilo")
+        .select("autor")
+        .eq("conversacion_id", cerrada.id)
+        .eq("direccion", "saliente")
+        .order("momento", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      const contestaPlantilla = o.iaActiva && ultimaSalida?.autor === "plantilla";
       const { data: reabierta, error } = await db
         .from("cli_conversaciones")
         .update({
-          estado: cerrada.asistente_id ? "humano" : sinDueno,
+          estado: cerrada.asistente_id && !contestaPlantilla ? "humano" : sinDueno,
           cerrada_at: null,
           cerrada_por: null,
           // Con Sofía, una charla que se reabre es una charla nueva para el saludo (las columnas

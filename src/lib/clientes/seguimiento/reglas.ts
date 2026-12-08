@@ -13,6 +13,7 @@
 // propone a JS cerrarla (nunca se marca perdida sola).
 
 import { diaIso, sumarDias, type Feriados } from "../../tablero/dias-habiles.ts";
+import { esContestadorAutomatico } from "../saludo.ts";
 
 /** De lunes a viernes sin feriados (el «hábil» del tablero incluye el sábado; acá no: JS). */
 export function esDiaDeOficina(fecha: string, feriados: Feriados): boolean {
@@ -36,7 +37,7 @@ export const DIAS_SI_SE_SALTEA = 10;
 /** Si el cliente escribió en estos días, no se le hace seguimiento: la charla está viva. */
 export const DIAS_RESPUESTA_RECIENTE = 7;
 /** Si le escribimos (Tomás, alguien del equipo o una plantilla) en estos días, tampoco. */
-export const DIAS_NUESTRO_RECIENTE = 3;
+export const DIAS_NUESTRO_RECIENTE = 4;
 export const MAX_SIN_RESPUESTA = 3;
 
 export type ItemSeguimiento = {
@@ -46,6 +47,9 @@ export type ItemSeguimiento = {
   texto?: string | null;
   transcripcion?: string | null;
   adjunto?: Record<string, unknown> | null;
+  /** «error»: no le llegó (Meta lo rechazó): no cuenta como escrito. */
+  estado?: string | null;
+  tipo?: string | null;
 };
 
 export type Bloqueo =
@@ -54,7 +58,9 @@ export type Bloqueo =
   | "respondio_hace_poco"
   | "le_escribimos_hace_poco"
   | "pendiente_nuestro"
-  | "tres_sin_respuesta";
+  | "tres_sin_respuesta"
+  | "charla_con_persona"
+  | "seguimiento_manual_reciente";
 
 export const TEXTO_BLOQUEO: Record<Bloqueo, string> = {
   dio_de_baja: "pidió no recibir más mensajes",
@@ -63,7 +69,32 @@ export const TEXTO_BLOQUEO: Record<Bloqueo, string> = {
   le_escribimos_hace_poco: `le escribimos en los últimos ${DIAS_NUESTRO_RECIENTE} días`,
   pendiente_nuestro: "hay una cotización esperando aprobación en la bandeja",
   tres_sin_respuesta: `ya recibió ${MAX_SIN_RESPUESTA} seguimientos sin contestar`,
+  charla_con_persona: "la charla está esperando a una persona del equipo o la tiene alguien",
+  seguimiento_manual_reciente: `en Odoo figura un seguimiento enviado en los últimos ${DIAS_NUESTRO_RECIENTE} días (seguramente desde un celular)`,
 };
+
+/** Los estados de la charla en los que no se le escribe solo: la tiene o la espera una persona. */
+export const ESTADOS_CON_PERSONA = ["derivada", "espera_ok", "humano"];
+
+/** Lo que vale para las reglas: lo que le llegó (sin los rechazados) y no las respuestas automáticas. */
+function vigentes(hilo: ItemSeguimiento[]): ItemSeguimiento[] {
+  return hilo
+    .filter((it) => it.estado !== "error")
+    // Una reacción (👍) o una respuesta automática del cliente no es una respuesta.
+    .filter((it) => !(it.direccion === "entrante" && (it.tipo === "reaction" || esContestadorAutomatico(it.texto))))
+    .sort((a, b) => a.momento.localeCompare(b.momento));
+}
+
+/** Un pedido o una duda: con «?» o con estas palabras («mandame», «necesito», «no nos llegó»…). */
+const PIDE = /\?|\b(mand[aá]me|mand[aá]nos|pas[aá]me|pas[aá]nos|necesit|quiero|quisiera|queremos|cotiz[aá]|agreg[aá]|cambi[aá]|podr[ií]as|podr[ií]an|pod[eé]s|me falt|nos falt|no (me|nos) (lleg|mand)|incluy|cu[aá]nto (sale|cuesta|es|ser[ií]a)|precio|costo)/i;
+
+/**
+ * ¿El cliente pide algo? Si no (un «👍», «gracias», «feliz noche», «te aviso cuando tenga la
+ * fecha»), no frena el seguimiento: lo pesa el modelo leyendo la charla. Si pide, frena.
+ */
+export function esAcuse(t: string): boolean {
+  return !PIDE.test(t.trim());
+}
 
 const DIA = 24 * 3_600_000;
 
@@ -71,9 +102,8 @@ export const esSeguimiento = (it: ItemSeguimiento) => it.direccion === "saliente
 
 /** Los seguimientos que salieron después del último mensaje del cliente. */
 export function seguimientosSinRespuesta(hilo: ItemSeguimiento[]): number {
-  const orden = [...hilo].sort((a, b) => a.momento.localeCompare(b.momento));
   let n = 0;
-  for (const it of orden) {
+  for (const it of vigentes(hilo)) {
     if (it.direccion === "entrante") n = 0;
     else if (esSeguimiento(it)) n++;
   }
@@ -86,7 +116,7 @@ export function seguimientosSinRespuesta(hilo: ItemSeguimiento[]): number {
  * Un «👍» o «la veo y te digo» no pide respuesta: eso lo pesa el modelo. Una pregunta sí.
  */
 export function ultimoDelCliente(hilo: ItemSeguimiento[]): string[] {
-  const mensajes = hilo.filter((it) => it.direccion !== "evento").sort((a, b) => a.momento.localeCompare(b.momento));
+  const mensajes = vigentes(hilo).filter((it) => it.direccion !== "evento");
   const out: string[] = [];
   for (let i = mensajes.length - 1; i >= 0 && mensajes[i].direccion === "entrante"; i--) {
     const t = (mensajes[i].transcripcion || mensajes[i].texto || "").trim();
@@ -96,19 +126,29 @@ export function ultimoDelCliente(hilo: ItemSeguimiento[]): string[] {
 }
 
 /** `tarjetasPendientes`: SÓLO cotizaciones esperando el OK (las de técnico abiertas no frenan). */
-export function bloqueos(o: { hilo: ItemSeguimiento[]; optOut: boolean; tarjetasPendientes: number; ahora: Date }): Bloqueo[] {
+export function bloqueos(o: {
+  hilo: ItemSeguimiento[];
+  optOut: boolean;
+  tarjetasPendientes: number;
+  ahora: Date;
+  estadoCharla?: string | null;
+  /** Fechas (ISO) de los «Mensaje de seguimiento enviado» que registró alguien en Odoo. */
+  seguimientosOdoo?: string[];
+}): Bloqueo[] {
   const b: Bloqueo[] = [];
   const t = o.ahora.getTime();
-  const mensajes = o.hilo.filter((it) => it.direccion !== "evento").sort((a, b) => a.momento.localeCompare(b.momento));
+  const mensajes = vigentes(o.hilo).filter((it) => it.direccion !== "evento");
   const ultimo = mensajes.at(-1);
   const ultimoEntrante = mensajes.filter((it) => it.direccion === "entrante").at(-1);
   const ultimoNuestro = mensajes.filter((it) => it.direccion === "saliente").at(-1);
   if (o.optOut) b.push("dio_de_baja");
-  if (ultimo?.direccion === "entrante" && ultimoDelCliente(o.hilo).some((t) => t.includes("?"))) b.push("le_debemos_respuesta");
+  if (ultimo?.direccion === "entrante" && !ultimoDelCliente(o.hilo).every(esAcuse)) b.push("le_debemos_respuesta");
   if (ultimoEntrante && t - Date.parse(ultimoEntrante.momento) < DIAS_RESPUESTA_RECIENTE * DIA) b.push("respondio_hace_poco");
   if (ultimoNuestro && t - Date.parse(ultimoNuestro.momento) < DIAS_NUESTRO_RECIENTE * DIA) b.push("le_escribimos_hace_poco");
   if (o.tarjetasPendientes > 0) b.push("pendiente_nuestro");
   if (seguimientosSinRespuesta(o.hilo) >= MAX_SIN_RESPUESTA) b.push("tres_sin_respuesta");
+  if (o.estadoCharla && ESTADOS_CON_PERSONA.includes(o.estadoCharla)) b.push("charla_con_persona");
+  if ((o.seguimientosOdoo ?? []).some((f) => t - Date.parse(f) < DIAS_NUESTRO_RECIENTE * DIA)) b.push("seguimiento_manual_reciente");
   return b;
 }
 
@@ -162,4 +202,15 @@ export function propuestaDelTitulo(titulo: string): string | null {
 /** El mensaje como lo ve el cliente, para el hilo. */
 export function textoSeguimiento(nombre: string, obra: string, pregunta: string): string {
   return TEXTO_SEGUIMIENTO.replace("{{1}}", nombre).replace("{{2}}", obra).replace("{{3}}", pregunta);
+}
+
+/**
+ * La fecha que eligió Tomás al agendar el próximo seguimiento cuando el cliente contestó: de 2
+ * días a 6 meses, corrida al día de oficina siguiente si cae sábado, domingo o feriado. Si no
+ * sirve, null (la herramienta le pide otra).
+ */
+export function fechaParaAgendar(cuando: string | null | undefined, hoy: string, feriados: Feriados): string | null {
+  if (!cuando || !/^\d{4}-\d{2}-\d{2}$/.test(cuando)) return null;
+  if (cuando < sumarDias(hoy, 2) || cuando > sumarDias(hoy, 183)) return null;
+  return siguienteDeOficina(cuando, feriados);
 }

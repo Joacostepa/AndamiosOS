@@ -296,7 +296,7 @@ export function textoDelCliente(it: ItemNuevo): string {
 function notaDelEquipo(it: ItemNuevo): string | null {
   // La propuesta con la plantilla de Meta (desde la tarjeta o el botón de Odoo, JS 08/12).
   if (it.autor === "plantilla" && it.direccion === "saliente" && it.adjunto?.plantilla === "seguimiento_propuesta") {
-    return `(${hora(it.momento)}) El equipo le escribió para el seguimiento de la propuesta: «${it.texto?.trim() ?? ""}». Si contesta, seguí desde ahí con calidez: si quiere avanzar o pregunta por montos o condiciones, derivá a una persona; si dice que eligió a otro o que no sigue, agradecele con calidez, dejale la puerta abierta y no insistas; si dice que lo ve más adelante, decile que le escribimos entonces.`;
+    return `(${hora(it.momento)}) El equipo le escribió para el seguimiento de la propuesta: «${it.texto?.trim() ?? ""}». Si contesta, seguí desde ahí con calidez y registrá con agendar_seguimiento cuándo volver a escribirle (ver «Seguimiento de propuestas»): si quiere avanzar o pregunta por montos o condiciones, derivá a una persona; si dice que eligió a otro o que no sigue, agradecele con calidez, dejale la puerta abierta y no insistas.`;
   }
   if (it.autor === "plantilla" && it.direccion === "saliente") {
     const archivo = typeof it.adjunto?.nombre === "string" ? ` (${it.adjunto.nombre})` : "";

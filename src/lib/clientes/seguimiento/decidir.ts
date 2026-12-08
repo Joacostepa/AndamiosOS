@@ -45,8 +45,10 @@ Sale con una plantilla de WhatsApp que no se puede cambiar, salvo la pregunta:
 «${TEXTO_SEGUIMIENTO.replace("{{1}}", "<nombre>").replace("{{2}}", "<obra>").replace("{{3}}", "<TU PREGUNTA>")}»
 Vos escribís SÓLO <TU PREGUNTA>: una pregunta corta (hasta 160 caracteres), en un renglón, que siga lo que se habló. El saludo, el nombre, la empresa, la obra y el cierre ya están: no los repitas.
 
-# Antes que nada: leé toda la charla
+# Antes que nada: leé toda la charla y fijate que sea de esta propuesta
 ABA es una empresa familiar y el cliente tiene que sentir que le escribe alguien que se acuerda de lo que hablaron. Leé todos los mensajes, los audios transcritos, los avisos internos y las notas de Odoo antes de decidir. No decidas por el último mensaje solo.
+Fijate que la charla sea sobre esta propuesta (el número, la obra o el pedido que se cotizó). Si la charla es sobre otro pedido u otra obra, o no se puede saber, no le escribimos: motivo dudoso, y contalo en tarea. Si son varias propuestas del mismo cliente, la pregunta tiene que servir para todas.
+Los mensajes marcados «(no le llegó)» no los vio el cliente.
 
 # Cuándo NO le escribimos hoy (enviar = false)
 - contrato_a_otro: dijo que contrató a otro, que perdió la licitación o que se lo adjudicaron a otro.
@@ -82,7 +84,8 @@ export type MensajeParaLeer = { momento: string; quien: string; texto: string };
 
 export type DatosSeguimiento = {
   hoy: string;
-  titulo: string;
+  /** Una o más oportunidades del mismo cliente (un solo mensaje por charla). */
+  titulos: string[];
   obra: string;
   intento: number;
   bloqueos: Bloqueo[];
@@ -94,7 +97,7 @@ export type DatosSeguimiento = {
 export function pedidoSeguimiento(d: DatosSeguimiento): string {
   const mensajes = d.mensajes.slice(-MAX_MENSAJES).map((m) => `[${m.momento}] ${m.quien}: ${m.texto.replace(/\s*\n\s*/g, " / ")}`);
   return [
-    `Hoy es ${d.hoy}. Oportunidad: «${d.titulo}». Obra: ${d.obra}. Sería el seguimiento número ${d.intento}.`,
+    `Hoy es ${d.hoy}. ${d.titulos.length > 1 ? `Oportunidades del mismo cliente: ${d.titulos.map((t) => `«${t}»`).join(", ")}` : `Oportunidad: «${d.titulos[0]}»`}. Obra: ${d.obra}. Sería el seguimiento número ${d.intento}.`,
     d.bloqueos.length ? `Bloqueos del sistema (hoy NO se envía): ${d.bloqueos.map((b) => TEXTO_BLOQUEO[b]).join("; ")}.` : "Bloqueos del sistema: ninguno.",
     `<notas_odoo>\n${d.notasOdoo.length ? d.notasOdoo.map((n) => `[${n.fecha}] ${n.texto.replace(/\s*\n\s*/g, " / ")}`).join("\n") : "(sin notas)"}\n</notas_odoo>`,
     `<charla>\n${mensajes.length ? mensajes.join("\n") : "(sin mensajes)"}\n</charla>`,

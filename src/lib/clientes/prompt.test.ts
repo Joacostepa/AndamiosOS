@@ -156,7 +156,7 @@ test("las frases fijas nuevas del prompt pasan el filtro de salida", () => {
 });
 
 test("el bloque del alquiler simple: §3, §6 y §7, sin montos ni porcentajes, adentro del bloque fijo", () => {
-  assert.equal(VERSION_PROMPT, "tomas-2026-12-02-para-cuando-sin-factura");
+  assert.equal(VERSION_PROMPT, "tomas-2026-12-08-seguimiento-propuestas");
   assert.ok(INSTRUCCIONES.includes(ALQUILER_SIMPLE), "va en el bloque con caché, igual para todas las charlas");
   for (const regla of [
     /Qué trabajo van a hacer y hasta qué altura/,
@@ -333,4 +333,13 @@ test("nunca dice que no puede ver un video o abrir un link (JS, 26/11, un link d
   assert.match(INSTRUCCIONES, /links a videos o redes \(YouTube, Instagram, TikTok, Facebook, Drive\) los mira el equipo/);
   assert.match(INSTRUCCIONES, /pedí el dato en el chat como un pedido normal, sin decir que no lo pudiste abrir/);
   assert.doesNotMatch(INSTRUCCIONES, /Los videos no los ves/);
+});
+
+test("prompt: el seguimiento de propuestas, cuándo volver a escribir (JS, 08/12)", () => {
+  assert.match(INSTRUCCIONES, /# Seguimiento de propuestas \(JS, 08\/12\)/);
+  assert.match(INSTRUCCIONES, /unas 3 semanas antes del arranque/);
+  assert.match(INSTRUCCIONES, /«Estamos juntando otros presupuestos», «la estamos evaluando»: en 7 días/);
+  assert.match(INSTRUCCIONES, /eligio_a_otro o no_sigue, agradecele con calidez/);
+  assert.match(INSTRUCCIONES, /Si quiere avanzar, o pregunta por montos, condiciones o cambios en la propuesta: no agendes, derivá/);
+  assert.doesNotMatch(INSTRUCCIONES.split("# Seguimiento de propuestas")[1].split("# Cuándo pasa")[0], /¿/);
 });

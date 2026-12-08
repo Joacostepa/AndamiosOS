@@ -30,6 +30,8 @@ import { entregaDelPresupuesto } from "./aprobacion-alquiler";
 import { leerFicha, type FichaSofia, type PresupuestoAlquiler, type ResultadoFleteAlquiler, type ServiciosSofia } from "./herramientas";
 import { atenderCharla, type ArchivoModelo, type CharlaSofia, type DepsSofia, type FilaHistoria, type ItemNuevo, type RepoSofia, type ResultadoTurno } from "./turno";
 import { enBuenosAires } from "./horario";
+import { crearTarea, registrarRespuesta } from "./seguimiento/odoo";
+import { PLANTILLA_SEGUIMIENTO, propuestaDelTitulo, proximoContacto } from "./seguimiento/reglas";
 import { mandarNotaDeVoz, mandarTexto } from "./envio";
 import { audioSaludo } from "./voz";
 import { anotarEvento, BUCKET } from "./webhook";
@@ -501,6 +503,44 @@ export function serviciosSofia(db: SupabaseClient, charla: CharlaSofia): Servici
         { ...base, clave: `${clave}:comercial`, destinatarioRol: "comercial" },
         ...(o.logistica ? [{ ...base, clave: `${clave}:operativo`, destinatarioRol: "operativo" as const, espejoSlack: false }] : []),
       ]).catch((e) => console.error("[sofia] aviso al equipo", e));
+    },
+    async agendarSeguimiento(p) {
+      // Las oportunidades del último seguimiento que salió en esta charla (de los últimos 60 días).
+      const { data } = await db
+        .from("cli_hilo")
+        .select("adjunto, momento")
+        .eq("conversacion_id", charla.id)
+        .eq("autor", "plantilla")
+        .eq("adjunto->>plantilla", PLANTILLA_SEGUIMIENTO.nombre)
+        .neq("estado", "error")
+        .gte("momento", new Date(Date.now() - 60 * 86_400_000).toISOString())
+        .order("momento", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      const adj = (data?.adjunto ?? null) as { leads?: number[]; lead?: number } | null;
+      const leads = adj?.leads?.length ? adj.leads : adj?.lead ? [adj.lead] : [];
+      if (!leads.length) return { ok: false, motivo: "Esta charla no tiene una propuesta en seguimiento: no hace falta agendar nada. Seguí con la charla." };
+      const cierra = p.resultado === "eligio_a_otro" || p.resultado === "no_sigue";
+      const fecha = p.fecha ?? proximoContacto(hoy, 10, new Set(await feriados()));
+      const nota = `Respondió por WhatsApp (Tomás): ${p.loQueDijo}`;
+      const propuestas: string[] = [];
+      for (const [i, id] of leads.entries()) {
+        const r = await registrarRespuesta(id, { resultado: p.resultado, fecha, nota });
+        const s0 = propuestaDelTitulo(r.nombre);
+        if (s0) propuestas.push(s0);
+        if (cierra && i === 0) {
+          await crearTarea(id, {
+            resumen: `${s0 ? `${s0}: ` : ""}${p.resultado === "eligio_a_otro" ? "eligió a otro" : "no sigue"}. Ver si se marca perdida`,
+            detalle: `Lo que dijo el cliente por WhatsApp: ${p.loQueDijo}`,
+            fecha: proximoContacto(hoy, 1, new Set(await feriados())),
+            usuarioId: r.vendedor,
+          });
+        }
+      }
+      await anotarEvento(db, charla.id, cierra
+        ? `El cliente contestó el seguimiento: ${p.loQueDijo}. Tomás lo registró en Odoo y dejó una tarea para ver si se cierra.`
+        : `El cliente contestó el seguimiento: ${p.loQueDijo}. Tomás agendó el próximo para el ${fecha.slice(8, 10)}/${fecha.slice(5, 7)}.`);
+      return { ok: true, propuestas };
     },
     async registrarPendiente(p) {
       const fila = {

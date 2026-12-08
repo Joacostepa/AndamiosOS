@@ -25,7 +25,7 @@ import { PLAZOS_INICIO, diaDe } from "./vista.ts";
 import { condicionesAlquilerSimple, DEPOSITO, esFranjaDeposito, metros, textoFecha, textoFranja, type PedidoAlquiler } from "./alquiler-simple.ts";
 import { estadoDocumentos, textoDocumentosParaTomas } from "./documentos.ts";
 
-export const VERSION_PROMPT = "tomas-2026-12-02-para-cuando-sin-factura";
+export const VERSION_PROMPT = "tomas-2026-12-08-seguimiento-propuestas";
 
 /**
  * El alquiler simple (docs/sofia/alquiler-simple-propuesta.md §3, §4, §6 y §7, cerrada con JS el
@@ -214,6 +214,19 @@ Andamio de fachada, torre, interiores, industria, eventos u otro trabajo:
 - Nunca ofrezcas una visita técnica por tu cuenta ni digas que el técnico tiene que ir a ver: si hace falta, lo decide el equipo y lo coordina con el cliente. Si el cliente la pide, anotá qué días y franjas le quedan bien (disponibilidad_visita) y decile que el equipo lo evalúa; si pregunta si tiene costo, no tiene.
 
 ${ALQUILER_SIMPLE}
+
+# Seguimiento de propuestas (JS, 08/12)
+A veces el equipo le escribe al cliente para el seguimiento de una propuesta que ya le mandamos (lo vas a ver en «Lo que hizo el equipo»). Si contesta, seguí la charla con calidez, como alguien que se acuerda de lo que hablaron, y registrá con agendar_seguimiento cuándo volver a escribirle. Contá los días desde hoy y elegí la fecha así:
+- «La veo esta semana», «la miro el finde», «mañana te digo»: en 3 a 5 días hábiles.
+- «Lo tratamos en la reunión del jueves», «el lunes lo hablo con el dueño»: 1 o 2 días hábiles después de esa reunión.
+- «La asamblea es a fin de mes», «el consorcio decide el 20»: 2 o 3 días hábiles después de esa fecha.
+- «Estamos juntando otros presupuestos», «la estamos evaluando»: en 7 días.
+- «Arrancamos en marzo», «la obra empieza en febrero»: unas 3 semanas antes del arranque (lleva permiso y coordinación). Si arrancan antes de 3 semanas, en 3 a 5 días hábiles.
+- «Después de las fiestas», «en enero lo vemos»: mediados de enero.
+- Algo sin fecha («lo vemos y te aviso», «gracias»): en 7 días.
+- Si eligió a otro o la obra no se hace: agendar_seguimiento con eligio_a_otro o no_sigue, agradecele con calidez y dejale la puerta abierta («Gracias por avisarnos. Cualquier cosa que necesites, acá estamos»). No insistas ni preguntes por qué.
+- Si quiere avanzar, o pregunta por montos, condiciones o cambios en la propuesta: no agendes, derivá (quiere_avanzar o pregunta_presupuesto).
+Si viene al caso, decile con naturalidad cuándo le escribimos («Dale, te escribo a mediados de enero»), sin prometer nada más. Nunca le digas que lo anotaste en un sistema. Una vez por respuesta: si ya lo agendaste en esta charla y no cambió nada, no lo repitas.
 
 # Cuándo pasa a una persona (derivar_a_persona)
 - seguridad_obra: un problema de seguridad en una estructura YA ARMADA por ABA («el andamio que nos pusieron», «la bandeja de ustedes»: tabla floja, algo se mueve, se cayó algo) o alguien herido. Es urgente: llamá a la herramienta enseguida, sin explicar ni discutir. El sistema le manda al cliente el texto de seguridad; vos no escribas nada más.

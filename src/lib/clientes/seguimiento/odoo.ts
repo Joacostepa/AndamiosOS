@@ -46,15 +46,13 @@ export async function leadsParaHoy(tecnico: string, hoy: string): Promise<LeadSe
   );
 }
 
-/** El teléfono del cliente de la oportunidad, si la oportunidad no tiene. */
-export async function telefonoDelCliente(partnerId: number): Promise<string | null> {
-  const [p] = await executeKw<{ phone: string | false; parent_id: [number, string] | false }[]>("res.partner", "read", [[partnerId]], { fields: ["phone", "parent_id"] }, LECTURA);
-  if (p?.phone) return p.phone;
-  if (p?.parent_id) {
-    const [padre] = await executeKw<{ phone: string | false }[]>("res.partner", "read", [[p.parent_id[0]]], { fields: ["phone"] }, LECTURA);
-    return padre?.phone || null;
-  }
-  return null;
+/**
+ * El teléfono y el nombre del cliente de la oportunidad, si la oportunidad no tiene. El de la
+ * empresa madre no: suele ser una línea compartida y le llegaría a otra persona (revisión 08/12).
+ */
+export async function datosDelCliente(partnerId: number): Promise<{ telefono: string | null; nombre: string | null }> {
+  const [p] = await executeKw<{ phone: string | false; name: string | false }[]>("res.partner", "read", [[partnerId]], { fields: ["phone", "name"] }, LECTURA);
+  return { telefono: p?.phone || null, nombre: p?.name || null };
 }
 
 const sinHtml = (s: string) =>
@@ -120,4 +118,31 @@ export async function crearTarea(leadId: number, o: { resumen: string; detalle: 
     note: esc(o.detalle),
     ...(o.usuarioId ? { user_id: o.usuarioId } : {}),
   }, ESCRITURA);
+}
+
+const RESULTADO_ODOO: Record<string, string> = { lo_esta_viendo: "atendio", pidio_tiempo: "pidio_tiempo", eligio_a_otro: "rechazo", no_sigue: "rechazo" };
+
+/**
+ * El cliente contestó el seguimiento (Tomás, agendar_seguimiento): «Registrar seguimiento» con «el
+ * cliente respondió», el resultado, la nota y el próximo contacto en `fecha` (acción «reagendar»
+ * con fecha propia). Nunca «perdido»: eso lo decide una persona con la tarea que deja Tomás.
+ */
+export async function registrarRespuesta(leadId: number, o: { resultado: string; fecha: string; nota: string }): Promise<{ nombre: string; vendedor: number | null }> {
+  const accion = await executeKw<{ res_id?: number } | false>(
+    "ir.actions.server", "run", [[ACCION_REGISTRAR]],
+    { context: { active_model: "crm.lead", active_id: leadId, active_ids: [leadId] } }, ESCRITURA,
+  );
+  const wizId = accion && typeof accion === "object" ? accion.res_id : undefined;
+  if (!wizId) throw new Error("Odoo no abrió «Registrar seguimiento»");
+  await executeKw("x_aba_seguimiento_wizard", "write", [[wizId], {
+    x_ya_respondio: "si",
+    x_resultado: RESULTADO_ODOO[o.resultado] ?? "atendio",
+    x_accion: "reagendar",
+    x_reagendar_periodo: "fecha",
+    x_fecha_custom: o.fecha,
+    x_nota: o.nota.slice(0, 1000),
+  }], {}, ESCRITURA);
+  await executeKw("ir.actions.server", "run", [[ACCION_ENVIADO]], { context: { active_model: "x_aba_seguimiento_wizard", active_id: wizId, active_ids: [wizId] } }, ESCRITURA);
+  const [l] = await executeKw<{ name: string; user_id: [number, string] | false }[]>("crm.lead", "read", [[leadId]], { fields: ["name", "user_id"] }, LECTURA);
+  return { nombre: l?.name ?? "", vendedor: l?.user_id ? l.user_id[0] : null };
 }

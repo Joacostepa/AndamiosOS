@@ -24,6 +24,7 @@ import { validarCuit } from "../cotizador/cuit.ts";
 import type { ConsultaLote } from "../catastro/caba.ts";
 import type { Tarifas } from "../cotizador/tipos.ts";
 import { frenteDelLote } from "../asistente/borrador.ts";
+import { fechaParaAgendar } from "./seguimiento/reglas.ts";
 import { PLAZOS_INICIO, leerInicio } from "./vista.ts";
 import { armarBorradorFacil, esFacil, fichaVacia, type BanderaIA, type ContextoFacil, type FichaCliente, type ParametrosFacil, escanearPalabras } from "./facil.ts";
 import type { Asignacion } from "./asignacion.ts";
@@ -280,11 +281,20 @@ export type ServiciosSofia = {
   avisarEquipo(texto: string, titulo: string, o?: { logistica?: boolean }): Promise<void>;
   /** La imagen de referencia de ese tipo (referencias.ts), una vez por charla. Puede tirar. */
   mandarReferencia(tipo: TipoReferencia, trato: "vos" | "usted" | null): Promise<ResultadoReferencia>;
+  /**
+   * El cliente contestó el seguimiento de una propuesta (JS, 08/12): lo registra en la oportunidad
+   * de Odoo con el próximo seguimiento (`fecha`), o con una tarea para que una persona la cierre si
+   * eligió a otro o no sigue. Sin seguimiento en la charla, ok: false.
+   */
+  agendarSeguimiento?(p: { resultado: ResultadoRespuestaSeguimiento; fecha: string | null; loQueDijo: string }): Promise<{ ok: true; propuestas: string[] } | { ok: false; motivo: string }>;
   /** YYYY-MM-DD, hora de Buenos Aires. */
   hoy: string;
   /** El momento (para las 24 h del retiro). Sin esto, la hora del servidor. */
   ahora?: () => Date;
 };
+
+export const RESULTADOS_RESPUESTA_SEGUIMIENTO = ["lo_esta_viendo", "pidio_tiempo", "eligio_a_otro", "no_sigue"] as const;
+export type ResultadoRespuestaSeguimiento = (typeof RESULTADOS_RESPUESTA_SEGUIMIENTO)[number];
 
 /** Lo que una herramienta le pide al turno, además de su resultado. */
 export type Efecto =
@@ -1294,6 +1304,38 @@ async function mostrarReferencia(i: z.infer<typeof esquemaReferencia>, { ficha, 
 
 // ── La lista ───────────────────────────────────────────────────────────────────────────
 
+// ── agendar_seguimiento (JS, 08/12) ─────────────────────────────────────────────────────
+
+const esquemaAgendar = z.object({
+  resultado: z.enum(RESULTADOS_RESPUESTA_SEGUIMIENTO).describe(
+    "lo_esta_viendo: la está viendo, la tiene que consultar o junta otros presupuestos. pidio_tiempo: dio una fecha o un momento («a fin de mes», «arrancamos en marzo», «después de las fiestas»). eligio_a_otro: contrató a otro o se lo adjudicaron a otro. no_sigue: la obra no se hace o no tiene presupuesto.",
+  ),
+  cuando: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().describe("YYYY-MM-DD del próximo seguimiento, según lo que dijo (ver «Seguimiento de propuestas»). null si eligió a otro o no sigue."),
+  lo_que_dijo: texto(300).describe("Lo que dijo el cliente, en una frase, con sus palabras si se puede: va a la nota de Odoo."),
+}).strict();
+
+async function agendarSeguimiento(i: z.infer<typeof esquemaAgendar>, { servicios }: ContextoHerramienta): Promise<ResultadoHerramienta> {
+  if (!servicios.agendarSeguimiento) return { contenido: "No se puede agendar desde acá.", esError: true };
+  const cierra = i.resultado === "eligio_a_otro" || i.resultado === "no_sigue";
+  let fecha: string | null = null;
+  if (!cierra) {
+    fecha = fechaParaAgendar(i.cuando, servicios.hoy, new Set(await servicios.feriados()));
+    if (!fecha) return { contenido: `La fecha tiene que ser entre pasado mañana y dentro de seis meses (hoy es ${servicios.hoy}). Elegí otra según lo que dijo el cliente.`, esError: true };
+  }
+  const r = await servicios.agendarSeguimiento({ resultado: i.resultado, fecha, loQueDijo: i.lo_que_dijo });
+  if (!r.ok) return { contenido: r.motivo };
+  const cuales = r.propuestas.length ? ` (${r.propuestas.join(", ")})` : "";
+  if (cierra) {
+    return { contenido: `Listo${cuales}: quedó anotado y una persona del equipo decide si la cierra. Agradecele con calidez, dejale la puerta abierta para la próxima y no insistas.` };
+  }
+  return { contenido: `Listo${cuales}: el próximo seguimiento quedó para el ${diaDeLaSemana(fecha!)} ${fecha!.slice(8, 10)}/${fecha!.slice(5, 7)}. Si viene al caso, decíselo con naturalidad («te escribo la semana que viene»), sin prometer nada más.` };
+}
+
+const DIAS_SEMANA = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+function diaDeLaSemana(f: string): string {
+  return DIAS_SEMANA[new Date(`${f}T12:00:00Z`).getUTCDay()];
+}
+
 const HERRAMIENTAS: Def[] = [
   {
     nombre: "anotar_ficha",
@@ -1354,6 +1396,12 @@ const HERRAMIENTAS: Def[] = [
     descripcion: "El cliente avisa que terminó un alquiler sin montaje: que retiremos el andamio, o que lo devuelve en el depósito si lo retiró él. Valida el día y la franja (24 h de anticipación, nunca el mismo día, ni domingos ni feriados; el retiro, sábados de 8 a 12; el depósito, de lunes a viernes de 10 a 12 o de 13 a 16), lo anota y avisa al equipo.",
     esquema: esquemaRetiro,
     ejecutar: pedirRetiro as Def["ejecutar"],
+  },
+  {
+    nombre: "agendar_seguimiento",
+    descripcion: "Sólo cuando el cliente contesta el seguimiento de una propuesta que ya le mandamos: registra en Odoo lo que dijo y cuándo volver a escribirle (ver «Seguimiento de propuestas»), o que eligió a otro o no sigue. Si quiere avanzar o pregunta por montos o condiciones, no la uses: derivá.",
+    esquema: esquemaAgendar,
+    ejecutar: agendarSeguimiento as Def["ejecutar"],
   },
   {
     nombre: "derivar_a_persona",

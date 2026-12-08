@@ -26,9 +26,9 @@ import { telefonoLegible } from "../vista";
 import { decidirSeguimiento, TEXTO_MOTIVO, type DecisionSeguimiento, type MensajeParaLeer } from "./decidir";
 import {
   bloqueos as calcularBloqueos, esDiaDeOficina, fechaParaPosponer, intentoDeHoy, obraDelTitulo, proximoContacto, propuestaDelTitulo,
-  TEXTO_BLOQUEO, validarPregunta, DIAS_DESPUES_DE_ESCRIBIR, type Bloqueo, type ItemSeguimiento,
+  TEXTO_BLOQUEO, validarPregunta, DIAS_DESPUES_DE_ESCRIBIR, esSeguimiento, type Bloqueo, type ItemSeguimiento,
 } from "./reglas";
-import { crearTarea, leadsParaHoy, notasDelLead, registrarEnviado, registrarSalteo, telefonoDelCliente, type LeadSeguimiento } from "./odoo";
+import { crearTarea, datosDelCliente, leadsParaHoy, notasDelLead, registrarEnviado, registrarSalteo, type LeadSeguimiento } from "./odoo";
 
 /** Por ahora, sólo las de JS (08/12: «arrancamos con las mías»). */
 export const TECNICO = "STEPANSKY, Joaquin";
@@ -52,7 +52,7 @@ export type FilaSeguimiento = {
 export type ResultadoSeguimiento = { fecha: string; habil: boolean; filas: FilaSeguimiento[] };
 
 type Charla = { id: string; telefono: string; estado: string; opt_out: boolean; nombre_perfil: string | null; ficha: unknown };
-type FilaHilo = { direccion: ItemSeguimiento["direccion"]; autor: ItemSeguimiento["autor"]; tipo: string; texto: string | null; transcripcion: string | null; adjunto: Record<string, unknown> | null; momento: string; autor_id: string | null };
+type FilaHilo = { direccion: ItemSeguimiento["direccion"]; autor: ItemSeguimiento["autor"]; tipo: string; texto: string | null; transcripcion: string | null; adjunto: Record<string, unknown> | null; momento: string; estado: string | null };
 
 const QUIEN: Record<string, string> = { cliente: "Cliente", ia: "Tomás", persona: "Equipo de ABA", sistema: "ABA (mensaje fijo)", plantilla: "ABA (plantilla)" };
 
@@ -67,7 +67,7 @@ function aMensaje(f: FilaHilo): MensajeParaLeer | null {
     : f.tipo === "document" ? `[archivo${archivo}]${t ? ` ${t}` : ""}`
     : f.tipo === "location" ? `[ubicación] ${t ?? ""}`
     : t || `[${f.tipo}]`;
-  return { momento, quien: QUIEN[f.autor] ?? f.autor, texto };
+  return { momento, quien: QUIEN[f.autor] ?? f.autor, texto: f.estado === "error" ? `${texto} (no le llegó)` : texto };
 }
 
 async function charlaDe(db: SupabaseClient, telefono: string, numero: string): Promise<Charla | null> {
@@ -88,7 +88,14 @@ async function usuarioJS(db: SupabaseClient): Promise<string | null> {
   return data?.length === 1 ? (data[0].id as string) : null;
 }
 
+/** Tope de la corrida: la función tiene 300 s. Lo que no entra queda para mañana (sigue vencido). */
+const PRESUPUESTO_MS = 200_000;
+const MAX_CHARLAS = 25;
+
+type Grupo = { charla: Charla; telefono: string; leads: LeadSeguimiento[]; nombreCliente: string | null };
+
 export async function correrSeguimiento(db: SupabaseClient, o: { simular?: boolean; hoy?: string; soloLead?: number; ahora?: Date } = {}): Promise<ResultadoSeguimiento> {
+  const inicio = Date.now();
   const ahora = o.ahora ?? new Date();
   const hoy = o.hoy ?? hoyBA(ahora);
   const feriados = new Set((await feriadosDelRango(hoy, sumarDias(hoy, 200)).catch(() => [])).map((f) => f.fecha));
@@ -97,55 +104,92 @@ export async function correrSeguimiento(db: SupabaseClient, o: { simular?: boole
   const numero = numeroClientes();
   if (!numero) throw new Error("Falta el número de clientes (WHATSAPP_CLIENTES_PHONE_NUMBER_ID).");
 
+  // 1. A qué charla va cada oportunidad, y un grupo por charla: un solo mensaje por cliente
+  //    aunque tenga varias propuestas vencidas (la skill: «varias propuestas, un solo mensaje»).
   const leads = (await leadsParaHoy(TECNICO, hoy)).filter((l) => !o.soloLead || l.id === o.soloLead);
-  // De a 3 a la vez: cada una es una lectura del modelo de unos segundos.
-  const filas: FilaSeguimiento[] = new Array(leads.length);
+  const filas: FilaSeguimiento[] = [];
+  const grupos = new Map<string, Grupo>();
+  for (const lead of leads) {
+    try {
+      const cliente = !lead.phone && lead.partner_id ? await datosDelCliente(lead.partner_id[0]) : null;
+      const telefono = telefonoWhatsapp(lead.phone || cliente?.telefono || null);
+      const charla = telefono ? await charlaDe(db, telefono, numero) : null;
+      // Sin charla en el número de clientes se habló desde un celular: Tomás no la puede leer.
+      if (!telefono || !charla) {
+        filas.push({ leadId: lead.id, titulo: lead.name, telefono, conversacionId: null, resultado: "sin_charla" });
+        continue;
+      }
+      const g = grupos.get(charla.id) ?? { charla, telefono, leads: [], nombreCliente: lead.partner_id ? lead.partner_id[1] : null };
+      g.leads.push(lead);
+      grupos.set(charla.id, g);
+    } catch (e) {
+      filas.push({ leadId: lead.id, titulo: lead.name, telefono: null, conversacionId: null, resultado: "error", error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  // 2. De a 3 charlas a la vez (cada una es una lectura del modelo de unos segundos), con tope.
+  const cola = [...grupos.values()].slice(0, MAX_CHARLAS);
   let siguiente = 0;
-  await Promise.all(Array.from({ length: Math.min(3, leads.length) }, async () => {
-    while (siguiente < leads.length) {
-      const i = siguiente++;
-      const lead = leads[i];
+  await Promise.all(Array.from({ length: Math.min(3, cola.length) }, async () => {
+    while (siguiente < cola.length && Date.now() - inicio < PRESUPUESTO_MS) {
+      const g = cola[siguiente++];
       try {
-        filas[i] = await uno(db, lead, { hoy, ahora, feriados, numero, simular: !!o.simular });
+        filas.push(...(await unGrupo(db, g, { hoy, ahora, feriados, simular: !!o.simular })));
       } catch (e) {
-        filas[i] = { leadId: lead.id, titulo: lead.name, telefono: null, conversacionId: null, resultado: "error", error: e instanceof Error ? e.message : String(e) };
+        const error = e instanceof Error ? e.message : String(e);
+        filas.push(...g.leads.map((l) => ({ leadId: l.id, titulo: l.name, telefono: g.telefono, conversacionId: g.charla.id, resultado: "error" as const, error })));
       }
     }
   }));
-  if (!o.simular) await avisarResumen(db, hoy, filas).catch((e) => console.error("[seguimiento] aviso", e));
+  if (!o.simular) await avisarResumen(db, hoy, filas, grupos.size - siguiente).catch((e) => console.error("[seguimiento] aviso", e));
   return { fecha: hoy, habil, filas };
 }
 
-async function uno(
+async function unGrupo(
   db: SupabaseClient,
-  lead: LeadSeguimiento,
-  c: { hoy: string; ahora: Date; feriados: Set<string>; numero: string; simular: boolean },
-): Promise<FilaSeguimiento> {
-  const crudo = lead.phone || (lead.partner_id ? await telefonoDelCliente(lead.partner_id[0]) : null);
-  const telefono = telefonoWhatsapp(crudo);
-  const base: FilaSeguimiento = { leadId: lead.id, titulo: lead.name, telefono, conversacionId: null, resultado: "sin_charla" };
-  if (!telefono) return base;
-  const charla = await charlaDe(db, telefono, c.numero);
-  // Sin charla en el número de clientes se habló desde un celular: Tomás no la puede leer.
-  if (!charla) return base;
-  base.conversacionId = charla.id;
+  g: Grupo,
+  c: { hoy: string; ahora: Date; feriados: Set<string>; simular: boolean },
+): Promise<FilaSeguimiento[]> {
+  const { charla, telefono } = g;
+  const filaDe = (lead: LeadSeguimiento, x: Partial<FilaSeguimiento>): FilaSeguimiento => ({ leadId: lead.id, titulo: lead.name, telefono, conversacionId: charla.id, resultado: "salteado", ...x });
 
-  const [{ data: hilo }, { count: tarjetas }, notasOdoo] = await Promise.all([
-    db.from("cli_hilo").select("direccion, autor, tipo, texto, transcripcion, adjunto, momento, autor_id").eq("conversacion_id", charla.id).order("momento", { ascending: true }).limit(400),
+  // Lo más NUEVO de la charla (revisión 08/12: antes se leían los 400 más viejos).
+  const [{ data: hiloDesc }, { count: tarjetas }, notasPorLead] = await Promise.all([
+    db.from("cli_hilo").select("direccion, autor, tipo, texto, transcripcion, adjunto, momento, estado").eq("conversacion_id", charla.id).order("momento", { ascending: false }).limit(400),
     // Sólo una cotización esperando el OK frena: las tarjetas de técnico quedan abiertas aunque la
     // propuesta ya haya salido (simulación del 08/12: 13 de 19 charlas tenían una).
     db.from("cli_aprobaciones").select("id", { count: "exact", head: true }).eq("conversacion_id", charla.id).eq("tipo", "precio").in("estado", ESTADOS_TARJETA_PENDIENTE),
-    notasDelLead(lead.id),
+    Promise.all(g.leads.map((l) => notasDelLead(l.id))),
   ]);
-  const items = (hilo ?? []) as FilaHilo[];
-  const bloqueos = calcularBloqueos({ hilo: items, optOut: !!charla.opt_out, tarjetasPendientes: tarjetas ?? 0, ahora: c.ahora });
+  const items = ((hiloDesc ?? []) as FilaHilo[]).reverse();
+
+  // Salió un seguimiento pero Odoo no lo registró (la oportunidad sigue vencida desde ese día):
+  // se registra ahora, en vez de saltearla con una nota falsa (revisión 08/12).
+  const sinRegistrar = g.leads.filter((l) => items.some((it) => esSeguimiento(it) && it.estado !== "error" && Array.isArray(it.adjunto?.leads) && (it.adjunto.leads as number[]).includes(l.id) && typeof it.adjunto.fecha === "string" && l.x_aba_seg_proximo_contacto && it.adjunto.fecha >= l.x_aba_seg_proximo_contacto));
+  if (sinRegistrar.length) {
+    const out: FilaSeguimiento[] = [];
+    for (const l of sinRegistrar) {
+      const ultimo = items.filter((it) => esSeguimiento(it) && (it.adjunto?.leads as number[] | undefined)?.includes(l.id)).at(-1)!;
+      const proximo = proximoContacto(String(ultimo.adjunto!.fecha), DIAS_DESPUES_DE_ESCRIBIR, c.feriados);
+      if (!c.simular) await registrarEnviado(l.id, { texto: ultimo.texto ?? "", resumen: "Se registra el seguimiento que salió y no había quedado en Odoo.", proximo });
+      out.push(filaDe(l, { resultado: c.simular ? "simulado_envio" : "enviado", motivo: "registro pendiente de un seguimiento que ya había salido", proximo }));
+    }
+    const resto = g.leads.filter((l) => !sinRegistrar.includes(l));
+    return resto.length ? [...out, ...(await unGrupo(db, { ...g, leads: resto }, c))] : out;
+  }
+
+  const notasOdoo = notasPorLead.flat();
+  const seguimientosOdoo = notasOdoo.filter((n) => /mensaje de seguimiento enviado/i.test(n.texto)).map((n) => `${n.fecha.replace(" ", "T")}:00Z`);
+  const bloqueos = calcularBloqueos({ hilo: items, optOut: !!charla.opt_out, tarjetasPendientes: tarjetas ?? 0, ahora: c.ahora, estadoCharla: charla.estado, seguimientosOdoo });
   const ficha = leerFicha(charla.ficha, charla.telefono);
-  const obra = ficha.direccion?.trim() || obraDelTitulo(lead.name) || "tu obra";
+  // La obra de la oportunidad, no la de la charla (que puede ser de otro pedido más nuevo).
+  const obras = [...new Set(g.leads.map((l) => obraDelTitulo(l.name)).filter((x): x is string => !!x))];
+  const obra = obras.length ? obras.slice(0, 2).join(" y ") : ficha.direccion?.trim() || "tu obra";
   const intento = intentoDeHoy(items);
 
   const decision = await decidirSeguimiento({
     hoy: c.hoy,
-    titulo: lead.name,
+    titulos: g.leads.map((l) => l.name),
     obra,
     intento,
     bloqueos,
@@ -153,48 +197,62 @@ async function uno(
     mensajes: items.map(aMensaje).filter((m): m is MensajeParaLeer => !!m),
   });
 
-  const pregunta = decision.enviar && !bloqueos.length ? validarPregunta(decision.pregunta) : null;
-  const vaAEnviar = !!pregunta?.ok;
-  const motivoSalteo = motivoDe(bloqueos, decision, pregunta && !pregunta.ok ? pregunta.motivo : null);
-  const nombre = nombreParaPlantilla([ficha.contacto, ficha.nombre, charla.nombre_perfil, lead.contact_name || null]);
+  const nombre = nombreParaPlantilla([ficha.contacto, ficha.nombre, charla.nombre_perfil, ...g.leads.map((l) => l.contact_name || null), g.nombreCliente]);
+  const sinNombre = nombre === "cómo estás";
+  const pregunta = decision.enviar && !bloqueos.length && !sinNombre ? validarPregunta(decision.pregunta) : null;
 
-  if (vaAEnviar && pregunta?.ok) {
+  if (pregunta?.ok) {
     const proximo = proximoContacto(c.hoy, DIAS_DESPUES_DE_ESCRIBIR, c.feriados);
-    const fila: FilaSeguimiento = { ...base, resultado: c.simular ? "simulado_envio" : "enviado", pregunta: pregunta.texto, resumen: decision.resumen, proximo };
-    if (c.simular) return fila;
-    let texto: string;
+    const base = { pregunta: pregunta.texto, resumen: decision.resumen, proximo };
+    if (c.simular) return g.leads.map((l) => filaDe(l, { ...base, resultado: "simulado_envio" }));
     try {
-      await mandarSeguimiento(db, charla.id, telefono, { nombre, obra, pregunta: pregunta.texto, leadId: lead.id, fecha: c.hoy });
-      texto = (await db.from("cli_hilo").select("texto").eq("conversacion_id", charla.id).eq("adjunto->>fecha", c.hoy).eq("adjunto->>plantilla", "seguimiento_propuesta").order("created_at", { ascending: false }).limit(1).maybeSingle()).data?.texto ?? pregunta.texto;
+      await mandarSeguimiento(db, charla.id, telefono, { nombre, obra, pregunta: pregunta.texto, leads: g.leads.map((l) => l.id), fecha: c.hoy });
     } catch (e) {
-      if (e instanceof YaSalio) return { ...fila, resultado: "salteado", motivo: "ya salió hoy" };
+      if (e instanceof YaSalio) return g.leads.map((l) => filaDe(l, { ...base, resultado: "salteado", motivo: "ya le salió un seguimiento hoy" }));
       const m = e instanceof Error ? e.message : String(e);
-      await anotarEvento(db, charla.id, `No salió el seguimiento de la propuesta (${lead.name.slice(0, 60)}): ${m.slice(0, 200)}`);
-      return { ...fila, resultado: "error", error: m };
+      await anotarEvento(db, charla.id, `No salió el seguimiento de la propuesta: ${m.slice(0, 200)}`).catch(() => {});
+      return g.leads.map((l) => filaDe(l, { ...base, resultado: "error", error: `No salió: ${m}` }));
     }
-    await anotarEvento(db, charla.id, `Tomás le hizo el seguimiento de la propuesta (oportunidad de Odoo ${lead.id}). Próximo contacto: ${proximo.slice(8, 10)}/${proximo.slice(5, 7)}.`);
-    try {
-      await registrarEnviado(lead.id, { texto: pregunta.texto, resumen: decision.resumen, proximo });
-    } catch (e) {
-      return { ...fila, texto, error: `Salió, pero no se registró en Odoo: ${e instanceof Error ? e.message : String(e)}` };
+    await anotarEvento(db, charla.id, `Tomás le hizo el seguimiento de ${g.leads.length > 1 ? `${g.leads.length} propuestas` : "la propuesta"} (Odoo ${g.leads.map((l) => l.id).join(", ")}). Próximo contacto: ${proximo.slice(8, 10)}/${proximo.slice(5, 7)}.`).catch(() => {});
+    const out: FilaSeguimiento[] = [];
+    for (const l of g.leads) {
+      try {
+        await registrarEnviado(l.id, { texto: pregunta.texto, resumen: decision.resumen, proximo });
+        out.push(filaDe(l, { ...base, resultado: "enviado" }));
+      } catch (e) {
+        // Mañana la corrida ve el mensaje y lo registra (sinRegistrar, arriba).
+        out.push(filaDe(l, { ...base, resultado: "enviado", error: `Salió, pero no se registró en Odoo (se reintenta mañana): ${e instanceof Error ? e.message : String(e)}` }));
+      }
     }
-    return { ...fila, texto };
+    return out;
   }
 
-  const proximo = bloqueos.includes("tres_sin_respuesta") ? proximoContacto(c.hoy, 10, c.feriados) : fechaParaPosponer(decision.posponer_hasta, c.hoy, c.feriados);
-  const tarea = tareaDe(bloqueos, decision);
-  const fila: FilaSeguimiento = { ...base, resultado: c.simular ? "simulado_salteo" : "salteado", motivo: motivoSalteo, resumen: decision.resumen, proximo, tarea };
-  if (c.simular) return fila;
-  await registrarSalteo(lead.id, { motivo: motivoSalteo, resumen: decision.resumen, proximo });
-  if (tarea) {
-    const propuesta = propuestaDelTitulo(lead.name);
-    await crearTarea(lead.id, { resumen: `${propuesta ? `${propuesta}: ` : ""}${tarea}`, detalle: `${tarea}\n\nLo que leyó Tomás: ${decision.resumen}\nCharla: ${telefonoLegible(telefono)}.`, fecha: proximoContacto(c.hoy, 1, c.feriados), usuarioId: lead.user_id ? lead.user_id[0] : null });
+  const motivo = motivoDe(bloqueos, decision, pregunta && !pregunta.ok ? pregunta.motivo : null, sinNombre && decision.enviar && !bloqueos.length);
+  const dias = bloqueos.includes("tres_sin_respuesta") ? 10 : decision.motivo === "pendiente_nuestro" || bloqueos.includes("le_debemos_respuesta") ? 7 : null;
+  const proximo = dias ? proximoContacto(c.hoy, dias, c.feriados) : fechaParaPosponer(decision.posponer_hasta, c.hoy, c.feriados);
+  const tarea = sinNombre && decision.enviar && !bloqueos.length ? "No sabemos cómo se llama el cliente: completar el contacto para que Tomás le pueda escribir" : tareaDe(bloqueos, decision);
+  const base = { motivo, resumen: decision.resumen, proximo, tarea };
+  if (c.simular) return g.leads.map((l) => filaDe(l, { ...base, resultado: "simulado_salteo" }));
+  const out: FilaSeguimiento[] = [];
+  for (const [i, l] of g.leads.entries()) {
+    try {
+      await registrarSalteo(l.id, { motivo, resumen: decision.resumen, proximo });
+      // Una sola tarea por cliente, en la primera oportunidad del grupo.
+      if (tarea && i === 0) {
+        const propuestas = g.leads.map((x) => propuestaDelTitulo(x.name)).filter(Boolean).join(", ");
+        await crearTarea(l.id, { resumen: `${propuestas ? `${propuestas}: ` : ""}${tarea}`, detalle: `${tarea}\n\nLo que leyó Tomás: ${decision.resumen}\nCharla: ${telefonoLegible(telefono)}.`, fecha: proximoContacto(c.hoy, 1, c.feriados), usuarioId: l.user_id ? l.user_id[0] : null });
+      }
+      out.push(filaDe(l, { ...base, resultado: "salteado" }));
+    } catch (e) {
+      out.push(filaDe(l, { ...base, resultado: "error", error: `No se pudo registrar en Odoo: ${e instanceof Error ? e.message : String(e)}` }));
+    }
   }
-  return fila;
+  return out;
 }
 
-function motivoDe(b: Bloqueo[], d: DecisionSeguimiento, preguntaMala: string | null): string {
+function motivoDe(b: Bloqueo[], d: DecisionSeguimiento, preguntaMala: string | null, sinNombre: boolean): string {
   if (b.length) return b.map((x) => TEXTO_BLOQUEO[x]).join("; ");
+  if (sinNombre) return "no sabemos cómo se llama el cliente";
   if (preguntaMala) return `la pregunta que armó Tomás no servía (${preguntaMala})`;
   return d.motivo ? TEXTO_MOTIVO[d.motivo] : "Tomás decidió no escribirle hoy";
 }
@@ -206,7 +264,7 @@ function tareaDe(b: Bloqueo[], d: DecisionSeguimiento): string | null {
   return d.tarea?.trim() || null;
 }
 
-async function avisarResumen(db: SupabaseClient, hoy: string, filas: FilaSeguimiento[]): Promise<void> {
+async function avisarResumen(db: SupabaseClient, hoy: string, filas: FilaSeguimiento[], quedaron: number): Promise<void> {
   const conCharla = filas.filter((f) => f.resultado !== "sin_charla");
   if (!conCharla.length) return;
   const js = await usuarioJS(db);
@@ -218,6 +276,7 @@ async function avisarResumen(db: SupabaseClient, hoy: string, filas: FilaSeguimi
     ...enviados.map((f) => `✉️ ${corto(f.titulo)}: «${f.pregunta}»`),
     ...salteados.map((f) => `⏭️ ${corto(f.titulo)}: no se le escribió (${f.motivo}). Próximo: ${f.proximo?.slice(8, 10)}/${f.proximo?.slice(5, 7)}${f.tarea ? `. Tarea: ${f.tarea}` : ""}`),
     ...errores.map((f) => `⚠️ ${corto(f.titulo)}: ${f.error}`),
+    ...(quedaron > 0 ? [`⏳ Quedaron ${quedaron} ${quedaron === 1 ? "cliente" : "clientes"} para mañana (tope de la corrida).`] : []),
   ];
   await crearAlertas(db, [{
     tipo: "asistente_aviso",

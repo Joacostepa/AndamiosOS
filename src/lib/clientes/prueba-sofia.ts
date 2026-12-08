@@ -68,6 +68,10 @@ export type Mundo = {
   avisos: { texto: string; titulo: string }[];
   /** Las imágenes de referencia que mandó Tomás (mostrar_referencia). */
   referencias: string[];
+  /** Lo que agendó Tomás cuando el cliente contestó un seguimiento (agendar_seguimiento). */
+  agendados: { resultado: string; fecha: string | null; loQueDijo: string }[];
+  /** Si la charla tiene una propuesta en seguimiento (si no, agendar_seguimiento contesta que no hace falta). */
+  conSeguimiento: boolean;
   /** Agrega un mensaje del cliente al hilo (o de una persona). */
   escribe(texto: string, o?: Partial<ItemNuevo>): ItemNuevo;
   deps(modelo: DepsSofia["modelo"], cambios?: Partial<DepsSofia>): DepsSofia;
@@ -111,6 +115,8 @@ export function crearMundo(o: { perfil?: string | null; estado?: EstadoCharla; c
     presupuestoAlquiler: null,
     feriados: [],
     avisos: [],
+    agendados: [],
+    conSeguimiento: true,
     referencias: [],
     escribe(texto, x = {}) {
       const ahora = tic();
@@ -207,6 +213,11 @@ export function crearMundo(o: { perfil?: string | null; estado?: EstadoCharla; c
         contextoAlquiler: async () => ({ parametros: PARAMETROS_ALQUILER_PRUEBA, deudaVencida: mundo.deudaVencida }),
         feriados: async () => mundo.feriados,
         presupuestoAlquiler: async () => mundo.presupuestoAlquiler,
+        agendarSeguimiento: async (p) => {
+          if (!mundo.conSeguimiento) return { ok: false, motivo: "Esta charla no tiene una propuesta en seguimiento: no hace falta agendar nada. Seguí con la charla." };
+          mundo.agendados.push(p);
+          return { ok: true, propuestas: ["S03220"] };
+        },
         avisarEquipo: async (texto, titulo) => {
           mundo.avisos.push({ texto, titulo });
           mundo.eventos.push(texto);

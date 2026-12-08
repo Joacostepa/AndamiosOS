@@ -135,7 +135,7 @@ test("saludo con voz apagado: no se pide el audio", async () => {
   assert.deepEqual(m.salidas.map((s) => s.texto), [SALUDO_MARCELA]);
 });
 
-test("el pedido al modelo: prompt de Tomás con caché de 1 h, sus 12 herramientas, block_binding y respaldo", async () => {
+test("el pedido al modelo: prompt de Tomás con caché de 1 h, sus 13 herramientas, block_binding y respaldo", async () => {
   const m = crearMundo();
   m.escribe("Hola, ¿hacen bandejas?");
   await atenderCharla(m.deps(guion(respuestaTexto("Sí, hacemos bandejas de protección. ¿Para qué dirección es?"))), m.charla.id);
@@ -145,7 +145,7 @@ test("el pedido al modelo: prompt de Tomás con caché de 1 h, sus 12 herramient
   assert.deepEqual(p.system[0].cache_control, { type: "ephemeral", ttl: "1h" });
   assert.deepEqual(p.tools.map((t) => t.name), [
     "anotar_ficha", "validar_cuit", "verificar_direccion", "preparar_cotizacion_facil", "cotizar_alquiler_simple", "preparar_pedido_simple", "pedir_tecnico",
-    "cliente_acepta_alquiler", "revisar_documentos", "pedir_retiro", "derivar_a_persona", "mostrar_referencia",
+    "cliente_acepta_alquiler", "revisar_documentos", "pedir_retiro", "agendar_seguimiento", "derivar_a_persona", "mostrar_referencia",
   ]);
   assert.deepEqual(p.thinking, { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } });
   assert.equal(p.fallbacks, "default");
@@ -316,6 +316,41 @@ test("el seguimiento de la propuesta: Tomás lo ve y sabe cómo seguir si el cli
   assert.match(aviso, /El equipo le escribió para el seguimiento de la propuesta: «Hola Marcela/);
   assert.match(aviso, /eligió a otro o que no sigue, agradecele con calidez/);
   assert.doesNotMatch(aviso, /presentate en pocas palabras/);
+});
+
+test("el cliente contesta el seguimiento: Tomás agenda el próximo según lo que dijo (JS, 08/12)", async () => {
+  const m = crearMundo();
+  m.escribe("Hola, quería una bandeja para el frente");
+  await atenderCharla(m.deps(guion(respuestaTexto("Dale, en qué dirección es?"))), m.charla.id);
+  m.escribe("Hola Marcela, cómo estás? Te escribo de Andamios Buenos Aires por la propuesta de Alberti 1460. Pudieron verla con el consorcio? Quedamos atentos, saludos.", {
+    direccion: "saliente", autor: "plantilla", tipo: "text", adjunto: { plantilla: "seguimiento_propuesta", lead: 1, leads: [1], fecha: "2026-12-14" },
+  });
+  m.escribe("Hola! La asamblea es el 22, después te confirmo");
+  const hoy = new Date().toISOString().slice(0, 10);
+  const enDiezDias = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);
+  await atenderCharla(m.deps(guion(
+    respuestaHerramientas(["agendar_seguimiento", { resultado: "pidio_tiempo", cuando: enDiezDias, lo_que_dijo: "La asamblea es el 22, después confirma" }]),
+    respuestaTexto("Buenísimo, Marcela. Te escribo después de la asamblea entonces."),
+  )), m.charla.id);
+  assert.equal(m.agendados.length, 1);
+  assert.equal(m.agendados[0].resultado, "pidio_tiempo");
+  assert.ok(m.agendados[0].fecha && m.agendados[0].fecha >= enDiezDias, `fecha ${m.agendados[0].fecha} desde ${hoy}`);
+  assert.match(resultadosDeHerramientas(m).join("\n"), /el próximo seguimiento quedó para el (lunes|martes|miércoles|jueves|viernes) \d{2}\/\d{2}/);
+  assert.equal(m.salidas.at(-1)!.texto, "Buenísimo, Marcela. Te escribo después de la asamblea entonces.");
+});
+
+test("agendar_seguimiento: fecha imposible se rechaza; eligió a otro no lleva fecha y deja la puerta abierta", async () => {
+  const m = crearMundo();
+  m.escribe("Hola, por lo de la bandeja: al final contratamos a otra empresa");
+  await atenderCharla(m.deps(guion(
+    respuestaHerramientas(["agendar_seguimiento", { resultado: "pidio_tiempo", cuando: "2020-01-01", lo_que_dijo: "x" }]),
+    respuestaHerramientas(["agendar_seguimiento", { resultado: "eligio_a_otro", cuando: null, lo_que_dijo: "Contratamos a otra empresa" }]),
+    respuestaTexto("Gracias por avisarnos. Cualquier cosa que necesites, acá estamos."),
+  )), m.charla.id);
+  const r = resultadosDeHerramientas(m).join("\n");
+  assert.match(r, /La fecha tiene que ser entre pasado mañana y dentro de seis meses/);
+  assert.match(r, /una persona del equipo decide si la cierra/);
+  assert.deepEqual(m.agendados.map((a) => [a.resultado, a.fecha]), [["eligio_a_otro", null]]);
 });
 
 // ── La bandeja fácil, de punta a punta ─────────────────────────────────────────────────

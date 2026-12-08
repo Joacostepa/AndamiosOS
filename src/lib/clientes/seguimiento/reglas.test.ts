@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  bloqueos, esDiaDeOficina, ultimoDelCliente, fechaParaPosponer, intentoDeHoy, obraDelTitulo, propuestaDelTitulo, proximoContacto,
+  bloqueos, esAcuse, esDiaDeOficina, ultimoDelCliente, fechaParaPosponer, intentoDeHoy, obraDelTitulo, propuestaDelTitulo, proximoContacto,
   seguimientosSinRespuesta, textoSeguimiento, validarPregunta, type ItemSeguimiento,
 } from "./reglas.ts";
 
@@ -30,7 +30,7 @@ test("seguimiento: si el cliente preguntó algo y nadie le contestó, no se le h
 
 test("seguimiento: escribió hace poco, le escribimos hace poco, tarjeta pendiente o dio de baja", () => {
   assert.ok(bloqueos({ hilo: [cli(5), tomas(5)], optOut: false, tarjetasPendientes: 0, ahora }).includes("respondio_hace_poco"));
-  assert.ok(bloqueos({ hilo: [cli(20), tomas(2)], optOut: false, tarjetasPendientes: 0, ahora }).includes("le_escribimos_hace_poco"));
+  assert.ok(bloqueos({ hilo: [cli(20), tomas(3)], optOut: false, tarjetasPendientes: 0, ahora }).includes("le_escribimos_hace_poco"));
   assert.ok(bloqueos({ hilo: [cli(20), tomas(20)], optOut: false, tarjetasPendientes: 1, ahora }).includes("pendiente_nuestro"));
   assert.ok(bloqueos({ hilo: [cli(20), tomas(20)], optOut: true, tarjetasPendientes: 0, ahora }).includes("dio_de_baja"));
 });
@@ -78,4 +78,44 @@ test("seguimiento: la obra y la propuesta salen del título de la oportunidad", 
   assert.equal(obraDelTitulo("Av. Independencia 2113 - Elvio Coria"), null);
   assert.equal(textoSeguimiento("Carlos", "Alberti 1460", "Pudieron verla con el consorcio?"),
     "Hola Carlos, cómo estás? Te escribo de Andamios Buenos Aires por la propuesta de Alberti 1460. Pudieron verla con el consorcio? Quedamos atentos, saludos.");
+});
+
+test("seguimiento (revisión): un pedido sin «?» frena; un acuse no", () => {
+  assert.equal(esAcuse("👍👍"), true);
+  assert.equal(esAcuse("ok gracias lo veo y hablamos"), true);
+  assert.equal(esAcuse("La veo y te digo"), true);
+  assert.equal(esAcuse("mandame la cotización con 20 m"), false);
+  assert.equal(esAcuse("Necesito que incluya la media sombra"), false);
+  assert.equal(esAcuse("Y el permiso cuánto sale"), false);
+  assert.equal(esAcuse("No recuerdo, pedimos un segundo presupuesto que no nos llegó"), false);
+  // Casos reales de la simulación del 08/12: no piden nada.
+  assert.equal(esAcuse("Te aviso cuando tenga la fecha"), true);
+  assert.equal(esAcuse("Feliz noche"), true);
+  assert.equal(esAcuse("Me dio un Conocido"), true);
+  const pedido = { ...cli(9), texto: "mandame la cotización con 20 m" };
+  assert.deepEqual(bloqueos({ hilo: [tomas(10), pedido], optOut: false, tarjetasPendientes: 0, ahora }), ["le_debemos_respuesta"]);
+});
+
+test("seguimiento (revisión): lo que Meta rechazó no cuenta como escrito ni como seguimiento", () => {
+  const rechazado = (d: number): ItemSeguimiento => ({ ...seg(d), estado: "error" });
+  const hilo = [cli(40), tomas(40), rechazado(30), rechazado(20), rechazado(2)];
+  assert.equal(seguimientosSinRespuesta(hilo), 0);
+  assert.deepEqual(bloqueos({ hilo, optOut: false, tarjetasPendientes: 0, ahora }), []);
+});
+
+test("seguimiento (revisión): la respuesta automática del cliente no reinicia la cuenta", () => {
+  const auto = { ...cli(25), texto: "Gracias por comunicarte con Pinturas Sur. Te responderemos a la brevedad." };
+  assert.equal(seguimientosSinRespuesta([cli(40), seg(30), auto, seg(20), seg(10)]), 3);
+});
+
+test("seguimiento (revisión): la charla con una persona y el seguimiento manual reciente frenan", () => {
+  assert.ok(bloqueos({ hilo: [cli(20), tomas(20)], optOut: false, tarjetasPendientes: 0, ahora, estadoCharla: "derivada" }).includes("charla_con_persona"));
+  assert.deepEqual(bloqueos({ hilo: [cli(20), tomas(20)], optOut: false, tarjetasPendientes: 0, ahora, estadoCharla: "cerrada" }), []);
+  assert.ok(bloqueos({ hilo: [cli(20), tomas(20)], optOut: false, tarjetasPendientes: 0, ahora, seguimientosOdoo: [hace(2)] }).includes("seguimiento_manual_reciente"));
+});
+
+test("seguimiento (revisión): una reacción del cliente no es una respuesta ni un pendiente", () => {
+  const reaccion = { ...cli(9), tipo: "reaction", texto: "Reaccionó con 👍" } as ItemSeguimiento;
+  assert.deepEqual(bloqueos({ hilo: [tomas(10), reaccion], optOut: false, tarjetasPendientes: 0, ahora }), []);
+  assert.equal(seguimientosSinRespuesta([cli(40), seg(30), reaccion, seg(5)]), 2);
 });

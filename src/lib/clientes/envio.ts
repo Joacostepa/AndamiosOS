@@ -230,15 +230,15 @@ export async function mandarPropuesta(
 
 /**
  * El seguimiento de una propuesta con la plantilla «seguimiento_propuesta» (seguimiento/): el
- * nombre, la obra y la pregunta que escribió Tomás después de leer la charla. Una sola vez por
- * oportunidad y día: la fila se anota primero y, si ya hay otra de hoy para esa oportunidad que no
- * falló, gana la más vieja (YaSalio).
+ * nombre, la obra y la pregunta que escribió Tomás después de leer la charla. Uno solo por charla
+ * y día, aunque el cliente tenga varias propuestas: la fila se anota primero y, si ya hay otra de
+ * hoy en la charla que no falló, gana la más vieja (YaSalio).
  */
 export async function mandarSeguimiento(
   db: SupabaseClient,
   conversacionId: string,
   telefono: string,
-  p: { nombre: string; obra: string; pregunta: string; leadId: number; fecha: string },
+  p: { nombre: string; obra: string; pregunta: string; leads: number[]; fecha: string },
 ) {
   const desde = numero();
   const params = [limpiarParametro(p.nombre) || "cómo estás", limpiarParametro(p.obra, 80), limpiarParametro(p.pregunta, 160)];
@@ -247,7 +247,7 @@ export async function mandarSeguimiento(
     db,
     conversacionId,
     { autor: "plantilla" },
-    { tipo: "text", texto, adjunto: { plantilla: PLANTILLA_SEGUIMIENTO.nombre, lead: p.leadId, fecha: p.fecha } },
+    { tipo: "text", texto, adjunto: { plantilla: PLANTILLA_SEGUIMIENTO.nombre, lead: p.leads[0], leads: p.leads, fecha: p.fecha } },
     texto.replace(/\s+/g, " "),
     () => enviarPlantilla(telefono, PLANTILLA_SEGUIMIENTO, { cuerpo: params }, desde),
     async (filaId) => {
@@ -259,10 +259,8 @@ export async function mandarSeguimiento(
         .neq("estado", "error")
         .eq("adjunto->>plantilla", PLANTILLA_SEGUIMIENTO.nombre)
         .eq("adjunto->>fecha", p.fecha);
-      const mismas = ((data ?? []) as { id: string; created_at: string; adjunto: { lead?: number } | null }[])
-        .filter((h) => h.adjunto?.lead === p.leadId)
-        .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
-      if (mismas.length && mismas[0].id !== filaId) throw new YaSalio("El seguimiento de esta oportunidad ya salió hoy.");
+      const mismas = ((data ?? []) as { id: string; created_at: string }[]).sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+      if (mismas.length && mismas[0].id !== filaId) throw new YaSalio("A este cliente ya le salió un seguimiento hoy.");
     },
   );
 }

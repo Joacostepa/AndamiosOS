@@ -25,12 +25,12 @@ const MARCELA: Partial<FichaSofia> = {
   enCaba: true, lote: lotePrueba("Los Aromos 1234"), tipoCliente: "particular",
 };
 
-test("son exactamente las 7 de §13, las 4 del alquiler simple y la imagen de referencia, en orden", () => {
+test("son exactamente las 7 de §13, las 4 del alquiler simple, el seguimiento y la imagen de referencia, en orden", () => {
   assert.deepEqual(NOMBRES_HERRAMIENTAS, [
     "anotar_ficha", "validar_cuit", "verificar_direccion", "preparar_cotizacion_facil", "cotizar_alquiler_simple", "preparar_pedido_simple", "pedir_tecnico",
-    "cliente_acepta_alquiler", "revisar_documentos", "pedir_retiro", "derivar_a_persona", "mostrar_referencia",
+    "cliente_acepta_alquiler", "revisar_documentos", "pedir_retiro", "agendar_seguimiento", "derivar_a_persona", "mostrar_referencia",
   ]);
-  assert.equal(definicionesSofia().length, 12);
+  assert.equal(definicionesSofia().length, 13);
 });
 
 test("ninguna herramienta tiene un campo para identificar a otro cliente", () => {

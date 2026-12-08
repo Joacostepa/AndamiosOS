@@ -33,7 +33,10 @@ export async function POST(req: NextRequest) {
   if (req.nextUrl.searchParams.get("model") && req.nextUrl.searchParams.get("model") !== "sale.order") {
     return NextResponse.json({ error: "Sólo órdenes de venta" }, { status: 400 });
   }
-  const ordenes = [...new Set(ids(await req.json().catch(() => ({}))))].slice(0, 10);
+  const body: unknown = await req.json().catch(() => ({}));
+  const modelos = (Array.isArray(body) ? body : [body]).map((r) => (r && typeof r === "object" ? (r as { _model?: unknown })._model : undefined)).filter((m) => m !== undefined);
+  if (modelos.some((m) => m !== "sale.order")) return NextResponse.json({ error: "Sólo órdenes de venta" }, { status: 400 });
+  const ordenes = [...new Set(ids(body))].slice(0, 10);
   if (ordenes.length === 0) return NextResponse.json({ error: "Sin id en el payload" }, { status: 400 });
   after(async () => {
     const db = createAdminClient();

@@ -33,3 +33,13 @@ export function destinatarioDeOrden(o: {
   }
   return null;
 }
+
+/**
+ * El PDF que arma Odoo con su reporte de la orden («Presupuesto - S03220.pdf», «Pedido - …»,
+ * «Quotation - …»): no es la propuesta de ABA.
+ */
+export function esPdfDeOdoo(nombre: string, orden: string): boolean {
+  const n = nombre.trim().toLowerCase();
+  const o = orden.toLowerCase();
+  return /^(presupuesto|cotizaci[oó]n|pedido|orden de venta|quotation|sales order|order|pro-forma|proforma)\b/.test(n) && n.includes(o);
+}

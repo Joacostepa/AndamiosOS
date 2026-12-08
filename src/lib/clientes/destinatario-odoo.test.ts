@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { destinatarioDeOrden } from "./destinatario-odoo.ts";
+import { destinatarioDeOrden, esPdfDeOdoo } from "./destinatario-odoo.ts";
 
 test("propuesta desde Odoo: primero el celular y el contacto del presupuesto de AndamiosOS", () => {
   const d = destinatarioDeOrden({
@@ -29,4 +29,12 @@ test("propuesta desde Odoo: si el cliente no tiene teléfono, el primer contacto
 
 test("propuesta desde Odoo: sin ningún teléfono que sirva, nada", () => {
   assert.equal(destinatarioDeOrden({ borrador: { celular: "123" }, cliente: { name: "X", phone: "4444" }, contactos: [] }), null);
+});
+
+test("propuesta desde Odoo: el PDF propio de Odoo no es la propuesta", () => {
+  assert.equal(esPdfDeOdoo("Presupuesto - S03220.pdf", "S03220"), true);
+  assert.equal(esPdfDeOdoo("Quotation - S03220.pdf", "S03220"), true);
+  assert.equal(esPdfDeOdoo("Pedido - S03220.pdf", "S03220"), true);
+  assert.equal(esPdfDeOdoo("Propuesta Técnico-Económica N° S03220 - Obra - Estructura en fachada 561 m².pdf", "S03220"), false);
+  assert.equal(esPdfDeOdoo("Presupuesto corregido JS.pdf", "S03220"), false);
 });

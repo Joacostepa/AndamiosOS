@@ -20,12 +20,17 @@ const BUCKET = "comercial";
 const IMAGENES = new Set(["image/jpeg", "image/png"]);
 /** Lo único Ogg que WhatsApp acepta como audio. */
 const OGG_OPUS = "audio/ogg; codecs=opus";
+/** Dos clics al botón de Odoo con la misma propuesta en este lapso: sale una sola. */
+const REPETIDA_MS = 10 * 60_000;
 
 /** persona: alguien del equipo · sistema: un texto fijo del servidor · ia: lo que escribió Sofía ·
  *  plantilla: una plantilla de Meta (la propuesta con la ventana cerrada o desde Odoo). */
 export type Autor = { autor: "persona"; autorId: string; autorNombre: string } | { autor: "sistema" } | { autor: "ia" } | { autor: "plantilla" };
 /** Lo que puede escribir texto libre (la plantilla sale sólo con mandarPropuesta). */
 export type AutorLibre = Exclude<Autor, { autor: "plantilla" }>;
+
+/** La misma propuesta ya salió (o está saliendo) a esta charla hace poco: no se manda de nuevo. */
+export class YaSalio extends Error {}
 
 export class SinNumeroClientes extends Error {
   constructor() {
@@ -46,6 +51,8 @@ async function salir(
   fila: { tipo: string; texto: string | null; adjunto?: Record<string, unknown> | null; transcripcion?: string | null },
   resumen: string,
   mandar: () => Promise<string>,
+  /** Corre con la fila ya anotada y antes de Meta. Si tira YaSalio, la fila se borra y no sale nada. */
+  antes?: (filaId: string) => Promise<void>,
 ): Promise<{ id: string; wamid: string }> {
   const momento = new Date().toISOString();
   const { data: creada, error } = await db
@@ -66,6 +73,18 @@ async function salir(
     .single();
   if (error || !creada) throw new Error(`No se pudo anotar el mensaje: ${error?.message ?? "sin detalle"}`);
   const id = creada.id as string;
+  if (antes) {
+    try {
+      await antes(id);
+    } catch (e) {
+      if (e instanceof YaSalio) {
+        await db.from("cli_hilo").delete().eq("id", id);
+        throw e;
+      }
+      await db.from("cli_hilo").update({ estado: "error", estado_at: new Date().toISOString(), error_detalle: (e instanceof Error ? e.message : String(e)).slice(0, 500) }).eq("id", id);
+      throw e;
+    }
+  }
   try {
     const wamid = await mandar();
     await db.from("cli_hilo").update({ wamid: wamid || null, estado: "enviado", estado_at: new Date().toISOString() }).eq("id", id).eq("estado", "enviando");
@@ -158,25 +177,51 @@ export async function mandarNotaDeVoz(
  * La propuesta con la plantilla de Meta «propuesta_lista» (plantilla-propuesta.ts): el PDF de
  * encabezado y el texto que eligió JS. Sale con la ventana de 24 h abierta o cerrada. En la
  * charla queda como un documento de ABA con el texto de la plantilla abajo, y Tomás lo ve.
+ *
+ * `odooAdjunto` (el botón de Odoo): la fila del hilo se anota PRIMERO y, si en los últimos
+ * 10 minutos ya hay otra con el mismo PDF que no falló (salió o está saliendo), gana la más vieja
+ * y ésta se borra con YaSalio, así dos clics seguidos no la mandan dos veces. Recién después
+ * corre `archivo.subir` (el PDF a Storage) y sale.
  */
 export async function mandarPropuesta(
   db: SupabaseClient,
   conversacionId: string,
   telefono: string,
-  archivo: { path: string },
+  archivo: { path: string; subir?: () => Promise<void> },
   p: { nombre: string; numero: string; odooAdjunto?: number },
 ) {
   const desde = numero();
-  const { data, error } = await db.storage.from(BUCKET).createSignedUrl(archivo.path, 3600);
-  if (error || !data?.signedUrl) throw new Error(`No se pudo preparar el PDF: ${error?.message ?? "sin URL"}`);
   const nombreArchivo = archivoPropuesta(p.numero);
   const texto = textoPropuesta(p.nombre, p.numero);
+  const antes = p.odooAdjunto || archivo.subir
+    ? async (filaId: string) => {
+        if (p.odooAdjunto) {
+          const { data } = await db
+            .from("cli_hilo")
+            .select("id, created_at, adjunto")
+            .eq("conversacion_id", conversacionId)
+            .eq("autor", "plantilla")
+            .neq("estado", "error")
+            .gte("created_at", new Date(Date.now() - REPETIDA_MS).toISOString());
+          const mismas = ((data ?? []) as { id: string; created_at: string; adjunto: { odooAdjunto?: number } | null }[])
+            .filter((h) => h.adjunto?.odooAdjunto === p.odooAdjunto)
+            .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+          if (mismas.length && mismas[0].id !== filaId) throw new YaSalio("Esta misma propuesta ya salió a este cliente hace menos de 10 minutos.");
+        }
+        await archivo.subir?.();
+      }
+    : undefined;
   return salir(
     db,
     conversacionId,
     { autor: "plantilla" },
     { tipo: "document", texto, adjunto: { path: archivo.path, mime: "application/pdf", nombre: nombreArchivo, plantilla: PLANTILLA_PROPUESTA.nombre, ...(p.odooAdjunto ? { odooAdjunto: p.odooAdjunto } : {}) } },
     `Propuesta ${p.numero} (plantilla)`,
-    () => enviarPlantilla(telefono, PLANTILLA_PROPUESTA, { documento: { link: data.signedUrl, nombre: nombreArchivo }, cuerpo: parametrosPropuesta(p.nombre, p.numero) }, desde),
+    async () => {
+      const { data, error } = await db.storage.from(BUCKET).createSignedUrl(archivo.path, 3600);
+      if (error || !data?.signedUrl) throw new Error(`No se pudo preparar el PDF: ${error?.message ?? "sin URL"}`);
+      return enviarPlantilla(telefono, PLANTILLA_PROPUESTA, { documento: { link: data.signedUrl, nombre: nombreArchivo }, cuerpo: parametrosPropuesta(p.nombre, p.numero) }, desde);
+    },
+    antes,
   );
 }

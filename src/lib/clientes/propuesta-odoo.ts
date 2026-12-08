@@ -12,20 +12,21 @@
 //   4. sale con la plantilla «propuesta_lista» (envio.ts → mandarPropuesta), con la ventana
 //      abierta o cerrada;
 //   5. lo que pasó queda como nota en la orden de Odoo (y en la charla, como evento).
-// Un doble clic no la manda dos veces: el mismo PDF a la misma charla en 10 minutos se saltea.
+// Un doble clic no la manda dos veces: el mismo PDF a la misma charla en 10 minutos se saltea
+// (envio.ts, a prueba de dos clics simultáneos). Si no sale nada, la charla abierta para esto se
+// vuelve a cerrar.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { executeKw } from "@/lib/odoo/client";
-import { numeroClientes } from "@/lib/whatsapp/api";
+import { numeroClientes, variantesTelefono } from "@/lib/whatsapp/api";
 import { telefonoLegible } from "./vista";
-import { destinatarioDeOrden, type ContactoOdoo } from "./destinatario-odoo";
-import { mandarPropuesta } from "./envio";
+import { destinatarioDeOrden, esPdfDeOdoo, type ContactoOdoo } from "./destinatario-odoo";
+import { mandarPropuesta, YaSalio } from "./envio";
 import { iaClientesActiva } from "./interruptor";
 import { charlaPara, anotarEvento } from "./webhook";
 
 const LECTURA = { timeoutMs: 20_000 };
 const ESCRITURA = { timeoutMs: 45_000 };
-const REPETIDO_MS = 10 * 60_000;
 const BASE_APP = "https://andamios-os.vercel.app";
 
 type Orden = { id: number; name: string; partner_id: [number, string] | false; user_id: [number, string] | false };
@@ -63,13 +64,19 @@ async function enviar(db: SupabaseClient, ordenId: number): Promise<ResultadoEnv
   const [orden] = await executeKw<Orden[]>("sale.order", "search_read", [[["id", "=", ordenId]]], { fields: ["id", "name", "partner_id", "user_id"], limit: 1 }, LECTURA);
   if (!orden) return { ok: false, texto: `No se mandó: no encontré la orden ${ordenId} en Odoo.` };
 
-  // 1. El último PDF adjunto a la orden.
-  const [pdf] = await executeKw<Adjunto[]>(
+  // 1. El último PDF adjunto a la orden, salvo el PDF propio de Odoo («Presupuesto - S03220.pdf»,
+  //    el que adjunta «Enviar por correo»): ése no es la propuesta.
+  const pdfs = await executeKw<Adjunto[]>(
     "ir.attachment", "search_read",
     [[["res_model", "=", "sale.order"], ["res_id", "=", ordenId], ["mimetype", "=", "application/pdf"]]],
-    { fields: ["id", "name", "datas"], order: "create_date desc, id desc", limit: 1 }, LECTURA,
+    { fields: ["id", "name"], order: "create_date desc, id desc", limit: 20 }, LECTURA,
   );
-  if (!pdf?.datas) return { ok: false, texto: "No se mandó: la orden no tiene ningún PDF adjunto. Adjuntá la propuesta (o generala en AndamiosOS) y volvé a probar." };
+  const elegido = pdfs.find((a) => !esPdfDeOdoo(a.name, orden.name));
+  if (!elegido) {
+    return { ok: false, texto: pdfs.length ? "No se mandó: el único PDF adjunto es el presupuesto que genera Odoo, no la propuesta. Adjuntá la propuesta (o generala en AndamiosOS) y volvé a probar." : "No se mandó: la orden no tiene ningún PDF adjunto. Adjuntá la propuesta (o generala en AndamiosOS) y volvé a probar." };
+  }
+  const [pdf] = await executeKw<Adjunto[]>("ir.attachment", "read", [[elegido.id]], { fields: ["id", "name", "datas"] }, LECTURA);
+  if (!pdf?.datas) return { ok: false, texto: `No se mandó: no se pudo leer el PDF «${elegido.name}» de la orden.` };
 
   // 2. A quién.
   if (!orden.partner_id) return { ok: false, texto: "No se mandó: la orden no tiene cliente." };
@@ -88,40 +95,45 @@ async function enviar(db: SupabaseClient, ordenId: number): Promise<ResultadoEnv
   const para = destinatarioDeOrden({ borrador: datosCliente, cliente: cliente ?? { name: orden.partner_id[1], phone: false }, contactos });
   if (!para) return { ok: false, texto: `No se mandó: ${orden.partner_id[1]} no tiene un celular cargado (ni en el cliente ni en sus contactos). Cargalo en el campo Teléfono y volvé a probar.` };
 
-  // 3. La charla.
+  // 3. La charla. Si pidió no recibir más mensajes, ni se abre.
+  const { data: baja } = await db.from("cli_conversaciones").select("id").in("telefono", variantesTelefono(para.telefono)).eq("phone_number_id", numero).eq("opt_out", true).limit(1);
+  if (baja?.length) return { ok: false, texto: `No se mandó: el cliente (${telefonoLegible(para.telefono)}) pidió no recibir más mensajes de ABA.`, conversacionId: baja[0].id as string };
   const iaActiva = await iaClientesActiva(db);
   const charla = await charlaPara(db, para.telefono, numero, null, { iaActiva, reabrirCon: `Se reabrió para mandarle la propuesta ${orden.name} desde Odoo.` });
-  if (charla.optOut) return { ok: false, texto: `No se mandó: el cliente (${telefonoLegible(para.telefono)}) pidió no recibir más mensajes de ABA.`, conversacionId: charla.id };
 
-  const { data: previas } = await db
-    .from("cli_hilo")
-    .select("adjunto, momento")
-    .eq("conversacion_id", charla.id)
-    .eq("autor", "plantilla")
-    .gte("momento", new Date(Date.now() - REPETIDO_MS).toISOString());
-  if ((previas ?? []).some((h) => (h.adjunto as { odooAdjunto?: number } | null)?.odooAdjunto === pdf.id)) {
-    return { ok: false, texto: `No se volvió a mandar: esta misma propuesta ya salió a ${telefonoLegible(para.telefono)} hace menos de 10 minutos.`, conversacionId: charla.id };
-  }
+  // Si no sale nada, la charla que se abrió o se creó para esto vuelve a quedar cerrada.
+  const deshacer = async (motivo: string) => {
+    await anotarEvento(db, charla.id, motivo);
+    if (charla.nueva || charla.reabierta) {
+      await db.from("cli_conversaciones").update({ estado: "cerrada", cerrada_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", charla.id);
+    }
+  };
 
-  // Tomás no lo saluda como a uno nuevo, y la charla queda vinculada al cliente de Odoo.
+  // Tomás no le manda el saludo de bienvenida (turno.ts se presenta junto con lo que conteste),
+  // y la charla queda vinculada al cliente de Odoo.
   const { data: actual } = await db.from("cli_conversaciones").select("ia_saludo_at, partner_id").eq("id", charla.id).maybeSingle();
   const cambios: Record<string, unknown> = {};
   if (!actual?.ia_saludo_at) cambios.ia_saludo_at = new Date().toISOString();
   if (!actual?.partner_id) cambios.partner_id = orden.partner_id[0];
   if (Object.keys(cambios).length) await db.from("cli_conversaciones").update(cambios).eq("id", charla.id);
 
-  // 4. El PDF a Storage (para verlo en la charla y para que Meta lo baje) y la plantilla.
-  const path = `clientes/${charla.id}/salientes/${Date.now()}-propuesta-${orden.name.replace(/[^\w-]/g, "")}.pdf`;
-  const { error: eSubir } = await db.storage.from("comercial").upload(path, Buffer.from(pdf.datas, "base64"), { contentType: "application/pdf" });
-  if (eSubir) return { ok: false, texto: `No se mandó: no se pudo preparar el PDF (${eSubir.message}).`, conversacionId: charla.id };
-
+  // 4. La plantilla. El PDF se sube a Storage (para verlo en la charla y para que Meta lo baje)
+  //    recién después de ver que no es un segundo clic (mandarPropuesta).
+  const path = `clientes/${charla.id}/salientes/${Date.now()}-${crypto.randomUUID().slice(0, 8)}-propuesta-${orden.name.replace(/[^\w-]/g, "")}.pdf`;
+  const subir = async () => {
+    const { error } = await db.storage.from("comercial").upload(path, Buffer.from(pdf.datas as string, "base64"), { contentType: "application/pdf" });
+    if (error) throw new Error(`no se pudo preparar el PDF (${error.message})`);
+  };
   const vendedor = orden.user_id ? orden.user_id[1] : "alguien del equipo";
   try {
-    await mandarPropuesta(db, charla.id, para.telefono, { path }, { nombre: para.nombre, numero: orden.name, odooAdjunto: pdf.id });
+    await mandarPropuesta(db, charla.id, para.telefono, { path, subir }, { nombre: para.nombre, numero: orden.name, odooAdjunto: pdf.id });
   } catch (e) {
+    if (e instanceof YaSalio) {
+      return { ok: false, texto: `No se volvió a mandar: esta misma propuesta ya salió (o estaba saliendo) a ${telefonoLegible(para.telefono)} hace menos de 10 minutos.`, conversacionId: charla.id };
+    }
     const motivo = e instanceof Error ? e.message : String(e);
-    await anotarEvento(db, charla.id, `No salió la propuesta ${orden.name} que se mandó desde Odoo: ${motivo.slice(0, 300)}`);
-    return { ok: false, texto: `No se mandó: WhatsApp no la aceptó (${motivo}).`, conversacionId: charla.id };
+    await deshacer(`No salió la propuesta ${orden.name} que se mandó desde Odoo: ${motivo.slice(0, 300)}`);
+    return { ok: false, texto: `No se mandó: ${motivo}.`, conversacionId: charla.id };
   }
   await anotarEvento(db, charla.id, `Se le mandó la propuesta ${orden.name} desde Odoo (orden de ${vendedor}), con el PDF «${pdf.name}». Si contesta, lo atiende Tomás.`);
   return {
@@ -130,3 +142,4 @@ async function enviar(db: SupabaseClient, ordenId: number): Promise<ResultadoEnv
     conversacionId: charla.id,
   };
 }
+

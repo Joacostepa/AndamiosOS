@@ -577,6 +577,7 @@ async function unaTanda(
     }
   }
   const notasEquipo = nuevos.map(notaDelEquipo).filter((x): x is string => !!x);
+  const conPropuesta = nuevos.some((n) => n.autor === "plantilla" && n.direccion === "saliente");
 
   // ── Los documentos del alquiler: los clasifica el servidor ANTES del modelo ──
   // Tomás no ve las fotos: en el aviso (resumenFicha) le llega sólo qué está y qué falta.
@@ -589,6 +590,9 @@ async function unaTanda(
   let docsAlAceptar: DepsDocumentos | null = null;
 
   const [historia, feriados, pendientes] = await Promise.all([repo.leerHistoria(charla.id), deps.feriados(), repo.pendientes(charla.id)]);
+  if (conPropuesta && historia.length === 0 && !o.saludoEnviado) {
+    notasEquipo.push("Es tu primer mensaje en esta charla y el cliente todavía no sabe quién sos: presentate en pocas palabras (sos Tomás, el asistente de ABA) y contestale lo que escribió.");
+  }
   const at = atencion(o.ahora, cfg.horario, feriados);
   const ultimaRespuesta = [...historia].reverse().find((h) => h.rol === "assistant" && h.enviado !== null && h.enviado !== undefined);
   const contexto = contextoDelTurno({
@@ -598,7 +602,9 @@ async function unaTanda(
     horario: describirHorario(cfg.horario),
     // En la primera vuelta con el modelo, que sepa qué saludo le llegó al cliente (aunque se
     // haya mandado en un turno anterior, con un «Hola» solo).
-    saludoEnviado: o.saludoEnviado ?? (historia.length === 0 && charla.iaSaludoAt ? saludoInicial(charla.nombrePerfil, new Date(charla.iaSaludoAt)) : null),
+    // Salvo que la charla haya empezado con la propuesta por plantilla (Odoo, JS 08/12): ahí no
+    // salió ningún saludo y Tomás se presenta al contestar (notasEquipo, más arriba).
+    saludoEnviado: o.saludoEnviado ?? (historia.length === 0 && charla.iaSaludoAt && !conPropuesta ? saludoInicial(charla.nombrePerfil, new Date(charla.iaSaludoAt)) : null),
     ficha,
     pendientes,
     notasEquipo,

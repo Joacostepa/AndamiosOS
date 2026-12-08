@@ -31,7 +31,7 @@ import { leerFicha, type FichaSofia, type PresupuestoAlquiler, type ResultadoFle
 import { atenderCharla, type ArchivoModelo, type CharlaSofia, type DepsSofia, type FilaHistoria, type ItemNuevo, type RepoSofia, type ResultadoTurno } from "./turno";
 import { enBuenosAires } from "./horario";
 import { crearTarea, registrarRespuesta, sigueEnSeguimiento } from "./seguimiento/odoo";
-import { PLANTILLA_SEGUIMIENTO, propuestaDelTitulo, proximoContacto } from "./seguimiento/reglas";
+import { PLANTILLAS_SEGUIMIENTO, propuestaDelTitulo, proximoContacto } from "./seguimiento/reglas";
 import { mandarNotaDeVoz, mandarTexto } from "./envio";
 import { audioSaludo } from "./voz";
 import { anotarEvento, BUCKET } from "./webhook";
@@ -511,7 +511,7 @@ export function serviciosSofia(db: SupabaseClient, charla: CharlaSofia): Servici
         .select("id, adjunto, momento")
         .eq("conversacion_id", charla.id)
         .eq("autor", "plantilla")
-        .eq("adjunto->>plantilla", PLANTILLA_SEGUIMIENTO.nombre)
+        .in("adjunto->>plantilla", PLANTILLAS_SEGUIMIENTO)
         .neq("estado", "error")
         .gte("momento", new Date(Date.now() - 30 * 86_400_000).toISOString())
         .order("momento", { ascending: false })

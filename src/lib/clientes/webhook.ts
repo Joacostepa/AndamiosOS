@@ -103,7 +103,8 @@ export async function charlaPara(db: SupabaseClient, telefono: string, numero: s
         .order("momento", { ascending: false })
         .limit(1)
         .maybeSingle();
-      const contestaPlantilla = o.iaActiva && ultimaSalida?.autor === "plantilla" && (ultimaSalida.adjunto as { plantilla?: string } | null)?.plantilla === "seguimiento_propuesta";
+      const plantillaSalida = (ultimaSalida?.adjunto as { plantilla?: string } | null)?.plantilla;
+      const contestaPlantilla = o.iaActiva && ultimaSalida?.autor === "plantilla" && (plantillaSalida === "seguimiento_propuesta" || plantillaSalida === "seguimiento_numero_nuevo");
       const { data: reabierta, error } = await db
         .from("cli_conversaciones")
         .update({

@@ -353,6 +353,20 @@ test("agendar_seguimiento: fecha imposible se rechaza; eligió a otro no lleva f
   assert.deepEqual(m.agendados.map((a) => [a.resultado, a.fecha]), [["eligio_a_otro", null]]);
 });
 
+test("el primer seguimiento desde el número de Tomás: Tomás sabe que venía hablando con Joaquín y tiene el contexto (JS, 08/12)", async () => {
+  const m = crearMundo();
+  m.charla.iaSaludoAt = new Date(Date.now() - 60_000).toISOString();
+  m.escribe("Hola Daniel, cómo estás? Te escribo de Andamios Buenos Aires desde nuestro nuevo número para el seguimiento de las propuestas (agendalo así nos encontrás por acá). Por la propuesta de Callao 5: Al final el consorcio lo definió en la reunión? Quedamos atentos, saludos.", {
+    direccion: "saliente", autor: "plantilla", tipo: "text",
+    adjunto: { plantilla: "seguimiento_numero_nuevo", lead: 1, leads: [1], fecha: "2026-12-09", contexto: "El 27/11 Daniel dijo que el consorcio tenía la última reunión para definir." },
+  });
+  m.escribe("Hola! Sí, eligieron la de ustedes, cómo seguimos?");
+  await atenderCharla(m.deps(guion(respuestaTexto("Buenísimo, Daniel. Ya le aviso al equipo para seguir."))), m.charla.id);
+  const aviso = ultimoAviso(m);
+  assert.match(aviso, /Es el primer mensaje desde este número: el cliente venía hablando con Joaquín por otro número/);
+  assert.match(aviso, /Lo que se sabe de la propuesta: El 27\/11 Daniel dijo que el consorcio tenía la última reunión/);
+});
+
 // ── La bandeja fácil, de punta a punta ─────────────────────────────────────────────────
 
 test("escenario 1: bandeja fácil → cotización pendiente, sin montos para el modelo ni para el cliente", async () => {

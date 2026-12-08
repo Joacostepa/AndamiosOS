@@ -14,7 +14,7 @@ import { MAX_TEXTO } from "@/lib/whatsapp/formato";
 import { explicarError } from "./estados";
 import { avisarPush } from "./push";
 import { PLANTILLA_PROPUESTA, archivoPropuesta, parametrosPropuesta, textoPropuesta } from "./plantilla-propuesta";
-import { PLANTILLA_SEGUIMIENTO, textoSeguimiento } from "./seguimiento/reglas";
+import { PLANTILLA_NUMERO_NUEVO, PLANTILLA_SEGUIMIENTO, PLANTILLAS_SEGUIMIENTO, textoSeguimiento } from "./seguimiento/reglas";
 import { limpiarParametro } from "./plantilla-propuesta";
 
 const BUCKET = "comercial";
@@ -238,18 +238,19 @@ export async function mandarSeguimiento(
   db: SupabaseClient,
   conversacionId: string,
   telefono: string,
-  p: { nombre: string; obra: string; pregunta: string; leads: number[]; fecha: string },
+  p: { nombre: string; obra: string; pregunta: string; leads: number[]; fecha: string; numeroNuevo?: boolean; contexto?: string },
 ) {
   const desde = numero();
   const params = [limpiarParametro(p.nombre) || "cómo estás", limpiarParametro(p.obra, 80), limpiarParametro(p.pregunta, 160)];
-  const texto = textoSeguimiento(params[0], params[1], params[2]);
+  const plantilla = p.numeroNuevo ? PLANTILLA_NUMERO_NUEVO : PLANTILLA_SEGUIMIENTO;
+  const texto = textoSeguimiento(params[0], params[1], params[2], !!p.numeroNuevo);
   return salir(
     db,
     conversacionId,
     { autor: "plantilla" },
-    { tipo: "text", texto, adjunto: { plantilla: PLANTILLA_SEGUIMIENTO.nombre, lead: p.leads[0], leads: p.leads, fecha: p.fecha } },
+    { tipo: "text", texto, adjunto: { plantilla: plantilla.nombre, lead: p.leads[0], leads: p.leads, fecha: p.fecha, ...(p.contexto ? { contexto: p.contexto.slice(0, 1200) } : {}) } },
     texto.replace(/\s+/g, " "),
-    () => enviarPlantilla(telefono, PLANTILLA_SEGUIMIENTO, { cuerpo: params }, desde),
+    () => enviarPlantilla(telefono, plantilla, { cuerpo: params }, desde),
     async (filaId) => {
       const { data } = await db
         .from("cli_hilo")
@@ -257,7 +258,7 @@ export async function mandarSeguimiento(
         .eq("conversacion_id", conversacionId)
         .eq("autor", "plantilla")
         .neq("estado", "error")
-        .eq("adjunto->>plantilla", PLANTILLA_SEGUIMIENTO.nombre)
+        .in("adjunto->>plantilla", PLANTILLAS_SEGUIMIENTO)
         .eq("adjunto->>fecha", p.fecha);
       const mismas = ((data ?? []) as { id: string; created_at: string }[]).sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
       if (mismas.length && mismas[0].id !== filaId) throw new YaSalio("A este cliente ya le salió un seguimiento hoy.");

@@ -135,3 +135,10 @@ test("seguimiento (revisión 2): una foto o un PDF del cliente sin respuesta fre
   assert.equal(esAcuse("decime si llegan para el lunes"), false);
   assert.equal(esAcuse("me confirmás la fecha"), false);
 });
+
+test("seguimiento: la presentación del número nuevo (JS, 08/12) cuenta como seguimiento", () => {
+  assert.equal(textoSeguimiento("Carlos", "Alberti 1460", "Pudieron verla con el consorcio?", true),
+    "Hola Carlos, cómo estás? Te escribo de Andamios Buenos Aires desde nuestro nuevo número para el seguimiento de las propuestas (agendalo así nos encontrás por acá). Por la propuesta de Alberti 1460: Pudieron verla con el consorcio? Quedamos atentos, saludos.");
+  const nuevo = { ...seg(20), adjunto: { plantilla: "seguimiento_numero_nuevo" } } as ItemSeguimiento;
+  assert.equal(seguimientosSinRespuesta([nuevo, seg(10)]), 2);
+});

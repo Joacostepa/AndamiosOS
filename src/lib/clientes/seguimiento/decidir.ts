@@ -10,7 +10,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
-import { TEXTO_BLOQUEO, TEXTO_SEGUIMIENTO, type Bloqueo } from "./reglas.ts";
+import { TEXTO_BLOQUEO, TEXTO_NUMERO_NUEVO, TEXTO_SEGUIMIENTO, type Bloqueo } from "./reglas.ts";
 
 const MODELO = "claude-opus-5-5";
 const MAX_MENSAJES = 120;
@@ -44,6 +44,11 @@ export const SISTEMA_SEGUIMIENTO = `Sos Tomás, el asistente de Andamios Buenos 
 Sale con una plantilla de WhatsApp que no se puede cambiar, salvo la pregunta:
 «${TEXTO_SEGUIMIENTO.replace("{{1}}", "<nombre>").replace("{{2}}", "<obra>").replace("{{3}}", "<TU PREGUNTA>")}»
 Vos escribís SÓLO <TU PREGUNTA>: una pregunta corta (hasta 160 caracteres), en un renglón, que siga lo que se habló. El saludo, el nombre, la empresa, la obra y el cierre ya están: no los repitas.
+
+# Si es el primer mensaje desde este número
+Muchos clientes venían hablando con Joaquín desde su celular. Para ellos no hay charla en este número: la historia está en las notas de Odoo (lo que se les mandó, lo que contestaron y cuándo). El primer mensaje sale con otra plantilla, que presenta el número:
+«${TEXTO_NUMERO_NUEVO.replace("{{1}}", "<nombre>").replace("{{2}}", "<obra>").replace("{{3}}", "<TU PREGUNTA>")}»
+Tu pregunta sigue lo que dicen las notas, igual que si hubieras leído la charla. Si las notas no alcanzan para saber en qué quedó, preguntá algo simple sobre la propuesta («Pudiste verla?», «Hubo novedades?»). Si las notas dicen que hay algo en curso con Joaquín, algo pendiente nuestro o que no le escribamos, no le escribimos.
 
 # Antes que nada: leé toda la charla y fijate que sea de esta propuesta
 ABA es una empresa familiar y el cliente tiene que sentir que le escribe alguien que se acuerda de lo que hablaron. Leé todos los mensajes, los audios transcritos, los avisos internos y las notas de Odoo antes de decidir. No decidas por el último mensaje solo.
@@ -86,6 +91,8 @@ export type DatosSeguimiento = {
   hoy: string;
   /** Una o más oportunidades del mismo cliente (un solo mensaje por charla). */
   titulos: string[];
+  /** No hay charla en este número: el primer mensaje presenta el número nuevo y se lee sólo Odoo. */
+  numeroNuevo?: boolean;
   obra: string;
   intento: number;
   bloqueos: Bloqueo[];
@@ -98,6 +105,7 @@ export function pedidoSeguimiento(d: DatosSeguimiento): string {
   const mensajes = d.mensajes.slice(-MAX_MENSAJES).map((m) => `[${m.momento}] ${m.quien}: ${m.texto.replace(/\s*\n\s*/g, " / ")}`);
   return [
     `Hoy es ${d.hoy}. ${d.titulos.length > 1 ? `Oportunidades del mismo cliente: ${d.titulos.map((t) => `«${t}»`).join(", ")}` : `Oportunidad: «${d.titulos[0]}»`}. Obra: ${d.obra}. Sería el seguimiento número ${d.intento}.`,
+    ...(d.numeroNuevo ? ["Es el PRIMER mensaje desde este número: no hay charla acá, la historia está en las notas de Odoo (sale con la plantilla que presenta el número)."] : []),
     d.bloqueos.length ? `Bloqueos del sistema (hoy NO se envía): ${d.bloqueos.map((b) => TEXTO_BLOQUEO[b]).join("; ")}.` : "Bloqueos del sistema: ninguno.",
     `<notas_odoo>\n${d.notasOdoo.length ? d.notasOdoo.map((n) => `[${n.fecha}] ${n.texto.replace(/\s*\n\s*/g, " / ")}`).join("\n") : "(sin notas)"}\n</notas_odoo>`,
     `<charla>\n${mensajes.length ? mensajes.join("\n") : "(sin mensajes)"}\n</charla>`,

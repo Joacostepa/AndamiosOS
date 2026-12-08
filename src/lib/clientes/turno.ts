@@ -295,8 +295,12 @@ export function textoDelCliente(it: ItemNuevo): string {
 /** Lo que hizo el equipo, para el aviso: lo que le escribió al cliente y sus eventos. */
 function notaDelEquipo(it: ItemNuevo): string | null {
   // La propuesta con la plantilla de Meta (desde la tarjeta o el botón de Odoo, JS 08/12).
-  if (it.autor === "plantilla" && it.direccion === "saliente" && it.adjunto?.plantilla === "seguimiento_propuesta") {
-    return `(${hora(it.momento)}) El equipo le escribió para el seguimiento de la propuesta: «${it.texto?.trim() ?? ""}». Si contesta, seguí desde ahí con calidez y registrá con agendar_seguimiento cuándo volver a escribirle (ver «Seguimiento de propuestas»): si quiere avanzar o pregunta por montos o condiciones, derivá a una persona; si dice que eligió a otro o que no sigue, agradecele con calidez, dejale la puerta abierta y no insistas.`;
+  if (it.autor === "plantilla" && it.direccion === "saliente" && (it.adjunto?.plantilla === "seguimiento_propuesta" || it.adjunto?.plantilla === "seguimiento_numero_nuevo")) {
+    const nuevo = it.adjunto?.plantilla === "seguimiento_numero_nuevo"
+      ? " Es el primer mensaje desde este número: el cliente venía hablando con Joaquín por otro número, así que esta charla no tiene lo anterior."
+      : "";
+    const contexto = typeof it.adjunto?.contexto === "string" ? ` Lo que se sabe de la propuesta: ${it.adjunto.contexto}` : "";
+    return `(${hora(it.momento)}) El equipo le escribió para el seguimiento de la propuesta: «${it.texto?.trim() ?? ""}».${nuevo}${contexto} Si contesta, seguí desde ahí con calidez y registrá con agendar_seguimiento cuándo volver a escribirle (ver «Seguimiento de propuestas»): si quiere avanzar o pregunta por montos o condiciones, derivá a una persona; si dice que eligió a otro o que no sigue, agradecele con calidez, dejale la puerta abierta y no insistas.`;
   }
   if (it.autor === "plantilla" && it.direccion === "saliente") {
     const archivo = typeof it.adjunto?.nombre === "string" ? ` (${it.adjunto.nombre})` : "";

@@ -27,10 +27,20 @@ function siguienteDeOficina(fecha: string, feriados: Feriados): string {
 }
 
 export const PLANTILLA_SEGUIMIENTO = { nombre: "seguimiento_propuesta", idioma: "es_AR" } as const;
+/**
+ * El primer seguimiento a un cliente que venía hablando por el celular de JS (08/12: «que todo el
+ * seguimiento pase por el número de Tomás»): presenta el número nuevo. Después, la de siempre.
+ */
+export const PLANTILLA_NUMERO_NUEVO = { nombre: "seguimiento_numero_nuevo", idioma: "es_AR" } as const;
+export const PLANTILLAS_SEGUIMIENTO: string[] = [PLANTILLA_SEGUIMIENTO.nombre, PLANTILLA_NUMERO_NUEVO.nombre];
+/** Las presentaciones del número nuevo por día (Meta mide las quejas de cada número). */
+export const TOPE_PRESENTACIONES_DIA = 25;
 
 /** El texto fijo de la plantilla; {{3}} es la pregunta que escribe Tomás. */
 export const TEXTO_SEGUIMIENTO =
   "Hola {{1}}, cómo estás? Te escribo de Andamios Buenos Aires por la propuesta de {{2}}. {{3}} Quedamos atentos, saludos.";
+export const TEXTO_NUMERO_NUEVO =
+  "Hola {{1}}, cómo estás? Te escribo de Andamios Buenos Aires desde nuestro nuevo número para el seguimiento de las propuestas (agendalo así nos encontrás por acá). Por la propuesta de {{2}}: {{3}} Quedamos atentos, saludos.";
 
 export const DIAS_DESPUES_DE_ESCRIBIR = 7;
 export const DIAS_SI_SE_SALTEA = 10;
@@ -98,7 +108,7 @@ export function esAcuse(t: string): boolean {
 
 const DIA = 24 * 3_600_000;
 
-export const esSeguimiento = (it: ItemSeguimiento) => it.direccion === "saliente" && it.autor === "plantilla" && it.adjunto?.plantilla === PLANTILLA_SEGUIMIENTO.nombre;
+export const esSeguimiento = (it: ItemSeguimiento) => it.direccion === "saliente" && it.autor === "plantilla" && PLANTILLAS_SEGUIMIENTO.includes(String(it.adjunto?.plantilla));
 
 /** Los seguimientos que salieron después del último mensaje del cliente. */
 export function seguimientosSinRespuesta(hilo: ItemSeguimiento[]): number {
@@ -209,8 +219,8 @@ export function propuestaDelTitulo(titulo: string): string | null {
 }
 
 /** El mensaje como lo ve el cliente, para el hilo. */
-export function textoSeguimiento(nombre: string, obra: string, pregunta: string): string {
-  return TEXTO_SEGUIMIENTO.replace("{{1}}", nombre).replace("{{2}}", obra).replace("{{3}}", pregunta);
+export function textoSeguimiento(nombre: string, obra: string, pregunta: string, numeroNuevo = false): string {
+  return (numeroNuevo ? TEXTO_NUMERO_NUEVO : TEXTO_SEGUIMIENTO).replace("{{1}}", nombre).replace("{{2}}", obra).replace("{{3}}", pregunta);
 }
 
 /**

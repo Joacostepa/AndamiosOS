@@ -84,7 +84,8 @@ async function normalizar(direccion: string, enCaba: boolean | null): Promise<{ 
   return { caba, otra: lista.find((x) => x.cod_partido !== "caba") ?? null };
 }
 
-async function geometria(q: string): Promise<Punto[] | null> {
+/** El anillo exterior de una parcela (`smp=`) o de una manzana (`sm=`), en [lon, lat]. */
+export async function geometria(q: string): Promise<Punto[] | null> {
   const g = await pedir<{ features?: { geometry?: { coordinates?: Punto[][][] } }[] }>(`${EPOK}/geometria/?${q}`).catch(() => null);
   return g?.features?.[0]?.geometry?.coordinates?.[0]?.[0] ?? null;
 }

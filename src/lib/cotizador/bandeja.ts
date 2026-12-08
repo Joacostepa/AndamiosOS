@@ -12,6 +12,8 @@ export type EntradaBandeja = {
   metros: number;
   /** Altura de la bandeja en metros. 3 es la estándar. */
   altura: number;
+  /** Cómo se nombra la altura en el renglón («de doble altura»); si no, «de N m». */
+  etiquetaAltura?: string;
   /** $/m.l. elegido: obligatorio para 6 m (rango) y para alturas sin tarifa. */
   precioMl?: number;
   /** Por qué el precio se aparta de la tarifa (va a la nota de la orden). */
@@ -113,7 +115,7 @@ export function cotizarBandeja(e: EntradaBandeja, t: Tarifas): Resultado<{ factu
         grupo: "bandeja",
         seccion: "base",
         producto: "bandeja_ml",
-        descripcion: `Bandeja de protección peatonal de ${numero(e.altura)} m — ${numero(e.metros)} m.l.${alMinimo ? ` (se factura el mínimo de ${numero(t.bandeja.minimoMl)} m.l.)` : ""}, primer mes todo incluido`,
+        descripcion: `Bandeja de protección peatonal ${e.etiquetaAltura?.trim() || `de ${numero(e.altura)} m`} — ${numero(e.metros)} m.l.${alMinimo ? ` (se factura el mínimo de ${numero(t.bandeja.minimoMl)} m.l.)` : ""}, primer mes todo incluido`,
         cantidad: facturables,
         precioUnitario: precio,
         descuentoPct,

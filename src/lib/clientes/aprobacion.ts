@@ -208,7 +208,7 @@ export function aplicarCorreccion(datos: DatosBorrador, c: Correccion, tarifas: 
     b.metros = Math.round(c.metros * 100) / 100;
     const direccion = d.obra.direccion?.trim();
     if (direccion) {
-      const tx = textosBandejaFacil(direccion, b.metros, tarifas, d.jornadas.armado ?? 1);
+      const tx = textosBandejaFacil(direccion, b.metros, tarifas, d.jornadas.armado ?? 1, b.altura);
       d.referencia = tx.referencia;
       d.seccion1 = tx.seccion1;
       d.seccion2 = tx.seccion2;

@@ -156,7 +156,7 @@ test("las frases fijas nuevas del prompt pasan el filtro de salida", () => {
 });
 
 test("el bloque del alquiler simple: §3, §6 y §7, sin montos ni porcentajes, adentro del bloque fijo", () => {
-  assert.equal(VERSION_PROMPT, "tomas-2026-12-08-escaleras-y-sin-exclamacion");
+  assert.equal(VERSION_PROMPT, "tomas-2026-12-08-foto-de-la-fachada");
   assert.ok(INSTRUCCIONES.includes(ALQUILER_SIMPLE), "va en el bloque con caché, igual para todas las charlas");
   for (const regla of [
     /Qué trabajo van a hacer y hasta qué altura/,
@@ -274,7 +274,7 @@ test("para cuándo arrancan (JS, 02/12): se pregunta en el relevamiento, una vez
   assert.match(INSTRUCCIONES, /«Para cuándo tienen pensado arrancar, y cuánto calculan que dura la obra\?»/);
   assert.match(INSTRUCCIONES, /En el alquiler simple no: ahí ya preguntás el día de entrega/);
   assert.match(INSTRUCCIONES, /no le prometas fechas de armado/);
-  assert.match(INSTRUCCIONES, /4\. Para cuándo piensan arrancar y cuánto tiempo calculan que dura la obra/);
+  assert.match(INSTRUCCIONES, /5\. Para cuándo piensan arrancar y cuánto tiempo calculan que dura la obra/);
   const con = resumenFicha({ ...fichaSofiaVacia(), inicio: { cuando: "la semana que viene", plazo: "esta_semana", at: "2026-12-02T13:00:00Z" } }).join("\n");
   assert.match(con, /Para cuándo arranca: la semana que viene \(en los próximos días, dicho el 02\/12\)/);
   const preguntado = resumenFicha({ ...fichaSofiaVacia(), reclamados: ["inicio"] }).join("\n");
@@ -361,4 +361,25 @@ test("prompt: el seguimiento de propuestas, cuándo volver a escribir (JS, 08/12
   assert.match(INSTRUCCIONES, /eligio_a_otro o no_sigue, agradecele con calidez/);
   assert.match(INSTRUCCIONES, /Si quiere avanzar, o pregunta por montos, condiciones o cambios en la propuesta: no agendes, derivá/);
   assert.doesNotMatch(INSTRUCCIONES.split("# Seguimiento de propuestas")[1].split("# Cuándo pasa")[0], /¿/);
+});
+
+test("la foto de la fachada y la altura de la bandeja (JS, 08/12)", () => {
+  assert.match(INSTRUCCIONES, /Mandar la foto de la fachada \(mostrar_fachada; JS, 08\/12\)/);
+  assert.match(INSTRUCCIONES, /La imagen de referencia \(mostrar_referencia\) va antes y es otra cosa: confirma QUÉ necesita; la foto confirma que la fachada sea ESA/);
+  assert.match(INSTRUCCIONES, /La bandeja se cotiza por metro lineal/);
+  assert.match(INSTRUCCIONES, /la estándar va entre 2,5 y 3,5 m \(anotala como 3\)/);
+  assert.match(INSTRUCCIONES, /la bandeja va más alta \(anotala como 6\)/);
+  assert.match(INSTRUCCIONES, /Nunca le digas una altura exacta en metros/);
+  assert.match(INSTRUCCIONES, /El andamio de fachada se cotiza por metro cuadrado/);
+  assert.doesNotMatch(INSTRUCCIONES, /Si no aclara la altura, la bandeja es la estándar de 3 m/);
+});
+
+test("el resumen de la ficha: doble altura y la foto de la fachada", () => {
+  const f = { ...leerFicha({}, null), trabajo: "bandeja" as const, alturaBandeja: 6, direccion: "Los Aromos 1234", enCaba: true, lote: lotePrueba("Los Aromos 1234"),
+    fachada: { smp: "045-123-007", fecha: "2025-10", plantaBaja: "doble" as const, detalle: "", at: "", alturaDeLaFoto: true, coincide: null } };
+  const r = resumenFicha(f).join("\n");
+  assert.match(r, /Trabajo: bandeja de protección de doble altura/);
+  assert.match(r, /Foto de la fachada: ya se la mandaste \(planta baja de doble altura; falta que confirme que es ese edificio\)/);
+  // La foto de otra parcela no aparece.
+  assert.doesNotMatch(resumenFicha({ ...f, fachada: { ...f.fachada, smp: "045-123-099" } }).join("\n"), /Foto de la fachada/);
 });

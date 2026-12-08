@@ -25,12 +25,12 @@ const MARCELA: Partial<FichaSofia> = {
   enCaba: true, lote: lotePrueba("Los Aromos 1234"), tipoCliente: "particular",
 };
 
-test("son exactamente las 7 de §13, las 4 del alquiler simple, el seguimiento y la imagen de referencia, en orden", () => {
+test("son exactamente las 7 de §13, las 4 del alquiler simple, el seguimiento, la imagen de referencia y la foto de la fachada, en orden", () => {
   assert.deepEqual(NOMBRES_HERRAMIENTAS, [
     "anotar_ficha", "validar_cuit", "verificar_direccion", "preparar_cotizacion_facil", "cotizar_alquiler_simple", "preparar_pedido_simple", "pedir_tecnico",
-    "cliente_acepta_alquiler", "revisar_documentos", "pedir_retiro", "agendar_seguimiento", "derivar_a_persona", "mostrar_referencia",
+    "cliente_acepta_alquiler", "revisar_documentos", "pedir_retiro", "agendar_seguimiento", "derivar_a_persona", "mostrar_referencia", "mostrar_fachada",
   ]);
-  assert.equal(definicionesSofia().length, 13);
+  assert.equal(definicionesSofia().length, 14);
 });
 
 test("ninguna herramienta tiene un campo para identificar a otro cliente", () => {
@@ -899,4 +899,98 @@ test("anotar_ficha: si acepta la medida del catastro, deja de contar la que hab�
   await ejecutarHerramientaSofia("anotar_ficha", { acepta_medida_catastro: true, contacto: "Francisco Gutiérrez" }, c);
   assert.equal(c.ficha.metrosCliente, null);
   assert.equal(c.ficha.contacto, "Francisco Gutiérrez");
+});
+
+// ── mostrar_fachada (JS, 08/12) ─────────────────────────────────────────────────────────
+
+const enviada = (plantaBaja: "normal" | "doble" | "no_se_ve") => async () =>
+  ({ estado: "enviada" as const, plantaBaja, detalle: "Se ve el frente.", fecha: "2025-10", marcada: true, esquina: false });
+
+test("mostrar_fachada: con la planta baja normal, la bandeja queda estándar y no se pregunta la altura", async () => {
+  const c = contexto({ ...MARCELA, alturaBandeja: null }, { mandarFotoFachada: enviada("normal") });
+  const r = JSON.parse((await ejecutarHerramientaSofia("mostrar_fachada", {}, c)).contenido);
+  assert.equal(r.estado, "enviada");
+  assert.equal(r.planta_baja, "normal");
+  assert.match(r.que_hacer, /No le preguntes la altura/);
+  assert.equal(c.ficha.alturaBandeja, 3);
+  assert.equal(c.ficha.fachada?.smp, "045-123-007");
+  assert.equal(c.ficha.fachada?.alturaDeLaFoto, true);
+});
+
+test("mostrar_fachada: con doble altura, la bandeja queda de 6 y Tomás se lo dice; si no se ve, pregunta", async () => {
+  const doble = contexto({ ...MARCELA, alturaBandeja: null }, { mandarFotoFachada: enviada("doble") });
+  const r = JSON.parse((await ejecutarHerramientaSofia("mostrar_fachada", {}, doble)).contenido);
+  assert.equal(doble.ficha.alturaBandeja, 6);
+  assert.match(r.que_hacer, /doble altura/);
+
+  const noSeVe = contexto({ ...MARCELA, alturaBandeja: null }, { mandarFotoFachada: enviada("no_se_ve") });
+  const r2 = JSON.parse((await ejecutarHerramientaSofia("mostrar_fachada", {}, noSeVe)).contenido);
+  assert.equal(noSeVe.ficha.alturaBandeja, null);
+  assert.match(r2.que_hacer, /Preguntale una vez/);
+
+  // Con doble altura, una altura de 3 (la estándar por defecto) pasa a 6 (revisión 08/12).
+  const enTres = contexto({ ...MARCELA, alturaBandeja: 3 }, { mandarFotoFachada: enviada("doble") });
+  await ejecutarHerramientaSofia("mostrar_fachada", {}, enTres);
+  assert.equal(enTres.ficha.alturaBandeja, 6);
+  assert.equal(enTres.ficha.fachada?.alturaDeLaFoto, true);
+  // Una altura distinta de 3 que dijo el cliente, la foto no la pisa; y «normal» no baja un 6.
+  const dicha = contexto({ ...MARCELA, alturaBandeja: 6 }, { mandarFotoFachada: enviada("normal") });
+  await ejecutarHerramientaSofia("mostrar_fachada", {}, dicha);
+  assert.equal(dicha.ficha.alturaBandeja, 6);
+  assert.equal(dicha.ficha.fachada?.alturaDeLaFoto, false);
+});
+
+test("mostrar_fachada: con la foto ya leída para esa parcela, devuelve la lectura sin volver a mandarla", async () => {
+  let llamadas = 0;
+  const c = contexto({ ...MARCELA, alturaBandeja: null }, { mandarFotoFachada: async () => { llamadas++; return enviada("no_se_ve")(); } });
+  await ejecutarHerramientaSofia("mostrar_fachada", {}, c);
+  const r = JSON.parse((await ejecutarHerramientaSofia("mostrar_fachada", {}, c)).contenido);
+  assert.equal(llamadas, 1);
+  assert.equal(r.estado, "ya_enviada");
+  assert.equal(r.planta_baja, "no_se_ve");
+  assert.match(r.que_hacer, /Preguntale una vez/);
+});
+
+test("mostrar_fachada: sólo bandeja o fachada, con la dirección verificada, y si falla Tomás sigue", async () => {
+  let llamadas = 0;
+  const contar = async () => { llamadas++; return { estado: "ya_enviada" as const }; };
+  const otro = contexto({ ...MARCELA, trabajo: "otro" }, { mandarFotoFachada: contar });
+  assert.equal(JSON.parse((await ejecutarHerramientaSofia("mostrar_fachada", {}, otro)).contenido).estado, "no_corresponde");
+  const sinVerificar = contexto({ ...MARCELA, lote: null }, { mandarFotoFachada: contar });
+  assert.equal(JSON.parse((await ejecutarHerramientaSofia("mostrar_fachada", {}, sinVerificar)).contenido).estado, "falta_verificar");
+  const otraDireccion = contexto({ ...MARCELA, direccion: "Otra 999" }, { mandarFotoFachada: contar });
+  assert.equal(JSON.parse((await ejecutarHerramientaSofia("mostrar_fachada", {}, otraDireccion)).contenido).estado, "falta_verificar");
+  assert.equal(llamadas, 0);
+  const falla = contexto(MARCELA, { mandarFotoFachada: async () => { throw new Error("Google 500"); } });
+  const r = await ejecutarHerramientaSofia("mostrar_fachada", {}, falla);
+  assert.ok(!r.esError);
+  assert.equal(JSON.parse(r.contenido).estado, "no_se_pudo");
+});
+
+test("la foto es de la parcela: otra parcela al verificar la borra (y su altura); la misma con otro texto, no", async () => {
+  const c = contexto({ ...MARCELA, alturaBandeja: null }, { mandarFotoFachada: enviada("doble") });
+  await ejecutarHerramientaSofia("mostrar_fachada", {}, c);
+  await ejecutarHerramientaSofia("anotar_ficha", { fachada_coincide: true }, c);
+  assert.equal(c.ficha.fachada?.coincide, true);
+  // La misma parcela con otro texto: queda la foto y la altura.
+  await ejecutarHerramientaSofia("anotar_ficha", { direccion: "Los Aromos 1234, CABA" }, c);
+  await ejecutarHerramientaSofia("verificar_direccion", { direccion: "Los Aromos 1234, CABA" }, c);
+  assert.equal(c.ficha.fachada?.smp, "045-123-007");
+  assert.equal(c.ficha.alturaBandeja, 6);
+  // Otra parcela: se borra la foto y la doble altura que había puesto.
+  c.mundo.catastro = async (d) => ({ estado: "encontrado", lote: lotePrueba(d, { smp: "045-123-099" }) });
+  await ejecutarHerramientaSofia("verificar_direccion", { direccion: "Los Aromos 1300" }, c);
+  assert.equal(c.ficha.fachada, null);
+  assert.equal(c.ficha.alturaBandeja, null);
+});
+
+test("el cliente dice que no es ese edificio: sale la altura de la foto y no es fácil", async () => {
+  const c = contexto({ ...MARCELA, alturaBandeja: null }, { mandarFotoFachada: enviada("doble") });
+  await ejecutarHerramientaSofia("mostrar_fachada", {}, c);
+  await ejecutarHerramientaSofia("anotar_ficha", { fachada_coincide: false }, c);
+  assert.equal(c.ficha.alturaBandeja, null);
+  await ejecutarHerramientaSofia("anotar_ficha", { altura_bandeja: 3 }, c);
+  const r = JSON.parse((await ejecutarHerramientaSofia("preparar_cotizacion_facil", {}, c)).contenido);
+  assert.equal(r.estado, "no_es_facil");
+  assert.match(r.motivos.join(" "), /no es el de la obra/);
 });

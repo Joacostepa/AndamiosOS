@@ -155,7 +155,7 @@ export function filasServicio(d: DatosSlack): FilaFicha[] {
   ]);
   if (f.trabajo === "bandeja" || f.alturaBandeja || f.necesitaAndamio !== null || f.cubreTodoElFrente !== null) {
     out.push(...renglones([
-      ["Altura de la bandeja", f.alturaBandeja ? `${metros(f.alturaBandeja)} m` : null],
+      ["Altura de la bandeja", f.alturaBandeja === 6 ? "doble altura (planta baja alta)" : f.alturaBandeja === 3 ? "estándar" : f.alturaBandeja ? `${metros(f.alturaBandeja)} m` : null],
       ["También andamio en el frente", siNo(f.necesitaAndamio)],
       ["Todo el frente", f.cubreTodoElFrente === true ? "sí" : f.cubreTodoElFrente === false ? "sólo una parte" : null],
       ["Medida que dijo el cliente", f.metrosCliente ? `${metros(f.metrosCliente)} m` : null],

@@ -42,7 +42,15 @@ export type ParametrosFacil = {
    * el bot arma el borrador y lo manda una persona. Apagado por defecto.
    */
   empresasConPersona: boolean;
+  /**
+   * `agente_facil_doble_ml` (JS, 08/12): el $/m.l. de la bandeja fácil con la planta baja de doble
+   * altura (la bandeja de 6 m del motor, que es un rango). 190.000 al arrancar.
+   */
+  dobleMl: number;
 };
+
+/** La altura de la bandeja fácil con la planta baja de doble altura (la de 6 m del motor). */
+export const ALTURA_DOBLE = 6;
 
 /** Diferencia máxima entre los metros que dice el cliente y el frente del catastro (F4). */
 export const TOLERANCIA_METROS_CLIENTE = 0.05;
@@ -71,9 +79,10 @@ export function parametrosFacilDesdeFilas(filas: FilaParametro[]): ParametrosFac
     jornadas: v("agente_facil_jornadas"),
     renderId: render?.texto?.trim() || null,
     empresasConPersona: v("agente_facil_empresas_con_persona") === 1,
+    dobleMl: v("agente_facil_doble_ml"),
   };
   if (faltan.length) throw new Error(`Faltan parámetros del agente de clientes: ${faltan.join(", ")}. Revisá Comercial → Parámetros de cotización.`);
-  if (!(p.maxMl > 0) || !(p.jornadas > 0)) throw new Error("agente_facil_max_ml y agente_facil_jornadas tienen que ser mayores que cero.");
+  if (!(p.maxMl > 0) || !(p.jornadas > 0) || !(p.dobleMl > 0)) throw new Error("agente_facil_max_ml, agente_facil_jornadas y agente_facil_doble_ml tienen que ser mayores que cero.");
   return p;
 }
 
@@ -380,16 +389,16 @@ export function esFacil(ficha: FichaCliente, contexto: ContextoFacil): Resultado
   const trabajo = (codigo: CodigoMotivo, ok: boolean, texto: string) => motivos.push({ codigo, ok, texto, grupo: "trabajo" });
   const cliente = (codigo: CodigoMotivo, ok: boolean, texto: string) => motivos.push({ codigo, ok, texto, grupo: "cliente" });
 
-  // F1: bandeja de 3 m sola.
+  // F1: bandeja sola, de 3 m o de doble altura (JS, 08/12: «con doble altura sigue siendo fácil»).
   if (ficha.trabajo !== "bandeja") {
     const que = { alquiler_simple: "alquiler de material", fachada: "andamio de fachada", otro: "otro trabajo" } as const;
     trabajo("trabajo", false, ficha.trabajo ? `No es una bandeja: ${que[ficha.trabajo]}` : "Falta saber qué trabajo pide");
-  } else if (ficha.alturaBandeja !== 3) {
-    trabajo("trabajo", false, ficha.alturaBandeja ? `Bandeja de ${ml(ficha.alturaBandeja)} m (la fácil es la de 3 m)` : "Falta la altura de la bandeja");
+  } else if (ficha.alturaBandeja !== 3 && ficha.alturaBandeja !== ALTURA_DOBLE) {
+    trabajo("trabajo", false, ficha.alturaBandeja ? `Bandeja de ${ml(ficha.alturaBandeja)} m (la fácil es la de 3 m o la de doble altura)` : "Falta la altura de la bandeja");
   } else if (ficha.necesitaAndamio !== false) {
     trabajo("trabajo", false, ficha.necesitaAndamio ? "También necesita andamio para el frente" : "Falta confirmar que no necesita andamio para el frente");
   } else {
-    trabajo("trabajo", true, "Bandeja de 3 m sola");
+    trabajo("trabajo", true, ficha.alturaBandeja === ALTURA_DOBLE ? "Bandeja de doble altura sola" : "Bandeja de 3 m sola");
   }
 
   // F9: el escaneo del código y las banderas de la IA. Basta una.
@@ -505,20 +514,28 @@ const FALTANTES_DEL_ALTA = new Set(["cliente_nuevo", "cuit"]);
 
 const m = (n: number) => n.toLocaleString("es-AR", { maximumFractionDigits: 2 });
 
-/** Referencia y secciones del PDF de la bandeja fácil (también al corregir los metros, aprobacion.ts). */
-export function textosBandejaFacil(direccion: string, metros: number, t: Tarifas, jornadas: number) {
+/**
+ * Referencia y secciones del PDF de la bandeja fácil (también al corregir los metros, aprobacion.ts).
+ * `altura`: 3, o ALTURA_DOBLE con la planta baja de doble altura (la altura exacta la define
+ * oficina técnica en el proyecto: el PDF no la promete).
+ */
+export function textosBandejaFacil(direccion: string, metros: number, t: Tarifas, jornadas: number, altura = 3) {
   const minimo = metros < t.bandeja.minimoMl;
   const jd = `${m(jornadas)} jornada${jornadas === 1 ? "" : "s"}`;
+  const doble = altura === ALTURA_DOBLE;
+  const cual = doble ? "bandeja de protección peatonal de doble altura" : "bandeja de protección peatonal de 3 m";
   return {
-    referencia: `Bandeja de protección ${m(metros)} m.l.`,
+    referencia: `Bandeja de protección${doble ? " de doble altura" : ""} ${m(metros)} m.l.`,
     seccion1:
-      `Provisión, armado y desarme de **bandeja de protección peatonal de 3 m** sobre la vereda de **${direccion}**, ` +
+      `Provisión, armado y desarme de **${cual}** sobre la vereda de **${direccion}**, ` +
       `en **${m(metros)} m.l.** (todo el frente), por un período de **${m(t.periodoMinimoDias)} días**.` +
       (minimo ? ` El frente mide ${m(metros)} m: se factura el mínimo de ${m(t.bandeja.minimoMl)} m.l.` : ""),
     seccion2: [
       {
         titulo: "Sistema constructivo",
-        contenido: "* Bandeja de protección peatonal de 3 m de altura, con estructura tubular y plataforma de protección.\n* Cumple con el Decreto 911/96.",
+        contenido: doble
+          ? "* Bandeja de protección peatonal de doble altura (planta baja alta), con estructura tubular y plataforma de protección. La altura final la define el proyecto.\n* Cumple con el Decreto 911/96."
+          : "* Bandeja de protección peatonal de 3 m de altura, con estructura tubular y plataforma de protección.\n* Cumple con el Decreto 911/96.",
       },
       {
         titulo: "Descripción de la estructura",
@@ -580,13 +597,21 @@ export function armarBorradorFacil(ficha: FichaCliente, tarifas: Tarifas, opcion
   d.perfilComercial = { origen: "Asistente WA", ...(tipo ? { tipoCliente: tipo } : {}) };
   d.notasInternas = "Armado por el agente de clientes de WhatsApp (bandeja fácil): metros del catastro, tarifa vigente y jornadas fijas del parámetro.";
 
+  const doble = ficha.alturaBandeja === ALTURA_DOBLE;
+  const altura = doble ? ALTURA_DOBLE : 3;
   if (metros && direccion) {
-    const tx = textosBandejaFacil(direccion, metros, tarifas, p.jornadas);
+    const tx = textosBandejaFacil(direccion, metros, tarifas, p.jornadas, altura);
     d.referencia = tx.referencia;
     d.seccion1 = tx.seccion1;
     d.seccion2 = tx.seccion2;
-    // Sin precioMl ni bonificación: el motor pone la tarifa (F8).
-    d.calculos = { bandeja: { metros, altura: 3, concertina: "opcional", gestoria: "opcional", enCaba: true } };
+    // De 3 m, sin precioMl ni bonificación: el motor pone la tarifa (F8). De doble altura, el
+    // parámetro (la de 6 m del motor es un rango y pide el valor).
+    d.calculos = {
+      bandeja: doble
+        ? { metros, altura, etiquetaAltura: "de doble altura", precioMl: p.dobleMl, motivoPrecio: "Bandeja fácil de doble altura (agente_facil_doble_ml)", concertina: "opcional", gestoria: "opcional", enCaba: true }
+        : { metros, altura, concertina: "opcional", gestoria: "opcional", enCaba: true },
+    };
+    if (doble) d.decisiones = { ...d.decisiones, altura: "Planta baja de doble altura (foto de la fachada o lo dijo el cliente): la altura final la define oficina técnica." };
   } else {
     problemas.push("Falta el frente verificado en el catastro: sin eso no hay metros para cotizar.");
   }
@@ -597,7 +622,7 @@ export function armarBorradorFacil(ficha: FichaCliente, tarifas: Tarifas, opcion
   if (!p.renderId) problemas.push(PROBLEMA_SIN_RENDER);
   // F8: el precio es el de la tarifa, sin bonificación ni desvíos.
   const bandeja = resultado.lineas.find((l) => l.id === "bandeja");
-  if (bandeja && bandeja.precioUnitario !== tarifas.bandeja.m3) problemas.push("El precio de la bandeja no es el de la tarifa vigente.");
+  if (bandeja && bandeja.precioUnitario !== (doble ? p.dobleMl : tarifas.bandeja.m3)) problemas.push("El precio de la bandeja no es el de la tarifa vigente.");
   for (const l of resultado.lineas) {
     if (l.descuentoPct) problemas.push(`«${l.descripcion}» tiene una bonificación: lo fácil sale a precio de lista.`);
     if (l.desvio) problemas.push(`«${l.descripcion}» se aparta de la tarifa (${l.desvio.motivo}).`);

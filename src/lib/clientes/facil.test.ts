@@ -13,7 +13,7 @@ import {
   type ContextoFacil, type FichaCliente, type ParametrosFacil,
 } from "./facil.ts";
 
-const PARAMS: ParametrosFacil = { maxMl: 25, jornadas: 1, renderId: "render-bandeja-generico", empresasConPersona: false };
+const PARAMS: ParametrosFacil = { maxMl: 25, jornadas: 1, renderId: "render-bandeja-generico", empresasConPersona: false, dobleMl: 190000 };
 const HOY = "2026-10-15";
 
 function lote(direccion: string, cambios: Partial<Lote> = {}): Lote {
@@ -130,7 +130,8 @@ test("F4: «sólo una parte» del frente, o sin contestar, no es fácil", () => 
 });
 
 test("F1: otra altura, o sin la respuesta del andamio, no es fácil", () => {
-  assert.deepEqual(enContra(marcela({ alturaBandeja: 6 })), ["trabajo"]);
+  assert.deepEqual(enContra(marcela({ alturaBandeja: 8 })), ["trabajo"]);
+  assert.deepEqual(enContra(marcela({ alturaBandeja: 4.5 })), ["trabajo"]);
   assert.deepEqual(enContra(marcela({ necesitaAndamio: null })), ["trabajo"]);
   assert.deepEqual(enContra(marcela({ necesitaAndamio: true })), ["trabajo"]);
 });
@@ -337,8 +338,8 @@ test("armar: con 2 jornadas en el parámetro, el técnico de SyH sale por 4", ()
 
 test("parámetros: se leen de las filas y cortan si falta una clave", () => {
   const fila = (clave: string, valor: number | null, texto: string | null = null) => ({ clave, tipo: valor === null ? "texto" : "numero", valor, valor_min: null, valor_max: null, texto });
-  const filas = [fila("agente_facil_max_ml", 25), fila("agente_facil_jornadas", 1), fila("agente_facil_render", null, ""), fila("agente_facil_empresas_con_persona", 0)];
-  assert.deepEqual(parametrosFacilDesdeFilas(filas), { maxMl: 25, jornadas: 1, renderId: null, empresasConPersona: false });
+  const filas = [fila("agente_facil_max_ml", 25), fila("agente_facil_jornadas", 1), fila("agente_facil_render", null, ""), fila("agente_facil_empresas_con_persona", 0), fila("agente_facil_doble_ml", 190000)];
+  assert.deepEqual(parametrosFacilDesdeFilas(filas), { maxMl: 25, jornadas: 1, renderId: null, empresasConPersona: false, dobleMl: 190000 });
   assert.throws(() => parametrosFacilDesdeFilas(filas.slice(1)), /agente_facil_max_ml/);
   assert.throws(() => parametrosFacilDesdeFilas(filas.filter((f) => f.clave !== "agente_facil_render")), /agente_facil_render/);
 });
@@ -429,4 +430,33 @@ test("el tiempo de obra no es una fecha: «el plazo es de 2 meses» no saca la b
     assert.ok(!escanearPalabras(texto).some((a) => a.codigo === "fecha"), texto);
   }
   assert.ok(escanearPalabras("la necesito para el lunes").some((a) => a.codigo === "fecha"));
+});
+
+// ── Doble altura (JS, 08/12: «con doble altura sigue siendo fácil, a 190.000 el metro lineal») ──
+
+test("F1: la bandeja de doble altura sigue siendo fácil", () => {
+  assert.deepEqual(enContra(marcela({ alturaBandeja: 6 })), []);
+  const r = esFacil(marcela({ alturaBandeja: 6 }), NUEVO);
+  assert.ok(r.motivos.some((x) => x.texto === "Bandeja de doble altura sola"));
+});
+
+test("armar: doble altura sale al precio del parámetro, de 6 m, con el texto de doble altura", () => {
+  const b = armarBorradorFacil(marcela({ alturaBandeja: 6 }), T, { parametros: PARAMS, hoy: HOY, conflictoCanal: null });
+  assert.deepEqual(b.problemas, []);
+  assert.equal(linea(b.resultado, "bandeja")?.precioUnitario, 190_000);
+  assert.equal(b.datos.calculos.bandeja?.altura, 6);
+  assert.match(b.datos.seccion1 ?? "", /bandeja de protección peatonal de doble altura/);
+  assert.match(b.datos.referencia ?? "", /de doble altura/);
+  // El renglón (va a la orden de Odoo) no promete 6 m.
+  assert.match(linea(b.resultado, "bandeja")?.descripcion ?? "", /^Bandeja de protección peatonal de doble altura — /);
+  // Con otro valor en el parámetro, sale ese.
+  const otro = armarBorradorFacil(marcela({ alturaBandeja: 6 }), T, { parametros: { ...PARAMS, dobleMl: 200_000 }, hoy: HOY, conflictoCanal: null });
+  assert.equal(linea(otro.resultado, "bandeja")?.precioUnitario, 200_000);
+  assert.deepEqual(otro.problemas, []);
+});
+
+test("armar: la de 3 m sigue igual (tarifa del motor, texto de 3 m)", () => {
+  const b = armarBorradorFacil(marcela(), T, { parametros: PARAMS, hoy: HOY, conflictoCanal: null });
+  assert.equal(linea(b.resultado, "bandeja")?.precioUnitario, T.bandeja.m3);
+  assert.match(b.datos.seccion1 ?? "", /bandeja de protección peatonal de 3 m/);
 });

@@ -68,6 +68,9 @@ export type Mundo = {
   avisos: { texto: string; titulo: string }[];
   /** Las imágenes de referencia que mandó Tomás (mostrar_referencia). */
   referencias: string[];
+  /** Las fotos de la fachada que mandó Tomás (mostrar_fachada), por SMP, y cómo se "ve" la planta baja. */
+  fotosFachada: string[];
+  plantaBaja: "normal" | "doble" | "no_se_ve";
   /** Lo que agendó Tomás cuando el cliente contestó un seguimiento (agendar_seguimiento). */
   agendados: { resultado: string; fecha: string | null; loQueDijo: string }[];
   /** Si la charla tiene una propuesta en seguimiento (si no, agendar_seguimiento contesta que no hace falta). */
@@ -118,6 +121,8 @@ export function crearMundo(o: { perfil?: string | null; estado?: EstadoCharla; c
     agendados: [],
     conSeguimiento: true,
     referencias: [],
+    fotosFachada: [],
+    plantaBaja: "normal",
     escribe(texto, x = {}) {
       const ahora = tic();
       const it: ItemNuevo = {
@@ -195,7 +200,7 @@ export function crearMundo(o: { perfil?: string | null; estado?: EstadoCharla; c
       const servicios = (): ServiciosSofia => ({
         verificarDireccion: (d) => mundo.catastro(d),
         contextoFacil: async () => mundo.contextoFacil ?? {
-          parametros: { maxMl: 25, jornadas: 1, renderId: "render-bandeja-generico", empresasConPersona: false },
+          parametros: { maxMl: 25, jornadas: 1, renderId: "render-bandeja-generico", empresasConPersona: false, dobleMl: 190000 },
           clienteConHistorial: false, deudaVencida: false, direccionCotizada: false,
         },
         tarifas: async () => TARIFAS_AGO26,
@@ -226,6 +231,12 @@ export function crearMundo(o: { perfil?: string | null; estado?: EstadoCharla; c
           if (mundo.referencias.includes(tipo)) return "ya_enviada";
           mundo.referencias.push(tipo);
           return "enviada";
+        },
+        mandarFotoFachada: async (lote) => {
+          if (mundo.fotosFachada.includes(lote.smp)) return { estado: "ya_enviada" };
+          mundo.fotosFachada.push(lote.smp);
+          const detalle = { normal: "Casa de dos plantas; el primer balcón está a la altura común.", doble: "El local de planta baja tiene vidriera de doble altura; el primer balcón está muy alto.", no_se_ve: "Un árbol tapa la planta baja." }[mundo.plantaBaja];
+          return { estado: "enviada", plantaBaja: mundo.plantaBaja, detalle, fecha: "2025-10", marcada: true, esquina: false };
         },
         hoy: "2026-10-15",
         ahora: () => new Date("2026-10-15T13:30:00Z"),

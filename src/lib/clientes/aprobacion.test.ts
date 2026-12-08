@@ -14,7 +14,7 @@ import {
 } from "./aprobacion.ts";
 
 const HOY = "2026-10-15";
-const PARAMS = { maxMl: 25, jornadas: 1, renderId: "render-bandeja-generico", empresasConPersona: false };
+const PARAMS = { maxMl: 25, jornadas: 1, renderId: "render-bandeja-generico", empresasConPersona: false, dobleMl: 190000 };
 
 function lote(direccion: string, frente = 12.4): Lote {
   return {

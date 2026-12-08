@@ -267,7 +267,9 @@ function tarjetaPrecio(f: Fila, charla: Charla, ctx: Contexto): TarjetaPrecio {
   const { datos, resultado } = calcular(f, ctx, null);
   const a = asignacionDe(f);
   const motivos = (f.payload.motivos as Motivo[] | undefined) ?? [];
-  const paramTarifa = ctx.parametros.find((p) => p.clave === "bandeja_3m_ml");
+  // La doble altura de la bandeja fácil tiene su propio precio (agente_facil_doble_ml, JS 08/12).
+  const doble = datos.calculos.bandeja?.altura === 6 && f.carril === "facil";
+  const paramTarifa = ctx.parametros.find((p) => p.clave === (doble ? "agente_facil_doble_ml" : "bandeja_3m_ml"));
   const vigente = paramTarifa?.vigente_desde ?? null;
   const dias = vigente ? (Date.parse(`${ctx.hoy}T12:00:00Z`) - Date.parse(`${vigente.slice(0, 10)}T12:00:00Z`)) / 86_400_000 : null;
   const montoPropuesto = num(f.monto_propuesto);
@@ -281,7 +283,7 @@ function tarjetaPrecio(f: Fila, charla: Charla, ctx: Contexto): TarjetaPrecio {
     renovacion: resultado.totales.renovacion ? { pct: resultado.totales.renovacion.pct, monto: resultado.totales.renovacion.monto } : null,
     metros: bandeja?.metros ?? null,
     precioMl: resultado.lineas.find((l) => l.id === "bandeja")?.precioUnitario ?? null,
-    tarifaMl: ctx.tarifas.bandeja.m3,
+    tarifaMl: doble && paramTarifa?.valor != null ? Number(paramTarifa.valor) : ctx.tarifas.bandeja.m3,
     montoPropuesto,
     cambioDesdeSofia: montoPropuesto !== null && Math.abs(montoPropuesto - resultado.totales.subtotal) > 1,
     motivos,

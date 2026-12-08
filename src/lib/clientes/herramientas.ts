@@ -29,6 +29,8 @@ import { PLAZOS_INICIO, leerInicio } from "./vista.ts";
 import { armarBorradorFacil, esFacil, fichaVacia, type BanderaIA, type ContextoFacil, type FichaCliente, type ParametrosFacil, escanearPalabras } from "./facil.ts";
 import type { Asignacion } from "./asignacion.ts";
 import { epigrafeReferencia, TIPOS_REFERENCIA, type ResultadoReferencia, type TipoReferencia } from "./referencias.ts";
+import type { ResultadoFotoFachada } from "./foto-fachada-envio.ts";
+import type { PlantaBaja } from "./planta-baja.ts";
 import {
   con24h, condicionesAlquilerSimple, cotizarAlquilerSimple, DEPOSITO, esFranjaDeposito, franjaSegunModalidad, MENSAJE_PROVINCIA, pedidoVacio, resumenParaTomas, textoFecha, textoFranja,
   validarEntrega,
@@ -56,7 +58,24 @@ export const ORIGENES = {
 } as const;
 export type Origen = keyof typeof ORIGENES;
 
+/**
+ * La foto de la fachada que se le mandó (mostrar_fachada, JS 08/12): de qué parcela, de cuándo es la
+ * foto de Google, cómo se ve la planta baja y si el cliente confirmó que es ese edificio.
+ * `alturaDeLaFoto`: la altura de la bandeja la puso la foto (si cambia la dirección, se borra).
+ */
+export type FachadaFicha = {
+  smp: string;
+  fecha: string | null;
+  plantaBaja: PlantaBaja;
+  detalle: string;
+  at: string;
+  alturaDeLaFoto: boolean;
+  coincide: boolean | null;
+};
+
 export type FichaSofia = FichaCliente & {
+  /** La foto de la fachada (mostrar_fachada). */
+  fachada?: FachadaFicha | null;
   /** El trabajo que va a hacer el cliente, en pocas palabras («pintar la fachada», «cambiar las luces del galpón»). */
   tarea: string | null;
   mail: string | null;
@@ -281,6 +300,8 @@ export type ServiciosSofia = {
   avisarEquipo(texto: string, titulo: string, o?: { logistica?: boolean }): Promise<void>;
   /** La imagen de referencia de ese tipo (referencias.ts), una vez por charla. Puede tirar. */
   mandarReferencia(tipo: TipoReferencia, trato: "vos" | "usted" | null): Promise<ResultadoReferencia>;
+  /** La foto de la fachada con el frente marcado y la lectura de la planta baja (JS, 08/12). Puede tirar. */
+  mandarFotoFachada?(lote: { smp: string; pisos: number | null }, trato: "vos" | "usted" | null): Promise<ResultadoFotoFachada>;
   /**
    * El cliente contestó el seguimiento de una propuesta (JS, 08/12): lo registra en la oportunidad
    * de Odoo con el próximo seguimiento (`fecha`), o con una tarea para que una persona la cierre si
@@ -316,7 +337,8 @@ const esquemaFicha = z.object({
   tipo_cliente: z.enum(["particular", "consorcio", "empresa"]).optional().describe("Para quién es: él mismo, un consorcio, o una empresa/constructora/organismo."),
   tarea: texto(120).optional().describe("Qué trabajo va a hacer el cliente, en pocas palabras: «pintar la fachada», «demolición», «arreglar balcones», «cambiar luces del galpón»."),
   trabajo: z.enum(["bandeja", "alquiler_simple", "fachada", "otro"]).optional().describe("bandeja de protección; alquiler de material sin montaje; andamio de fachada; otro trabajo."),
-  altura_bandeja: z.number().min(1).max(12).optional().describe("Altura de la bandeja en metros. La estándar es 3."),
+  altura_bandeja: z.number().min(1).max(12).optional().describe("Altura de la bandeja en metros: 3 si la planta baja es de altura normal (la estándar), 6 si es de doble altura."),
+  fachada_coincide: z.boolean().optional().describe("Después de la foto de la fachada: true si el cliente confirmó que es ese edificio, false si dijo que no es."),
   necesita_andamio: z.boolean().optional().describe("Si además de la bandeja necesita andamio para trabajar en el frente."),
   direccion: texto(160).optional().describe("La dirección de la obra como la dio el cliente (calle, altura y localidad). Después verificala con verificar_direccion."),
   cubre_todo_el_frente: z.boolean().optional().describe("Si la bandeja va por todo el frente (true) o sólo por una parte (false)."),
@@ -426,9 +448,20 @@ async function anotarFicha(i: z.infer<typeof esquemaFicha>, { ficha, servicios }
   poner("tipoCliente", i.tipo_cliente, "tipo de cliente");
   poner("trabajo", i.trabajo, "trabajo");
   poner("alturaBandeja", i.altura_bandeja, "altura");
+  if (i.altura_bandeja !== undefined && ficha.fachada && i.altura_bandeja !== alturaDeLectura(ficha.fachada.plantaBaja)) ficha.fachada.alturaDeLaFoto = false;
   poner("necesitaAndamio", i.necesita_andamio, "andamio");
+  if (i.fachada_coincide !== undefined && ficha.fachada) {
+    ficha.fachada.coincide = i.fachada_coincide;
+    // Si no es ese edificio, la altura que salió de la foto tampoco vale.
+    if (!i.fachada_coincide && ficha.fachada.alturaDeLaFoto && i.altura_bandeja === undefined) {
+      ficha.alturaBandeja = null;
+      ficha.fachada.alturaDeLaFoto = false;
+    }
+    anotado.push(i.fachada_coincide ? "el edificio de la foto es el de la obra" : "el edificio de la foto NO es el de la obra");
+  }
   if (i.direccion !== undefined && i.direccion !== ficha.direccion) {
-    // Otra dirección: lo verificado era de la anterior (esFacil también lo mira).
+    // Otra dirección: lo verificado era de la anterior (esFacil también lo mira). La foto de la
+    // fachada se decide por la parcela al verificar (limpiarFotoAjena), no por el texto.
     ficha.direccion = i.direccion;
     ficha.enCaba = null;
     ficha.lote = null;
@@ -496,7 +529,33 @@ async function validarCuitHerr(i: z.infer<typeof esquemaCuit>, { ficha }: Contex
 
 const ml = (n: number) => n.toLocaleString("es-AR", { maximumFractionDigits: 2 });
 
-async function verificarDireccion(i: z.infer<typeof esquemaDireccion>, { ficha, servicios }: ContextoHerramienta): Promise<ResultadoHerramienta> {
+/** La altura que implica una lectura de la planta baja (null si no se ve). */
+function alturaDeLectura(p: PlantaBaja): number | null {
+  return p === "doble" ? 6 : p === "normal" ? 3 : null;
+}
+
+/** La foto de la fachada vale para la parcela verificada. */
+export function fotoVigente(f: FichaSofia): FachadaFicha | null {
+  return f.fachada && f.lote?.smp && f.fachada.smp === f.lote.smp ? f.fachada : null;
+}
+
+/**
+ * Si la parcela verificada ya no es la de la foto, la foto (y la altura que puso) no valen más
+ * (revisión 08/12: verificar otra dirección dejaba la foto y la doble altura del edificio anterior).
+ */
+function limpiarFotoAjena(ficha: FichaSofia): void {
+  if (!ficha.fachada || fotoVigente(ficha)) return;
+  if (ficha.fachada.alturaDeLaFoto && ficha.alturaBandeja === alturaDeLectura(ficha.fachada.plantaBaja)) ficha.alturaBandeja = null;
+  ficha.fachada = null;
+}
+
+async function verificarDireccion(i: z.infer<typeof esquemaDireccion>, ctx: ContextoHerramienta): Promise<ResultadoHerramienta> {
+  const r = await verificarDireccionLote(i, ctx);
+  limpiarFotoAjena(ctx.ficha);
+  return r;
+}
+
+async function verificarDireccionLote(i: z.infer<typeof esquemaDireccion>, { ficha, servicios }: ContextoHerramienta): Promise<ResultadoHerramienta> {
   ficha.direccion = i.direccion;
   ficha.enCaba = null;
   ficha.lote = null;
@@ -555,7 +614,11 @@ export function faltantesBandeja(f: FichaSofia): string[] {
   const falta: string[] = [];
   if (!f.trabajo) falta.push("qué trabajo necesita");
   else if (f.trabajo !== "bandeja") return falta;
-  if (f.alturaBandeja === null) falta.push("la altura de la bandeja (si no la aclaró, es la estándar de 3 m: anotala)");
+  if (f.alturaBandeja === null) {
+    falta.push(fotoVigente(f)
+      ? "la altura de la bandeja: preguntale si la planta baja es de altura normal (anotá 3) o de doble altura (anotá 6)"
+      : "la altura de la bandeja: mandale la foto de la fachada (mostrar_fachada) y, si no se ve o no hay foto, preguntale si la planta baja es de altura normal (anotá 3) o de doble altura (anotá 6)");
+  }
   if (f.necesitaAndamio === null) falta.push("si necesita también andamio para trabajar en el frente o sólo la bandeja");
   if (!f.direccion) falta.push("la dirección de la obra");
   else if (f.enCaba === null || (f.enCaba && (!f.lote || f.lote.direccionConsultada.trim() !== f.direccion.trim()))) {
@@ -568,7 +631,7 @@ export function faltantesBandeja(f: FichaSofia): string[] {
 
 /** Por qué no es fácil, en palabras para el modelo: SÓLO lo del trabajo (lo del cliente nunca). */
 const POR_QUE_NO: Record<string, string> = {
-  trabajo: "no es sólo una bandeja de 3 m",
+  trabajo: "no es sólo una bandeja (de 3 m o de doble altura)",
   palabras: "el pedido tiene algo que tiene que ver una persona",
   bandera: "marcaste algo que tiene que ver una persona",
   caba: "es fuera de CABA",
@@ -600,6 +663,15 @@ async function prepararCotizacionFacil(_i: z.infer<typeof esquemaNada>, { ficha,
   const reclamo = reclamarDatos(ficha, { conDireccion: true, conInicio: true });
   if (reclamo.length) return { contenido: json({ estado: "faltan_datos", preguntar: reclamo, que_hacer: QUE_HACER_RECLAMO }) };
 
+  if (fotoVigente(ficha)?.coincide === false) {
+    return {
+      contenido: json({
+        estado: "no_es_facil",
+        motivos: ["el cliente dijo que el edificio de la foto no es el de la obra"],
+        que_hacer: "Si te pasa otra dirección, anotala y verificala de nuevo. Si no, este presupuesto lo arma el equipo: usá pedir_tecnico con un resumen (que el edificio de la foto no es el suyo) y decile que se lo pasás al equipo para que quede bien.",
+      }),
+    };
+  }
   const contexto = await servicios.contextoFacil(ficha);
   const r = esFacil(ficha, contexto);
   if (!r.trabajoFacil) {
@@ -627,7 +699,7 @@ async function prepararCotizacionFacil(_i: z.infer<typeof esquemaNada>, { ficha,
   const { numero } = await servicios.registrarPendiente({
     tipo: "precio",
     carril: "facil",
-    resumen: `Bandeja de 3 m · ${frente ? `${ml(frente)} m.l.` : "s/medida"} · ${ficha.direccion ?? ""}`.trim(),
+    resumen: `${ficha.alturaBandeja === 6 ? "Bandeja de doble altura" : "Bandeja de 3 m"} · ${frente ? `${ml(frente)} m.l.` : "s/medida"} · ${ficha.direccion ?? ""}`.trim(),
     montoPropuesto: b.resultado.totales?.subtotal ?? null,
     payload: {
       facil: r.facil,
@@ -1302,6 +1374,76 @@ async function mostrarReferencia(i: z.infer<typeof esquemaReferencia>, { ficha, 
   };
 }
 
+// ── mostrar_fachada (JS, 08/12) ─────────────────────────────────────────────────────────
+
+const esquemaFachada = z.object({}).strict();
+
+/** Lo que Tomás hace con la planta baja que se ve en la foto. */
+function queHacerConLaPlantaBaja(p: PlantaBaja, trabajo: FichaSofia["trabajo"], alturaPuesta: boolean): string {
+  if (trabajo !== "bandeja") {
+    return "Usala para confirmar el edificio y, si hace falta, la altura (cuántos pisos tiene). En el resumen para el equipo poné lo que se ve.";
+  }
+  if (p === "normal") {
+    return alturaPuesta
+      ? "Por la foto, la planta baja es de altura normal: la bandeja va a la altura estándar (quedó anotada). No le preguntes la altura."
+      : "Por la foto, la planta baja es de altura normal. No le preguntes la altura.";
+  }
+  if (p === "doble") {
+    return `Por la foto, la planta baja es de doble altura: la bandeja va más alta${alturaPuesta ? " (quedó anotada como de doble altura)" : ""}. En tu próximo mensaje decíselo en una frase, sin tecnicismos, para que lo confirme («Por la foto, la planta baja es alta, de doble altura, así que la bandeja va más arriba de lo común»). Si dice que no, anotá altura_bandeja 3.`;
+  }
+  return "En la foto no se distingue la planta baja. Preguntale una vez, en una frase, si la planta baja es de altura normal o es alta, de doble altura (si el primer balcón está bastante más arriba de lo común), y anotá altura_bandeja 3 o 6. Si no sabe, la estándar (3).";
+}
+
+async function mostrarFachada(_i: z.infer<typeof esquemaFachada>, { ficha, servicios }: ContextoHerramienta): Promise<ResultadoHerramienta> {
+  if (ficha.trabajo !== "bandeja" && ficha.trabajo !== "fachada") {
+    return { contenido: json({ estado: "no_corresponde", que_hacer: "La foto de la fachada es para la bandeja de protección y el andamio de fachada: seguí sin mencionarla." }) };
+  }
+  const l = ficha.lote;
+  if (!ficha.direccion || !l || l.fuente !== "catastro" || !l.smp || l.direccionConsultada.trim() !== ficha.direccion.trim()) {
+    return { contenido: json({ estado: "falta_verificar", que_hacer: "Primero verificá la dirección con verificar_direccion. Fuera de Capital no hay foto: si hace falta confirmar el frente o la altura, pedile al cliente una foto del frente." }) };
+  }
+  // Ya hay una lectura de esta parcela: no se vuelve a mandar ni a leer.
+  const previa = fotoVigente(ficha);
+  if (previa) {
+    const altura = ficha.trabajo === "bandeja" && ficha.alturaBandeja === null ? ` ${queHacerConLaPlantaBaja(previa.plantaBaja, ficha.trabajo, false)}` : "";
+    return { contenido: json({ estado: "ya_enviada", planta_baja: previa.plantaBaja, lo_que_se_ve: previa.detalle, que_hacer: `Ya se la mandaste en esta charla: no la vuelvas a mencionar.${altura}` }) };
+  }
+  if (!servicios.mandarFotoFachada) return { contenido: json({ estado: "no_se_pudo", que_hacer: "Seguí sin mencionarla." }) };
+  let r: ResultadoFotoFachada;
+  try {
+    r = await servicios.mandarFotoFachada({ smp: l.smp, pisos: l.pisos }, ficha.trato ?? null);
+  } catch (e) {
+    console.error("[sofia] foto de la fachada", e);
+    return { contenido: json({ estado: "no_se_pudo", que_hacer: "No salió la foto: seguí sin mencionarla. Si la altura de la bandeja no está clara, preguntale si la planta baja es de altura normal o de doble altura." }) };
+  }
+  if (r.estado === "ya_enviada") {
+    const altura = ficha.trabajo === "bandeja" && ficha.alturaBandeja === null ? " Preguntale una vez si la planta baja es de altura normal o alta, de doble altura, y anotá altura_bandeja 3 o 6." : "";
+    return { contenido: json({ estado: "ya_enviada", que_hacer: `Ya se la mandaste en esta charla: no la vuelvas a mencionar.${altura}` }) };
+  }
+  if (r.estado === "charla_tomada") return { contenido: json({ estado: "charla_tomada", que_hacer: "No salió: la charla ya la tiene una persona." }) };
+  if (r.estado === "sin_foto") {
+    return { contenido: json({ estado: "sin_foto", que_hacer: "No hay foto de esa cuadra: seguí sin mencionarla. Si la altura de la bandeja no está clara, preguntale si la planta baja es de altura normal o de doble altura." }) };
+  }
+
+  // La altura de la bandeja sale de la foto si todavía no la dijo nadie; con doble altura, también
+  // si estaba en 3 (era la estándar por defecto: revisión 08/12). El cliente la puede corregir.
+  const deLaFoto = alturaDeLectura(r.plantaBaja);
+  const alturaPuesta = ficha.trabajo === "bandeja" && deLaFoto !== null && (ficha.alturaBandeja === null || (deLaFoto === 6 && ficha.alturaBandeja === 3));
+  if (alturaPuesta) ficha.alturaBandeja = deLaFoto;
+  ficha.fachada = { smp: l.smp, fecha: r.fecha, plantaBaja: r.plantaBaja, detalle: r.detalle, at: new Date().toISOString(), alturaDeLaFoto: alturaPuesta, coincide: null };
+  return {
+    contenido: json({
+      estado: "enviada",
+      que_vio_el_cliente: r.marcada
+        ? "Una foto de Google del edificio con el frente marcado en naranja, con el epígrafe «Es este el edificio? Te lo marqué en naranja»."
+        : "Una foto de Google de la cuadra (sin marcar), con el epígrafe «Es este el edificio?».",
+      planta_baja: r.plantaBaja,
+      lo_que_se_ve: r.detalle,
+      que_hacer: `${queHacerConLaPlantaBaja(r.plantaBaja, ficha.trabajo, alturaPuesta)} No repitas la pregunta del epígrafe ni describas la foto. Si en el mismo mensaje tenés que preguntar otra cosa (si la bandeja va por todo el frente), hacelo breve. Cuando conteste si es ese edificio, anotá fachada_coincide; si dice que no, pedile una foto del frente o la dirección exacta. Si no tenés nada que decir, escribí exactamente ${NADA_REFERENCIA}.`,
+    }),
+  };
+}
+
 // ── La lista ───────────────────────────────────────────────────────────────────────────
 
 // ── agendar_seguimiento (JS, 08/12) ─────────────────────────────────────────────────────
@@ -1414,6 +1556,12 @@ const HERRAMIENTAS: Def[] = [
     descripcion: "Le manda al cliente una imagen de referencia de lo que hacemos (bandeja de protección peatonal, andamio de fachada o torre de andamio), con un epígrafe, para confirmar que es lo que necesita. Una vez por tipo y por charla: si ya salió, no la repite.",
     esquema: esquemaReferencia,
     ejecutar: mostrarReferencia as Def["ejecutar"],
+  },
+  {
+    nombre: "mostrar_fachada",
+    descripcion: "Le manda al cliente la foto de Google (Street View) del edificio de la obra, con el frente marcado en naranja, para que confirme que es ese; y te dice cómo se ve la planta baja (normal o de doble altura). Sólo para bandeja de protección y andamio de fachada en Capital, después de verificar_direccion. Una vez por dirección.",
+    esquema: esquemaFachada,
+    ejecutar: mostrarFachada as Def["ejecutar"],
   },
 ];
 

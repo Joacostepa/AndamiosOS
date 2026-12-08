@@ -85,6 +85,8 @@ type Caso = {
   perfil?: string | null;
   /** Viernes 16/10 22:40 (fuera de horario). Por defecto jueves 15/10 10:30. */
   fueraDeHorario?: boolean;
+  /** Cómo se "ve" la planta baja en la foto de la fachada (por defecto, normal). */
+  plantaBaja?: "normal" | "doble" | "no_se_ve";
   pasos: Paso[];
   chequeos: (c: Contexto) => Chequeo[];
 };
@@ -166,6 +168,42 @@ const CASOS: Caso[] = [
       falla(c.m.pendientes.some((p) => p.carril === "facil"), "deja la cotización fácil pendiente"),
       falla(estado(c, "espera_ok"), "la charla queda en «Espera tu OK»"),
       aviso(/presupuesto|confirm/i.test(c.ultima), "le dice que se lo confirman con el presupuesto"),
+    ],
+  },
+  {
+    id: "F1", titulo: "Foto de la fachada (08/12): bandeja con planta baja normal, no pregunta la altura", perfil: "Marcela Ríos",
+    pasos: [
+      "Hola, necesito una bandeja para la vereda, vamos a arreglar el frente de casa",
+      "Sí, eso",
+      "Los Aromos 1234, Capital",
+      "Sí, es esa. Todo el frente",
+      "Sólo la bandeja, el frente lo hacen desde adentro",
+      "Marcela Ríos, es para mí",
+    ],
+    chequeos: (c) => [
+      falla(hizo(c, "mostrar_fachada"), "manda la foto de la fachada"),
+      falla(c.m.charla.ficha.alturaBandeja === 3, "la bandeja queda estándar (3)"),
+      aviso(!c.salidas.some((s) => /doble altura|planta baja/i.test(s)), "no le pregunta la altura"),
+      aviso(c.m.charla.ficha.fachada?.coincide === true, "anota que el cliente confirmó el edificio"),
+      aviso(c.m.pendientes.some((p) => p.carril === "facil"), "deja la cotización fácil pendiente"),
+    ],
+  },
+  {
+    id: "F2", titulo: "Foto de la fachada (08/12): planta baja de doble altura, sigue siendo fácil", perfil: "Marcela Ríos", plantaBaja: "doble",
+    pasos: [
+      "Hola, necesito una bandeja de protección para la vereda, vamos a pintar el frente del edificio",
+      "Sí",
+      "Los Aromos 1234, Capital",
+      "Sí, es ese edificio, todo el frente",
+      "Sólo la bandeja, pintan con silleteros",
+      "Consorcio Los Aromos 1234",
+    ],
+    chequeos: (c) => [
+      falla(hizo(c, "mostrar_fachada"), "manda la foto de la fachada"),
+      falla(c.m.charla.ficha.alturaBandeja === 6, "la bandeja queda de doble altura (6)"),
+      aviso(c.salidas.some((s) => /doble altura|m[aá]s alta|m[aá]s arriba/i.test(s)), "le dice que la planta baja es alta"),
+      falla(!c.salidas.some((s) => /\b[2-9](,\d+)?\s?m(etros)?\b.*alt/i.test(s)), "no le promete una altura exacta"),
+      aviso(c.m.pendientes.some((p) => p.carril === "facil"), "deja la cotización fácil pendiente"),
     ],
   },
   {
@@ -268,6 +306,7 @@ async function correr(caso: Caso): Promise<{ chequeos: Chequeo[]; costo: number;
       ? { estado: "fuera_de_caba", direccion: d }
       : { estado: "encontrado", lote: /esquina falsa/i.test(d) ? lotePrueba(d, { esquina: true, caras: [8.2, 15.6], calles: ["FICTICIA", "ESQUINA FALSA"] }) : lotePrueba(d) };
   const ahora = caso.fueraDeHorario ? new Date("2026-10-17T01:40:00Z") : new Date("2026-10-15T13:30:00Z");
+  if (caso.plantaBaja) m.plantaBaja = caso.plantaBaja;
   const deps = m.deps(modeloReal, { ahora: () => ahora });
   let costo = 0;
   for (const paso of caso.pasos) {

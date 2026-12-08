@@ -18,7 +18,7 @@ test("seguimiento: el pedido lleva la charla entera, las notas de Odoo y los blo
 
 test("seguimiento: las reglas de JS están en las instrucciones (leer todo, sin ofertas, sin «¿»)", () => {
   assert.match(SISTEMA_SEGUIMIENTO, /Leé todos los mensajes/);
-  assert.match(SISTEMA_SEGUIMIENTO, /Si la charla es sobre otro pedido u otra obra, o no se puede saber, no le escribimos/);
+  assert.match(SISTEMA_SEGUIMIENTO, /Si no se puede saber de qué propuesta se trata, no le escribimos/);
   assert.match(SISTEMA_SEGUIMIENTO, /Nunca precios, montos, descuentos, plazos, visitas ni promesas/);
   assert.match(SISTEMA_SEGUIMIENTO, /Sin el signo de apertura «¿»/);
   assert.match(SISTEMA_SEGUIMIENTO, /pyme familiar/);

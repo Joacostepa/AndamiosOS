@@ -20,7 +20,7 @@ import { hoyBA, sumarDias } from "@/lib/tablero/dias-habiles";
 import { numeroClientes, variantesTelefono } from "@/lib/whatsapp/api";
 import { leerFicha } from "../herramientas";
 import { nombreParaPlantilla } from "../plantilla-propuesta";
-import { mandarSeguimiento, YaSalio } from "../envio";
+import { mandarSeguimiento, TopeDelDia, YaSalio } from "../envio";
 import { anotarEvento, charlaPara } from "../webhook";
 import { iaClientesActiva } from "../interruptor";
 import { telefonoLegible } from "../vista";
@@ -77,8 +77,10 @@ async function charlaDe(db: SupabaseClient, telefono: string, numero: string): P
     .select("id, telefono, estado, opt_out, nombre_perfil, ficha, ultimo_entrante_at")
     .in("telefono", variantesTelefono(telefono))
     .eq("phone_number_id", numero)
-    .not("ultimo_entrante_at", "is", null)
-    .order("ultimo_mensaje_at", { ascending: false })
+    // Cualquier charla, aunque el cliente nunca haya escrito (sólo le llegó la presentación o una
+    // propuesta): si ya hay charla, el seguimiento sigue por ahí y nunca se vuelve a presentar el
+    // número (revisión 08/12).
+    .order("ultimo_mensaje_at", { ascending: false, nullsFirst: false })
     .limit(1)
     .maybeSingle();
   return (data as Charla | null) ?? null;
@@ -90,7 +92,8 @@ async function usuarioJS(db: SupabaseClient): Promise<string | null> {
 }
 
 /** Tope de la corrida: la función tiene 300 s. Lo que no entra queda para mañana (sigue vencido). */
-const PRESUPUESTO_MS = 200_000;
+/** No se empieza otra charla después de esto: lo que queda (modelo, envío, Odoo) entra en 300 s. */
+const PRESUPUESTO_MS = 150_000;
 const MAX_CHARLAS = 40;
 
 /** `charla` null: el cliente venía hablando por el celular de JS; el primer mensaje presenta el número. */
@@ -111,18 +114,32 @@ export async function correrSeguimiento(db: SupabaseClient, o: { simular?: boole
   const leads = (await leadsParaHoy(TECNICO, hoy)).filter((l) => !o.soloLead || l.id === o.soloLead);
   const filas: FilaSeguimiento[] = [];
   const grupos = new Map<string, Grupo>();
-  for (const lead of leads) {
+  const resueltos = await Promise.all(leads.map((lead, i) => new Promise<void>((r) => setTimeout(r, Math.floor(i / 5) * 50)).then(async () => {
     try {
       const cliente = !lead.phone && lead.partner_id ? await datosDelCliente(lead.partner_id[0]) : null;
       const telefono = telefonoWhatsapp(lead.phone || cliente?.telefono || null);
-      const charla = telefono ? await charlaDe(db, telefono, numero) : null;
+      return { lead, telefono, charla: telefono ? await charlaDe(db, telefono, numero) : null, error: null as string | null };
+    } catch (e) {
+      return { lead, telefono: null, charla: null, error: e instanceof Error ? e.message : String(e) };
+    }
+  })));
+  for (const { lead, telefono: tel, charla: ch, error } of resueltos) {
+    if (error) {
+      filas.push({ leadId: lead.id, titulo: lead.name, telefono: null, conversacionId: null, resultado: "error", error });
+      continue;
+    }
+    try {
+      const telefono = tel;
+      const charla = ch;
       if (!telefono) {
         filas.push({ leadId: lead.id, titulo: lead.name, telefono, conversacionId: null, resultado: "sin_charla" });
         continue;
       }
       // Sin charla en el número de clientes, se habló desde el celular de JS: el primer mensaje
       // sale desde este número, presentándolo, con lo que dicen las notas de Odoo (JS, 08/12).
-      const clave = charla ? charla.id : `tel:${telefono}`;
+      // Un mensaje por cliente: si un mismo teléfono (un administrador) está en oportunidades de
+      // clientes distintos, no se mezclan en un mensaje (revisión 08/12).
+      const clave = `${charla ? charla.id : `tel:${telefono}`}:${lead.partner_id ? lead.partner_id[0] : lead.id}`;
       const g = grupos.get(clave) ?? { charla, telefono, leads: [], nombreCliente: lead.partner_id ? lead.partner_id[1] : null };
       g.leads.push(lead);
       grupos.set(clave, g);
@@ -198,7 +215,10 @@ async function unGrupo(
   const seguimientosOdoo = notasOdoo.filter((n) => /mensaje de seguimiento enviado/i.test(n.texto)).map((n) => `${n.fecha.replace(" ", "T")}:00Z`);
   // ¿La fecha de hoy la acordó Tomás con el cliente después de su última respuesta?
   const ultimoEntrante = items.filter((it) => it.direccion === "entrante" && it.estado !== "error").at(-1)?.momento ?? null;
-  const fechaAcordada = !!ultimoEntrante && notasOdoo.some((n) => /Respondió por WhatsApp \(Tomás\)/.test(n.texto) && `${n.fecha.replace(" ", "T")}:00Z` >= ultimoEntrante.slice(0, 16));
+  const acuerdo = notasOdoo.filter((n) => /Respondió por WhatsApp \(Tomás\)/.test(n.texto)).map((n) => `${n.fecha.replace(" ", "T")}:00Z`).sort().at(-1);
+  const ultimaPersona = items.filter((it) => it.direccion === "saliente" && it.autor === "persona").at(-1)?.momento ?? null;
+  // Si después del acuerdo le escribió alguien del equipo, vale «le escribimos hace poco».
+  const fechaAcordada = !!ultimoEntrante && !!acuerdo && acuerdo >= ultimoEntrante.slice(0, 16) && !(ultimaPersona && ultimaPersona.slice(0, 16) > acuerdo.slice(0, 16));
   const bloqueos = calcularBloqueos({ hilo: items, optOut: !!charla.opt_out, tarjetasPendientes: tarjetas ?? 0, ahora: c.ahora, estadoCharla: charla.estado, seguimientosOdoo, fechaAcordada });
   const ficha = leerFicha(charla.ficha, charla.telefono);
   // La obra de la oportunidad, no la de la charla (que puede ser de otro pedido más nuevo).
@@ -319,6 +339,9 @@ async function unGrupoNuevo(
     const base = { pregunta: pregunta.texto, resumen: decision.resumen, proximo, motivo: "primer mensaje desde el número de Tomás" };
     if (c.simular) return g.leads.map((l) => filaDe(l, { ...base, resultado: "simulado_envio" }));
     const charla = await charlaPara(db, telefono, c.numero, null, { iaActiva: await iaClientesActiva(db), reabrirCon: "Se reabrió para el seguimiento de la propuesta (primer mensaje desde el número de Tomás)." });
+    // Una charla que apareció mientras tanto (el cliente escribió) no se presenta: sigue mañana por
+    // el camino de siempre (revisión 08/12: podía ser una charla de alguien del equipo).
+    if (!charla.nueva) return g.leads.map((l) => filaDe(l, { ...base, resultado: "salteado", motivo: "apareció una charla con este número: se sigue mañana" }, charla.id));
     const cambios: Record<string, unknown> = { ia_saludo_at: new Date().toISOString() };
     const partner = g.leads.find((l) => l.partner_id)?.partner_id;
     if (partner) cambios.partner_id = partner[0];
@@ -326,8 +349,9 @@ async function unGrupoNuevo(
     try {
       await mandarSeguimiento(db, charla.id, telefono, { nombre, obra, pregunta: pregunta.texto, leads: g.leads.map((l) => l.id), fecha: c.hoy, numeroNuevo: true, contexto: decision.resumen });
     } catch (e) {
-      // Si no salió, la charla que se abrió para esto vuelve a quedar cerrada.
-      if (charla.nueva || charla.reabierta) await db.from("cli_conversaciones").update({ estado: "cerrada", cerrada_at: new Date().toISOString() }).eq("id", charla.id).then(() => {}, () => {});
+      // Si no salió, la charla creada para esto se cierra (salvo que el cliente haya escrito justo).
+      await db.from("cli_conversaciones").update({ estado: "cerrada", cerrada_at: new Date().toISOString() }).eq("id", charla.id).is("ultimo_entrante_at", null).then(() => {}, () => {});
+      if (e instanceof TopeDelDia) return g.leads.map((l) => filaDe(l, { ...base, resultado: "salteado", motivo: "ya salieron las presentaciones de hoy: sigue otro día" }, charla.id));
       if (e instanceof YaSalio) return g.leads.map((l) => filaDe(l, { ...base, resultado: "salteado", motivo: "ya le salió un seguimiento hoy" }, charla.id));
       const m = e instanceof Error ? e.message : String(e);
       await anotarEvento(db, charla.id, `No salió el primer seguimiento desde este número: ${m.slice(0, 200)}`).catch(() => {});

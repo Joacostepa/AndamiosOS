@@ -14,7 +14,7 @@ import { MAX_TEXTO } from "@/lib/whatsapp/formato";
 import { explicarError } from "./estados";
 import { avisarPush } from "./push";
 import { PLANTILLA_PROPUESTA, archivoPropuesta, parametrosPropuesta, textoPropuesta } from "./plantilla-propuesta";
-import { PLANTILLA_NUMERO_NUEVO, PLANTILLA_SEGUIMIENTO, PLANTILLAS_SEGUIMIENTO, textoSeguimiento } from "./seguimiento/reglas";
+import { PLANTILLA_NUMERO_NUEVO, PLANTILLA_SEGUIMIENTO, PLANTILLAS_SEGUIMIENTO, TOPE_PRESENTACIONES_DIA, textoSeguimiento } from "./seguimiento/reglas";
 import { limpiarParametro } from "./plantilla-propuesta";
 
 const BUCKET = "comercial";
@@ -33,6 +33,9 @@ export type AutorLibre = Exclude<Autor, { autor: "plantilla" }>;
 
 /** La misma propuesta ya salió (o está saliendo) a esta charla hace poco: no se manda de nuevo. */
 export class YaSalio extends Error {}
+
+/** Ya salieron las presentaciones del número de hoy (seguimiento/reglas.ts TOPE_PRESENTACIONES_DIA). */
+export class TopeDelDia extends Error {}
 
 export class SinNumeroClientes extends Error {
   constructor() {
@@ -79,7 +82,7 @@ async function salir(
     try {
       await antes(id);
     } catch (e) {
-      if (e instanceof YaSalio) {
+      if (e instanceof YaSalio || e instanceof TopeDelDia) {
         await db.from("cli_hilo").delete().eq("id", id);
         throw e;
       }
@@ -262,6 +265,19 @@ export async function mandarSeguimiento(
         .eq("adjunto->>fecha", p.fecha);
       const mismas = ((data ?? []) as { id: string; created_at: string }[]).sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
       if (mismas.length && mismas[0].id !== filaId) throw new YaSalio("A este cliente ya le salió un seguimiento hoy.");
+      // El tope de presentaciones del día se cuenta con la fila ya anotada (dos corridas a la vez
+      // no lo pasan): si la mía no entra entre las primeras, no sale (revisión 08/12).
+      if (p.numeroNuevo) {
+        const { data: deHoy } = await db
+          .from("cli_hilo")
+          .select("id, created_at")
+          .eq("autor", "plantilla")
+          .eq("adjunto->>plantilla", PLANTILLA_NUMERO_NUEVO.nombre)
+          .eq("adjunto->>fecha", p.fecha)
+          .neq("estado", "error");
+        const orden = ((deHoy ?? []) as { id: string; created_at: string }[]).sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+        if (orden.findIndex((f) => f.id === filaId) >= TOPE_PRESENTACIONES_DIA) throw new TopeDelDia("Ya salieron las presentaciones de hoy.");
+      }
     },
   );
 }

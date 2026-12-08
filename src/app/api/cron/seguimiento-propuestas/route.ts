@@ -4,8 +4,9 @@ import { seguimientoActivo } from "@/lib/clientes/interruptor";
 import { correrSeguimiento } from "@/lib/clientes/seguimiento/correr";
 
 // GET/POST /api/cron/seguimiento-propuestas — el seguimiento de las propuestas por Tomás (JS,
-// 08/12; src/lib/clientes/seguimiento/). Vercel Cron lo dispara de lunes a viernes a las 10 de
-// Argentina (13 UTC, vercel.json); los feriados no hace nada.
+// 08/12; src/lib/clientes/seguimiento/). Vercel Cron lo dispara de lunes a viernes a las 10, 10:15,
+// 10:30 y 10:45 de Argentina (vercel.json): cada corrida toma lo que sigue vencido, así entra todo
+// aunque sea mucho (JS: «podés hacer todas mañana»). Los feriados no hace nada.
 //
 // Sólo corre con `clientes_seguimiento_activo` = 1 en Parámetros. `?simular=1` lee, decide y
 // devuelve lo que haría, sin mandar ni escribir nada (anda aunque esté apagado). `?hoy=AAAA-MM-DD`

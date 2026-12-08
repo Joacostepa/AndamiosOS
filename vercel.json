@@ -34,7 +34,7 @@
     },
     {
       "path": "/api/cron/seguimiento-propuestas",
-      "schedule": "0 13 * * 1-5"
+      "schedule": "0,15,30,45 13 * * 1-5"
     }
   ]
 }

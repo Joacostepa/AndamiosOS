@@ -160,9 +160,9 @@ export async function correrSeguimiento(db: SupabaseClient, o: { simular?: boole
   const cupo = Math.max(0, TOPE_PRESENTACIONES_DIA - (yaPresentadas ?? 0));
   const todos = [...grupos.values()];
   const cola = [...todos.filter((g) => g.charla), ...todos.filter((g) => !g.charla).slice(0, cupo)].slice(0, MAX_CHARLAS);
-  // De a 3 a la vez: cada una es una lectura del modelo de unos segundos.
+  // De a 5 a la vez: cada una es una lectura del modelo de unos segundos.
   let siguiente = 0;
-  await Promise.all(Array.from({ length: Math.min(3, cola.length) }, async () => {
+  await Promise.all(Array.from({ length: Math.min(5, cola.length) }, async () => {
     while (siguiente < cola.length && Date.now() - inicio < PRESUPUESTO_MS) {
       const g = cola[siguiente++];
       try {
@@ -402,7 +402,8 @@ async function avisarResumen(db: SupabaseClient, hoy: string, filas: FilaSeguimi
   ];
   await crearAlertas(db, [{
     tipo: "asistente_aviso",
-    clave: `seguimiento_propuestas:${hoy}`,
+    // Una por corrida: el cron corre varias veces seguidas el mismo día (vercel.json).
+    clave: `seguimiento_propuestas:${hoy}:${new Date().toISOString().slice(11, 16)}`,
     titulo: `Seguimiento de hoy: ${enviados.length} ${enviados.length === 1 ? "mensaje" : "mensajes"}, ${salteados.length} ${salteados.length === 1 ? "salteada" : "salteadas"}${errores.length ? `, ${errores.length} con error` : ""}`,
     descripcion: lineas.join("\n").slice(0, 3000),
     prioridad: errores.length ? "alta" : "media",

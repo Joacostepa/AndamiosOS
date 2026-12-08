@@ -33,8 +33,11 @@ export const PLANTILLA_SEGUIMIENTO = { nombre: "seguimiento_propuesta", idioma: 
  */
 export const PLANTILLA_NUMERO_NUEVO = { nombre: "seguimiento_numero_nuevo", idioma: "es_AR" } as const;
 export const PLANTILLAS_SEGUIMIENTO: string[] = [PLANTILLA_SEGUIMIENTO.nombre, PLANTILLA_NUMERO_NUEVO.nombre];
-/** Las presentaciones del número nuevo por día (Meta mide las quejas de cada número). */
-export const TOPE_PRESENTACIONES_DIA = 25;
+/**
+ * Las presentaciones del número nuevo por día. JS (08/12): «lo del tope no hace falta, podés hacer
+ * todas mañana». Queda alto como cinturón (Meta mide las quejas de cada número).
+ */
+export const TOPE_PRESENTACIONES_DIA = 200;
 
 /** El texto fijo de la plantilla; {{3}} es la pregunta que escribe Tomás. */
 export const TEXTO_SEGUIMIENTO =

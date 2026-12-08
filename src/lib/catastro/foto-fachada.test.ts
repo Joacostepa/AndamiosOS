@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { encuadrar, frenteDeParcela, objetivoDeCamara, plano, poligonoEnFoto, puntosDeVista, svgSombreado, vistaValida, type LonLat } from "./foto-fachada.ts";
+import { ajustarABordes, bordesDeLaFranja, svgLineaGuia, encuadrar, frenteDeParcela, objetivoDeCamara, plano, poligonoEnFoto, puntosDeVista, svgSombreado, vistaValida, type LonLat } from "./foto-fachada.ts";
 
 // Una manzana de 100 × 100 m; la calle de abajo es y = 0, la de la izquierda x = 0.
 const ORIGEN: LonLat = [-58.4, -34.6];
@@ -89,4 +89,19 @@ test("la foto sirve si está del lado de la calle y cerca del frente", () => {
   assert.equal(vistaValida(f, aLL([45, 50])), false, "del otro lado: adentro de la manzana");
   assert.equal(vistaValida(f, aLL([45, -80])), false, "muy lejos: otra calle");
   for (const p of puntosDeVista(f)) assert.equal(vistaValida(f, p), true, "los puntos de vista propios sirven");
+});
+
+test("el ajuste a los bordes que vio la IA: corre y escala la franja, y descarta lo que no es creíble", () => {
+  const franja: [number, number][] = [[100, 500], [300, 500], [310, -4], [90, -4]];
+  assert.deepEqual(bordesDeLaFranja(franja), [100, 300]);
+  // Corrida 20 px a la izquierda y 10 % más angosta.
+  const a = ajustarABordes(franja, 80, 260, 640)!;
+  assert.deepEqual(a.map(([x]) => Math.round(x)), [80, 260, 269, 71]);
+  assert.deepEqual(a.map(([, y]) => y), [500, 500, -4, -4]);
+  // No creíble: cruzados, demasiado corrida, demasiado angosta.
+  assert.equal(ajustarABordes(franja, 300, 100, 640), null);
+  assert.equal(ajustarABordes(franja, 300, 500, 640), null);
+  assert.equal(ajustarABordes(franja, 150, 200, 640), null);
+  assert.equal(ajustarABordes(franja, Number.NaN, 200, 640), null);
+  assert.match(svgLineaGuia(franja, 640, 640), /stroke-dasharray/);
 });

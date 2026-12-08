@@ -7,7 +7,7 @@
 
 import sharp from "sharp";
 import { geometria } from "./caba";
-import { encuadrar, frenteDeParcela, poligonoEnFoto, puntosDeVista, svgSombreado, vistaValida, type LonLat } from "./foto-fachada";
+import { encuadrar, frenteDeParcela, poligonoEnFoto, puntosDeVista, svgLineaGuia, svgSombreado, vistaValida, type LonLat } from "./foto-fachada";
 
 const STREET_VIEW = "https://maps.googleapis.com/maps/api/streetview";
 const LADO = 640;
@@ -18,16 +18,29 @@ const claveGoogle = () => process.env.GOOGLE_MAPS_API_KEY || process.env.NEXT_PU
 type Metadatos = { status: string; date?: string; pano_id?: string; location?: { lat: number; lng: number } };
 
 export type FotoFachada = {
-  /** La foto con el frente marcado (o sin marcar, si `marcada` es false), en JPG. */
-  jpg: Buffer;
-  /** La foto sin marcar, para leer la planta baja. */
+  /** La foto de Street View, sin marcar. */
   cruda: Buffer;
+  /** La franja del frente calculada con el catastro, en píxeles (null si no se pudo proyectar). */
+  poligono: [number, number][] | null;
   /** «2025-10»: el mes de la foto de Street View. */
   fecha: string | null;
   panoId: string;
-  marcada: boolean;
   esquina: boolean;
 };
+
+/** El lado de la foto, en píxeles (cuadrada). */
+export const LADO_FOTO = 640;
+
+/** La foto con la franja rayada (o sin marcar, si no hay franja), en JPG. */
+export async function dibujarSombreado(cruda: Buffer, poligono: [number, number][] | null): Promise<Buffer> {
+  const s = sharp(cruda);
+  return (poligono ? s.composite([{ input: Buffer.from(svgSombreado(poligono, LADO, LADO)) }]) : s).jpeg({ quality: 85 }).toBuffer();
+}
+
+/** La foto con la franja calculada en línea punteada, para que la IA ajuste los bordes. */
+export async function dibujarGuia(cruda: Buffer, poligono: [number, number][]): Promise<Buffer> {
+  return sharp(cruda).composite([{ input: Buffer.from(svgLineaGuia(poligono, LADO, LADO)) }]).jpeg({ quality: 85 }).toBuffer();
+}
 
 export type SinFoto = { estado: "sin_clave" | "sin_frente" | "sin_foto"; motivo: string };
 
@@ -77,8 +90,5 @@ export async function fotoDeFachada(lote: { smp: string; pisos: number | null })
   const cruda = Buffer.from(await r.arrayBuffer());
 
   const poligono = poligonoEnFoto(frente, camara, e, LADO, LADO);
-  const jpg = poligono
-    ? await sharp(cruda).composite([{ input: Buffer.from(svgSombreado(poligono, LADO, LADO)) }]).jpeg({ quality: 85 }).toBuffer()
-    : await sharp(cruda).jpeg({ quality: 85 }).toBuffer();
-  return { jpg, cruda, fecha: elegida.date ?? null, panoId: elegida.pano_id, marcada: !!poligono, esquina: frente.esquina };
+  return { cruda, poligono, fecha: elegida.date ?? null, panoId: elegida.pano_id, esquina: frente.esquina };
 }

@@ -251,3 +251,39 @@ export function svgSombreado(poligono: XY[], ancho: number, alto: number): strin
     `<line x1="0" y1="0" x2="0" y2="14" stroke="#ff7a1a" stroke-width="5" stroke-opacity="0.55"/></pattern></defs>` +
     `<polygon points="${puntos}" fill="url(#r)" stroke="#ff7a1a" stroke-width="4" stroke-linejoin="round"/></svg>`;
 }
+
+/** Hasta cuánto puede correr la IA cada borde (en píxeles) y cuánto puede cambiar el ancho. */
+export const AJUSTE_MAX_PX = 120;
+const ANCHO_MIN = 0.6;
+const ANCHO_MAX = 1.6;
+
+/** Los bordes izquierdo y derecho de la franja a la altura de la vereda (las dos puntas del frente). */
+export function bordesDeLaFranja(poligono: XY[]): [number, number] {
+  const n = poligono.length / 2;
+  const a = poligono[0][0], b = poligono[n - 1][0];
+  return [Math.min(a, b), Math.max(a, b)];
+}
+
+/**
+ * La franja corrida a los bordes reales que vio la IA (JS, 08/12: «tienen como un desfasaje»: el
+ * plano del catastro y la posición de la foto de Google difieren 1 a 3 m, y a 10 m de distancia eso
+ * corre el rayado 40 a 60 píxeles). Mapeo lineal en x: las verticales conservan su perspectiva.
+ * null si el ajuste no es creíble (bordes cruzados, un corrimiento muy grande o un ancho muy
+ * distinto): ahí queda la franja calculada.
+ */
+export function ajustarABordes(poligono: XY[], izquierda: number, derecha: number, ancho: number): XY[] | null {
+  const [i0, d0] = bordesDeLaFranja(poligono);
+  if (!(Number.isFinite(izquierda) && Number.isFinite(derecha)) || derecha - izquierda < 10) return null;
+  if (izquierda < -AJUSTE_MAX_PX || derecha > ancho + AJUSTE_MAX_PX) return null;
+  if (Math.abs(izquierda - i0) > AJUSTE_MAX_PX || Math.abs(derecha - d0) > AJUSTE_MAX_PX) return null;
+  const razon = (derecha - izquierda) / (d0 - i0);
+  if (razon < ANCHO_MIN || razon > ANCHO_MAX) return null;
+  return poligono.map(([x, y]): XY => [izquierda + (x - i0) * razon, y]);
+}
+
+/** El SVG con la franja calculada en línea punteada, para que la IA vea a qué edificio apunta. */
+export function svgLineaGuia(poligono: XY[], ancho: number, alto: number): string {
+  const puntos = poligono.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${ancho}" height="${alto}">` +
+    `<polygon points="${puntos}" fill="none" stroke="#ff7a1a" stroke-width="3" stroke-dasharray="10,6"/></svg>`;
+}

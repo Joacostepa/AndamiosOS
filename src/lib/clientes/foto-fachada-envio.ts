@@ -2,9 +2,10 @@
 // El render de referencia confirma QUÉ necesita; esta foto, que la fachada sea ESA. SOLO server-side.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { fotoDeFachada } from "@/lib/catastro/foto-fachada-servidor";
+import { ajustarABordes, bordesDeLaFranja } from "@/lib/catastro/foto-fachada";
+import { dibujarGuia, dibujarSombreado, fotoDeFachada, LADO_FOTO } from "@/lib/catastro/foto-fachada-servidor";
 import { mandarArchivo } from "./envio";
-import { leerPlantaBaja, type PlantaBaja } from "./planta-baja";
+import { leerFachada, type LecturaFachada, type PlantaBaja } from "./planta-baja";
 
 const BUCKET = "comercial";
 /** Las que Tomás todavía atiende: una tomada, derivada o cerrada no recibe nada de él. */
@@ -49,17 +50,25 @@ export async function mandarFotoFachada(
   if (previas?.length) return { estado: "ya_enviada" };
 
   const foto = await fotoDeFachada(lote);
-  if (!("jpg" in foto)) return { estado: "sin_foto", motivo: foto.motivo };
+  if (!("cruda" in foto)) return { estado: "sin_foto", motivo: foto.motivo };
 
-  // La lectura de la planta baja corre mientras se sube y se manda la foto.
-  const lectura = leerPlantaBaja(foto.jpg).catch((e) => {
-    console.error("[sofia] planta baja", e);
-    return { plantaBaja: "no_se_ve" as const, detalle: "No se pudo leer la foto." };
-  });
+  // La IA ve la franja calculada en punteado: ajusta los bordes al edificio real (el catastro y la
+  // foto difieren 1 a 3 m) y lee la planta baja. Si falla, la franja calculada y «no se ve».
+  const franja = foto.poligono ? bordesDeLaFranja(foto.poligono) : null;
+  let lectura: LecturaFachada;
+  try {
+    lectura = await leerFachada(foto.poligono ? await dibujarGuia(foto.cruda, foto.poligono) : foto.cruda, franja);
+  } catch (e) {
+    console.error("[sofia] lectura de la fachada", e);
+    lectura = { plantaBaja: "no_se_ve", detalle: "No se pudo leer la foto.", bordes: null };
+  }
+  const poligono = foto.poligono && lectura.bordes ? ajustarABordes(foto.poligono, lectura.bordes[0], lectura.bordes[1], LADO_FOTO) ?? foto.poligono : foto.poligono;
+  const jpg = await dibujarSombreado(foto.cruda, poligono);
+
   const path = `clientes/${charla.id}/salientes/${Date.now()}-${nombre}`;
-  const { error } = await db.storage.from(BUCKET).upload(path, foto.jpg, { contentType: "image/jpeg" });
+  const { error } = await db.storage.from(BUCKET).upload(path, jpg, { contentType: "image/jpeg" });
   if (error) throw new Error(`No se pudo guardar la foto de la fachada: ${error.message}`);
-  await mandarArchivo(db, charla.id, charla.telefono, { path, mime: "image/jpeg", nombre }, epigrafeFotoFachada({ trato, fecha: foto.fecha, marcada: foto.marcada }), { autor: "ia" });
-  const { plantaBaja, detalle } = await lectura;
-  return { estado: "enviada", plantaBaja, detalle, fecha: foto.fecha, marcada: foto.marcada, esquina: foto.esquina };
+  const marcada = !!poligono;
+  await mandarArchivo(db, charla.id, charla.telefono, { path, mime: "image/jpeg", nombre }, epigrafeFotoFachada({ trato, fecha: foto.fecha, marcada }), { autor: "ia" });
+  return { estado: "enviada", plantaBaja: lectura.plantaBaja, detalle: lectura.detalle, fecha: foto.fecha, marcada, esquina: foto.esquina };
 }

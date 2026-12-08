@@ -218,7 +218,7 @@ test("el mensaje del presupuesto de Marcela es el texto fijo de §2, con los nú
       "Hola Marcela, ¿cómo estás? Te mando el presupuesto de la bandeja de protección para Los Aromos 1234. Te lo preparó Sandra, que trabaja con Gabriel Stepansky.",
       "Bandeja de 12,40 m por 30 días: $ 1.736.000 + IVA (total $ 2.100.560). Si la obra sigue después de los 30 días, cada mes adicional sale $ 607.600 + IVA (lo ves en el PDF). " +
         "El permiso de vía pública, la concertina, seguridad e higiene y la memoria van aparte, como opcionales, y están en el PDF.",
-      "El presupuesto vale 15 días. Cualquier duda escribime y lo vemos. ¡Muchas gracias por tenernos en cuenta!",
+      "El presupuesto vale 15 días. Cualquier duda escribime y lo vemos. Muchas gracias por tenernos en cuenta!",
     ].join("\n"),
   );
 });

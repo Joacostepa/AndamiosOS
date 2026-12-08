@@ -112,24 +112,24 @@ export function saludoDelMomento(ahora: Date = new Date()): string {
 }
 
 /** El saludo de la charla nueva. Lo manda el servidor, una sola vez:
- *  «¡Buen día Carlos! Acá Sofía, asistente digital de Andamios Buenos Aires. Contame…». */
+ *  «Buen día Carlos! Acá Tomás de Andamios Buenos Aires. Contame…» (sin «¡» desde el 08/12, JS). */
 export function saludoInicial(perfil: string | null | undefined, ahora: Date = new Date()): string {
   const nombre = nombreParaSaludo(perfil);
   const momento = saludoDelMomento(ahora);
-  return nombre ? `¡${momento} ${nombre}! ${CUERPO}` : `¡${momento}! ${CUERPO}`;
+  return nombre ? `${momento} ${nombre}! ${CUERPO}` : `${momento}! ${CUERPO}`;
 }
 
 /**
  * El saludo cuando el primer mensaje ya cuenta qué necesita («Necesito un presupuesto para…»):
  * sin «Contame en qué te puedo ayudar», que ya lo dijo, y enseguida contesta Tomás. Charlas de
  * prueba del 12/11: el saludo entero, seguido a los 10 segundos de la respuesta, quedaba robótico.
- *  «¡Buen día Debi! Acá Tomás de Andamios Buenos Aires.»
+ *  «Buen día Debi! Acá Tomás de Andamios Buenos Aires.»
  */
 export function saludoCorto(perfil: string | null | undefined, ahora: Date = new Date()): string {
   const nombre = nombreParaSaludo(perfil);
   const momento = saludoDelMomento(ahora);
   const cuerpo = `Acá ${NOMBRE_ASISTENTE} de Andamios Buenos Aires.`;
-  return nombre ? `¡${momento} ${nombre}! ${cuerpo}` : `¡${momento}! ${cuerpo}`;
+  return nombre ? `${momento} ${nombre}! ${cuerpo}` : `${momento}! ${cuerpo}`;
 }
 
 /**

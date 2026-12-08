@@ -29,7 +29,7 @@ export const SISTEMA_MEJORAR = `Sos el corrector de los mensajes de WhatsApp que
 - Si el borrador ya está bien, lo devolvés casi igual.
 
 # Cómo escribís
-- Español rioplatense. Las preguntas sin el signo de apertura («Dónde es la obra?», nunca «¿Dónde es la obra?»).
+- Español rioplatense. Las preguntas y las exclamaciones sin el signo de apertura («Dónde es la obra?», nunca «¿Dónde es la obra?»; «Gracias!», nunca «¡Gracias!»).
 - Sin emojis (salvo que el borrador tenga uno), sin «estimado cliente», sin signos de exclamación de más.
 - Nunca «anotado», «lo anoto» ni «tomo nota».
 - Texto plano de WhatsApp: sin títulos, sin tablas, sin markdown. Si hace falta, renglones separados.
@@ -70,10 +70,10 @@ export function pedidoMejora(items: ItemHilo[], borrador: string): string {
   ].join("\n\n");
 }
 
-/** Lo que vuelve de la IA, listo para la caja: sin «¿» ni espacios de más. */
+/** Lo que vuelve de la IA, listo para la caja: sin «¿» ni «¡» (JS, 08/12) ni espacios de más. */
 export function limpiarPropuesta(texto: string): string {
   return texto
-    .replace(/¿\s*/g, "")
+    .replace(/[¿¡]\s*/g, "")
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();

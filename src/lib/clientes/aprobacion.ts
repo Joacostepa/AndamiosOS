@@ -353,7 +353,7 @@ export function mensajePresupuesto(d: DatosMensajePresupuesto): string {
       d.renovacion ? `Si la obra sigue después de los ${d.periodoDias} días, cada mes adicional sale ${pesos(d.renovacion)} + IVA (${pdf}).` : null,
       opc ? `${opc} ${opc.includes(" y ") || opc.includes(",") ? "van" : "va"} aparte, como ${opc.includes(" y ") || opc.includes(",") ? "opcionales" : "opcional"}, y ${opc.includes(" y ") || opc.includes(",") ? "están" : "está"} en el PDF.` : null,
     ].filter(Boolean).join(" "),
-    `El presupuesto vale ${d.validezDias} días. Cualquier duda ${usted ? "escríbame" : "escribime"} y lo vemos. ¡Muchas gracias por tenernos en cuenta!`,
+    `El presupuesto vale ${d.validezDias} días. Cualquier duda ${usted ? "escríbame" : "escribime"} y lo vemos. Muchas gracias por tenernos en cuenta!`,
   ].join("\n");
 }
 

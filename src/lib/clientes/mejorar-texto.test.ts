@@ -50,10 +50,11 @@ test("mejorar con IA: no agrega datos ni firma como Tomás, y el tono es el de T
   assert.match(SISTEMA_MEJORAR, /No agregás datos que el borrador no tiene: ni precios/);
   assert.match(SISTEMA_MEJORAR, /No firmás ni te presentás: escribe una persona del equipo, no Tomás/);
   assert.match(SISTEMA_MEJORAR, /Si el borrador quedó cortado a la mitad, no lo completás inventando/);
-  assert.match(SISTEMA_MEJORAR, /Las preguntas sin el signo de apertura/);
-  assert.doesNotMatch(SISTEMA_MEJORAR.replace("«¿Dónde es la obra?»", ""), /¿/);
+  assert.match(SISTEMA_MEJORAR, /Las preguntas y las exclamaciones sin el signo de apertura/);
+  assert.doesNotMatch(SISTEMA_MEJORAR.replace("«¿Dónde es la obra?»", "").replace("«¡Gracias!»", ""), /[¿¡]/);
 });
 
 test("mejorar con IA: la propuesta sale sin «¿» ni renglones de más", () => {
   assert.equal(limpiarPropuesta("  Carlos, ¿cómo estás?\n\n\n\nTenemos la escalera.  "), "Carlos, cómo estás?\n\nTenemos la escalera.");
+  assert.equal(limpiarPropuesta("¡Gracias, Carlos! ¿Te lo paso?"), "Gracias, Carlos! Te lo paso?");
 });

@@ -67,6 +67,7 @@ test("seguimiento: la fecha del modelo se usa si es razonable; si no, a 10 días
 
 test("seguimiento: la pregunta de Tomás, sin «¿», corta y sin ofertas", () => {
   assert.deepEqual(validarPregunta("¿Pudieron hacer la asamblea del consorcio?"), { ok: true, texto: "Pudieron hacer la asamblea del consorcio?" });
+  assert.deepEqual(validarPregunta("¡Hola! ¿Pudieron verla?"), { ok: true, texto: "Hola! Pudieron verla?" });
   assert.equal(validarPregunta("Pudiste verla").ok, false);
   assert.equal(validarPregunta("Te hacemos un descuento si avanzás esta semana?").ok, false);
   assert.equal(validarPregunta("Querés que pase a ver la obra en una visita?").ok, false);

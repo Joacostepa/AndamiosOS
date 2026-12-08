@@ -156,7 +156,7 @@ test("las frases fijas nuevas del prompt pasan el filtro de salida", () => {
 });
 
 test("el bloque del alquiler simple: §3, §6 y §7, sin montos ni porcentajes, adentro del bloque fijo", () => {
-  assert.equal(VERSION_PROMPT, "tomas-2026-12-08-seguimiento-propuestas");
+  assert.equal(VERSION_PROMPT, "tomas-2026-12-08-escaleras-y-sin-exclamacion");
   assert.ok(INSTRUCCIONES.includes(ALQUILER_SIMPLE), "va en el bloque con caché, igual para todas las charlas");
   for (const regla of [
     /Qué trabajo van a hacer y hasta qué altura/,
@@ -324,8 +324,27 @@ test("escaleras y visitas (JS, 19/11, charla de Axel): las medidas del hueco y e
 
 test("lo que no vendemos: se dice en una línea y no va al equipo (JS, 25/11)", () => {
   assert.match(INSTRUCCIONES, /Lo único que vendemos es andamio multidireccional nuevo/);
-  assert.match(INSTRUCCIONES, /Escaleras no vendemos: lo nuestro es el alquiler de andamios\./);
+  assert.match(INSTRUCCIONES, /Tablones sueltos no vendemos: lo nuestro es el alquiler de andamios\./);
   assert.match(INSTRUCCIONES, /no le hagas el resumen ni uses pedir_tecnico/);
+});
+
+test("las escaleras: no se venden, se alquilan las dos de aluminio (JS, 08/12)", () => {
+  assert.match(INSTRUCCIONES, /- Alquiler de escaleras de aluminio/);
+  assert.match(INSTRUCCIONES, /extensible de aluminio tipo bombero, que llega hasta 9,80 m/);
+  assert.match(INSTRUCCIONES, /dos hojas \(tijera\) de aluminio con un brazo extensible, que se para sola y llega hasta 5,80 m/);
+  assert.match(INSTRUCCIONES, /usá preparar_pedido_simple \(sabe_piezas en true, la escalera en piezas/);
+  assert.match(INSTRUCCIONES, /si es para comprar, decile que no las vendemos pero que las alquilamos/);
+  assert.match(INSTRUCCIONES, /casi siempre que alguien quiere comprar una escalera es porque vio una publicación falsa/);
+  assert.match(INSTRUCCIONES, /Si dice que ya pagó, derivá con estafa_pago\. Si no pagó, ofrecele el alquiler/);
+  assert.match(INSTRUCCIONES, /un combo, escaleras o andamios en venta con anticipo/);
+  assert.doesNotMatch(INSTRUCCIONES, /Escaleras: no las vendemos\. Si pide escaleras sin decir si quiere comprar o alquilar, decile que escaleras no vendemos/);
+});
+
+test("ni «¿» ni «¡» de apertura en las instrucciones (JS, 25/11 y 08/12)", () => {
+  assert.match(INSTRUCCIONES, /Las preguntas y las exclamaciones, sin el signo de apertura/);
+  const sinLaRegla = INSTRUCCIONES.split("\n").filter((l) => !l.includes("Las preguntas y las exclamaciones")).join("\n");
+  assert.doesNotMatch(sinLaRegla, /[¡¿]/);
+  assert.doesNotMatch(ALQUILER_SIMPLE, /¡/);
 });
 
 test("nunca dice que no puede ver un video o abrir un link (JS, 26/11, un link de YouTube)", () => {

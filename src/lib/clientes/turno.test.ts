@@ -77,7 +77,7 @@ test("«Hola» solo: sale el saludo armado por el código y no se llama al model
   const cliente = m.historia.find((h) => h.tipo === "cliente")!;
   assert.match(String(cliente.texto), /Hola buenas tardes\n.*necesito una bandeja/);
   // El saludo se marca con el reloj del mundo de prueba (la hora real): el momento del día varía.
-  assert.match(ultimoAviso(m), /ya le mandó este saludo: «¡(?:Buen día|Buenas tardes|Buenas noches) Marcela! Acá Tomás/);
+  assert.match(ultimoAviso(m), /ya le mandó este saludo: «(?:Buen día|Buenas tardes|Buenas noches) Marcela! Acá Tomás/);
 });
 
 test("primer mensaje con pedido: saludo y respuesta, en ese orden; el saludo una sola vez", async () => {

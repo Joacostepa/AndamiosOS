@@ -203,7 +203,7 @@ export function fechaParaPosponer(propuesta: string | null | undefined, hoy: str
  * sin montos, links ni ofertas (precios, descuentos, visitas, plazos).
  */
 export function validarPregunta(p: string | null | undefined, o: { despedida?: boolean } = {}): { ok: true; texto: string } | { ok: false; motivo: string } {
-  const t = (p ?? "").replace(/¿\s*/g, "").replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim();
+  const t = (p ?? "").replace(/[¿¡]\s*/g, "").replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim();
   if (t.length < 8) return { ok: false, motivo: "la pregunta quedó vacía o muy corta" };
   if (t.length > 160) return { ok: false, motivo: "la pregunta es muy larga" };
   // La despedida (4º) es una frase de cierre, no una pregunta.

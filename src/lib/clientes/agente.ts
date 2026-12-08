@@ -219,7 +219,7 @@ export function repoSofia(db: SupabaseClient, cliente?: Anthropic): RepoSofia {
         .from("cli_hilo")
         .select("id, direccion, autor, autor_id, tipo, texto, transcripcion, adjunto, momento, created_at")
         .eq("conversacion_id", id)
-        .or("direccion.eq.entrante,autor.eq.persona");
+        .or("direccion.eq.entrante,autor.eq.persona,autor.eq.plantilla");
       if (desde) q = q.gt("created_at", desde).order("created_at", { ascending: true }).limit(200);
       else q = q.order("created_at", { ascending: false }).limit(MAX_ITEMS_SIN_CURSOR);
       const { data, error } = await q;

@@ -18,8 +18,9 @@
 //        así un reintento la actualiza y no la duplica;
 //     5. si Odoo o el PDF fallan, NO SE MANDA NADA al cliente: queda en «error» con Reintentar;
 //     6. después WhatsApp: el mensaje fijo y el PDF como documento. Con la ventana cerrada no se
-//        manda texto libre: queda «aprobada, falta la plantilla» (la plantilla de Meta todavía
-//        no existe) y sale cuando el cliente vuelva a escribir;
+//        manda texto libre: sale el PDF con la plantilla de Meta «propuesta_lista» (JS, 08/12;
+//        plantilla-propuesta.ts). Si Meta no la acepta, queda «aprobada, falta la plantilla» y
+//        se puede volver a mandar desde la tarjeta;
 //     7. queda quién, cuándo, el monto propuesto, el enviado y el motivo de la corrección
 //        (cli_aprobaciones): es el contador de la etapa 2. Si la pareja vino por turno, aprobar
 //        también la confirma y consume el turno (turno_tecnico).
@@ -89,7 +90,8 @@ import {
 } from "./aprobacion-alquiler";
 import { PAREJAS_15_10, siguienteEnTurno, tecnicoDeOdoo, type Asignacion } from "./asignacion";
 import { avisarQueLaTiene, nombresDe, personaPorNombre } from "./bandeja";
-import { mandarArchivo, mandarTexto } from "./envio";
+import { mandarArchivo, mandarPropuesta, mandarTexto } from "./envio";
+import { nombreParaPlantilla } from "./plantilla-propuesta";
 import { conRenderBandeja, type Motivo } from "./facil";
 import { renderBandejaFacil } from "./render-bandeja";
 import { leerFicha, ORIGENES, type FichaSofia } from "./herramientas";
@@ -596,7 +598,9 @@ const pesoCorto = (n: number) => `$ ${Math.round(n).toLocaleString("es-AR")}`;
 export async function reintentarPrecio(db: Db, conversacionId: string, id: string, quien: Quien): Promise<ResultadoDecision> {
   const fila = await filaDeLaCharla(db, id, conversacionId);
   const f = fila.tipo === "precio" && fila.carril === CARRIL_ALQUILER ? fila : await filaDePrecio(db, id, conversacionId);
-  if (f.estado === "falta_plantilla") {
+  // La cotización de la bandeja sale con la plantilla aunque la ventana esté cerrada; el
+  // alquiler simple no tiene PDF (va como texto), así que espera a que el cliente escriba.
+  if (f.estado === "falta_plantilla" && f.carril === CARRIL_ALQUILER) {
     const charla = await leerCharlaAprobacion(db, conversacionId);
     if (modoEnvio(charla.ultimo_entrante_at) !== "libre") {
       return { ok: false, codigo: "ventana_cerrada", error: "La ventana de 24 h sigue cerrada: sale cuando el cliente vuelva a escribir (o cuando esté la plantilla de Meta)." };
@@ -660,10 +664,26 @@ async function ejecutarPrecio(db: Db, f: Fila, quien: Quien, ctx: Contexto): Pro
   const final: EstadoAprobacion = f.correccion_tipo ? "corregida" : "aprobada";
   const turno = a?.regla === "turno" && a.tecnico ? a.tecnico : null;
   if (modoEnvio(charla.ultimo_entrante_at) !== "libre") {
+    // Ventana cerrada: el PDF con la plantilla de Meta (JS, 08/12), sin el mensaje fijo.
+    let texto: string | null = null;
+    let motivo = "";
+    try {
+      const nombre = nombreParaPlantilla([charla.ficha.contacto, charla.ficha.nombre, charla.nombre_perfil]);
+      await mandarPropuesta(db, f.conversacion_id, charla.telefono, { path: guardado.pdfPath }, { nombre, numero: guardado.venta });
+      texto = `[plantilla propuesta_lista] ${guardado.venta}`;
+    } catch (e) {
+      motivo = e instanceof Error ? e.message : String(e);
+    }
+    if (texto) {
+      await actualizar(db, f.id, { estado: final, pasos: { ...pasos, plantillaEnviada: ahoraIso() }, error: null, texto_enviado: texto, turno_tecnico: turno, resultado: { venta: guardado.venta, avisos } });
+      const sigue = await despuesDeDecidir(db, f.conversacion_id, envio.despues, quien);
+      await anotarEvento(db, f.conversacion_id, `Se le mandó la cotización #${f.numero} (${guardado.venta}) con la plantilla de Meta, porque la ventana de 24 h estaba cerrada.${sigue}`);
+      return { ok: true, estado: final, venta: guardado.venta, avisos: [...avisos, "La ventana de 24 h estaba cerrada: salió con la plantilla de Meta."] };
+    }
     await actualizar(db, f.id, { estado: "falta_plantilla", pasos, error: null, texto_enviado: null, turno_tecnico: turno, resultado: { venta: guardado.venta, avisos } });
-    await anotarEvento(db, f.conversacion_id, `Cotización #${f.numero} en Odoo (${guardado.venta}), pero la ventana de 24 h está cerrada: no se le mandó al cliente. Queda «aprobada, falta la plantilla»: sale cuando el cliente vuelva a escribir.`);
+    await anotarEvento(db, f.conversacion_id, `Cotización #${f.numero} en Odoo (${guardado.venta}), pero la ventana de 24 h está cerrada y Meta no aceptó la plantilla (${motivo.slice(0, 200)}): no se le mandó al cliente. Queda «aprobada, falta la plantilla»: se puede volver a mandar desde la tarjeta.`);
     const sigue = await despuesDeDecidir(db, f.conversacion_id, "persona", quien);
-    return { ok: true, estado: "falta_plantilla", venta: guardado.venta, avisos: [...avisos, `La ventana de 24 h está cerrada: quedó en Odoo y falta mandarla con la plantilla.${sigue}`] };
+    return { ok: true, estado: "falta_plantilla", venta: guardado.venta, avisos: [...avisos, `La ventana de 24 h está cerrada y Meta no aceptó la plantilla: quedó en Odoo sin mandar.${sigue}`] };
   }
   try {
     if (!pasos.textoEnviado) {

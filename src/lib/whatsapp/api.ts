@@ -123,6 +123,28 @@ export async function enviarDocumento(para: string, url: string, nombre: string,
   }, numero);
 }
 
+/**
+ * Una plantilla aprobada de Meta (la única forma de escribir con la ventana de 24 h cerrada).
+ * `documento`: el encabezado de tipo documento, por link (una URL firmada de Storage).
+ * `cuerpo`: los valores de {{1}}, {{2}}… en orden.
+ */
+export async function enviarPlantilla(
+  para: string,
+  plantilla: { nombre: string; idioma: string },
+  o: { documento?: { link: string; nombre: string }; cuerpo: string[] },
+  numero?: string | null,
+): Promise<string> {
+  const componentes: Record<string, unknown>[] = [];
+  if (o.documento) componentes.push({ type: "header", parameters: [{ type: "document", document: { link: o.documento.link, filename: o.documento.nombre } }] });
+  if (o.cuerpo.length) componentes.push({ type: "body", parameters: o.cuerpo.map((text) => ({ type: "text", text })) });
+  return mensajes({
+    recipient_type: "individual",
+    to: para,
+    type: "template",
+    template: { name: plantilla.nombre, language: { code: plantilla.idioma }, components: componentes },
+  }, numero);
+}
+
 /** Un audio por link. Con `nota`, sale como nota de voz (la onda y el micrófono): tiene que ser
  *  Ogg con Opus; con otro formato WhatsApp ignora la marca y lo manda como audio común. */
 /** Un audio por link, o por el id de lo que se subió con subirMedio. */

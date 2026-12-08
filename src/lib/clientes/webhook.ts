@@ -50,7 +50,8 @@ export type Pendientes = {
 };
 
 /** Cómo entra una charla nueva (o una cerrada que se reabre sin dueño): con Sofía o sin tomar. */
-export type OpcionesRecibir = { iaActiva: boolean };
+/** `reabrirCon`: el evento si se reabre una cerrada (por defecto, «El cliente volvió a escribir…»). */
+export type OpcionesRecibir = { iaActiva: boolean; reabrirCon?: string };
 
 type Charla = { id: string; nueva: boolean; reabierta: boolean; optOut: boolean };
 
@@ -109,7 +110,7 @@ export async function charlaPara(db: SupabaseClient, telefono: string, numero: s
         .select("id");
       if (error && error.code !== "23505") throw new Error(`No se pudo reabrir la charla: ${error.message}`);
       if (reabierta?.length) {
-        await anotarEvento(db, cerrada.id as string, "El cliente volvió a escribir: la charla se reabrió.");
+        await anotarEvento(db, cerrada.id as string, o.reabrirCon ?? "El cliente volvió a escribir: la charla se reabrió.");
         return { id: cerrada.id as string, nueva: false, reabierta: true, optOut: !!cerrada.opt_out };
       }
       continue; // otro la reabrió o creó una: se vuelve a buscar

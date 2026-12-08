@@ -284,6 +284,22 @@ test("devuelta a Tomás: ve lo que escribió el equipo (como aviso, no como clie
   assert.doesNotMatch(String(cliente.texto), /soy Sandra de ABA/);
 });
 
+test("la propuesta con la plantilla (tarjeta u Odoo): Tomás la ve como algo del equipo, sin saludar (JS, 08/12)", async () => {
+  const m = crearMundo();
+  m.charla.iaSaludoAt = new Date(Date.now() - 60_000).toISOString(); // la marca el envío de la propuesta
+  m.escribe("Hola Marcela, te comparto la propuesta S03220 para tu obra. Cualquier duda o consulta, o si decidís avanzar con los trabajos, quedamos a tu disposición por este medio.", {
+    direccion: "saliente", autor: "plantilla", tipo: "document", adjunto: { path: "clientes/c/p.pdf", nombre: "Propuesta S03220.pdf", plantilla: "propuesta_lista" },
+  });
+  m.escribe("Buenísimo, gracias. Lo veo con mi socio");
+  await atenderCharla(m.deps(guion(respuestaTexto("Dale, cualquier cosa escribime por acá."))), m.charla.id);
+  assert.deepEqual(m.salidas.map((s) => s.texto), ["Dale, cualquier cosa escribime por acá."]);
+  const aviso = ultimoAviso(m);
+  assert.match(aviso, /El equipo le mandó al cliente la propuesta \(Propuesta S03220\.pdf\) con este mensaje: «Hola Marcela, te comparto la propuesta S03220/);
+  assert.match(aviso, /quiere avanzar, derivá a una persona/);
+  const cliente = m.historia.filter((h) => h.tipo === "cliente").at(-1)!;
+  assert.doesNotMatch(String(cliente.texto), /te comparto la propuesta/);
+});
+
 // ── La bandeja fácil, de punta a punta ─────────────────────────────────────────────────
 
 test("escenario 1: bandeja fácil → cotización pendiente, sin montos para el modelo ni para el cliente", async () => {

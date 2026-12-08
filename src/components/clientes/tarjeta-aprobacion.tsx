@@ -162,13 +162,17 @@ function EstadoIntermedio({ t, charlaId, ventanaAbierta, puedeEditar }: { t: Tar
   if (t.estado === "falta_plantilla") {
     return (
       <Aviso tono="ambar" className="flex flex-wrap items-center gap-2">
+        {/* La cotización sale con la plantilla de Meta aunque la ventana esté cerrada (JS, 08/12);
+            el alquiler simple va como texto, sin PDF, y espera a que el cliente escriba. */}
         <span className="min-w-0 flex-1">
-          <b>Aprobada por {t.decididoPor ?? "alguien"}, falta la plantilla.</b> Está en Odoo{t.odooVenta ? ` (${t.odooVenta.nombre})` : ""}, pero la ventana de 24 h estaba cerrada y la plantilla «Tu presupuesto está listo» todavía no existe en Meta.
-          {ventanaAbierta ? " El cliente volvió a escribir: ya se puede mandar." : " Sale cuando el cliente vuelva a escribir."}
+          <b>Aprobada por {t.decididoPor ?? "alguien"}, falta mandarla.</b> Está en Odoo{t.odooVenta ? ` (${t.odooVenta.nombre})` : ""}, pero la ventana de 24 h estaba cerrada
+          {t.carril === "alquiler"
+            ? ventanaAbierta ? ". El cliente volvió a escribir: ya se puede mandar." : ". Sale cuando el cliente vuelva a escribir."
+            : ventanaAbierta ? ". El cliente volvió a escribir: ya se puede mandar." : " y Meta no aceptó la plantilla. Se puede volver a probar: sale el PDF con la plantilla de la propuesta."}
         </span>
-        {puedeEditar && ventanaAbierta && (
+        {puedeEditar && (ventanaAbierta || t.carril !== "alquiler") && (
           <Button className="h-10 bg-hd-boton text-white hover:bg-hd-boton-hover" onClick={reintentar} disabled={decidir.isPending}>
-            {decidir.isPending ? <Loader2 className="animate-spin" /> : <Send />} Mandar ahora
+            {decidir.isPending ? <Loader2 className="animate-spin" /> : <Send />} {ventanaAbierta ? "Mandar ahora" : "Mandar con la plantilla"}
           </Button>
         )}
       </Aviso>

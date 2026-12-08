@@ -136,7 +136,7 @@ export function crearMundo(o: { perfil?: string | null; estado?: EstadoCharla; c
           mundo.charla.ocupada = false;
         },
         async nuevosDelHilo(_id, desde) {
-          return mundo.hilo.filter((h) => (!desde || h.creado > desde) && (h.direccion === "entrante" || h.autor === "persona"));
+          return mundo.hilo.filter((h) => (!desde || h.creado > desde) && (h.direccion === "entrante" || h.autor === "persona" || h.autor === "plantilla"));
         },
         async avanzarCursor(_id, hasta) {
           mundo.charla.iaLeidoHasta = hasta;

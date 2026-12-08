@@ -9,10 +9,11 @@
 
 import { sinApertura } from "./sin-apertura";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { ErrorWhatsapp, enviarAudio, enviarDocumento, enviarImagen, enviarTexto, numeroClientes, subirMedio } from "@/lib/whatsapp/api";
+import { ErrorWhatsapp, enviarAudio, enviarDocumento, enviarImagen, enviarPlantilla, enviarTexto, numeroClientes, subirMedio } from "@/lib/whatsapp/api";
 import { MAX_TEXTO } from "@/lib/whatsapp/formato";
 import { explicarError } from "./estados";
 import { avisarPush } from "./push";
+import { PLANTILLA_PROPUESTA, archivoPropuesta, parametrosPropuesta, textoPropuesta } from "./plantilla-propuesta";
 
 const BUCKET = "comercial";
 /** Lo que WhatsApp muestra como foto; lo demás sale como documento. */
@@ -20,8 +21,11 @@ const IMAGENES = new Set(["image/jpeg", "image/png"]);
 /** Lo único Ogg que WhatsApp acepta como audio. */
 const OGG_OPUS = "audio/ogg; codecs=opus";
 
-/** persona: alguien del equipo · sistema: un texto fijo del servidor · ia: lo que escribió Sofía. */
-export type Autor = { autor: "persona"; autorId: string; autorNombre: string } | { autor: "sistema" } | { autor: "ia" };
+/** persona: alguien del equipo · sistema: un texto fijo del servidor · ia: lo que escribió Sofía ·
+ *  plantilla: una plantilla de Meta (la propuesta con la ventana cerrada o desde Odoo). */
+export type Autor = { autor: "persona"; autorId: string; autorNombre: string } | { autor: "sistema" } | { autor: "ia" } | { autor: "plantilla" };
+/** Lo que puede escribir texto libre (la plantilla sale sólo con mandarPropuesta). */
+export type AutorLibre = Exclude<Autor, { autor: "plantilla" }>;
 
 export class SinNumeroClientes extends Error {
   constructor() {
@@ -81,7 +85,7 @@ async function salir(
   }
 }
 
-export async function mandarTexto(db: SupabaseClient, conversacionId: string, telefono: string, texto: string, autor: Autor) {
+export async function mandarTexto(db: SupabaseClient, conversacionId: string, telefono: string, texto: string, autor: AutorLibre) {
   const t = sinApertura(texto, autor).trim().slice(0, MAX_TEXTO);
   if (!t) throw new Error("El mensaje está vacío.");
   const desde = numero();
@@ -98,7 +102,7 @@ export async function mandarArchivo(
   telefono: string,
   archivo: { path: string; mime: string; nombre: string },
   epigrafe: string | null,
-  autor: Autor,
+  autor: AutorLibre,
 ) {
   const desde = numero();
   const { data, error } = await db.storage.from(BUCKET).createSignedUrl(archivo.path, 3600);
@@ -118,7 +122,7 @@ export async function mandarArchivo(
 /** Un audio que grabó alguien del equipo, ya en Ogg con Opus (y guardado en Storage, para verlo
  *  en la charla): se sube a WhatsApp y sale como nota de voz. Por link no: Storage lo sirve como
  *  «audio/ogg» a secas y Meta lo rechaza (131053, JS 26/11). */
-export async function mandarAudio(db: SupabaseClient, conversacionId: string, telefono: string, archivo: { path: string; nombre: string; datos: Buffer }, autor: Autor) {
+export async function mandarAudio(db: SupabaseClient, conversacionId: string, telefono: string, archivo: { path: string; nombre: string; datos: Buffer }, autor: AutorLibre) {
   const desde = numero();
   return salir(
     db,
@@ -137,7 +141,7 @@ export async function mandarNotaDeVoz(
   conversacionId: string,
   telefono: string,
   audio: { path: string; url: string; mime: string; guion: string },
-  autor: Autor,
+  autor: AutorLibre,
 ) {
   const desde = numero();
   return salir(
@@ -147,5 +151,32 @@ export async function mandarNotaDeVoz(
     { tipo: "audio", texto: null, adjunto: { path: audio.path, mime: audio.mime, nombre: "saludo.ogg" }, transcripcion: audio.guion },
     `Audio: ${audio.guion}`,
     () => enviarAudio(telefono, audio.url, true, desde),
+  );
+}
+
+/**
+ * La propuesta con la plantilla de Meta «propuesta_lista» (plantilla-propuesta.ts): el PDF de
+ * encabezado y el texto que eligió JS. Sale con la ventana de 24 h abierta o cerrada. En la
+ * charla queda como un documento de ABA con el texto de la plantilla abajo, y Tomás lo ve.
+ */
+export async function mandarPropuesta(
+  db: SupabaseClient,
+  conversacionId: string,
+  telefono: string,
+  archivo: { path: string },
+  p: { nombre: string; numero: string; odooAdjunto?: number },
+) {
+  const desde = numero();
+  const { data, error } = await db.storage.from(BUCKET).createSignedUrl(archivo.path, 3600);
+  if (error || !data?.signedUrl) throw new Error(`No se pudo preparar el PDF: ${error?.message ?? "sin URL"}`);
+  const nombreArchivo = archivoPropuesta(p.numero);
+  const texto = textoPropuesta(p.nombre, p.numero);
+  return salir(
+    db,
+    conversacionId,
+    { autor: "plantilla" },
+    { tipo: "document", texto, adjunto: { path: archivo.path, mime: "application/pdf", nombre: nombreArchivo, plantilla: PLANTILLA_PROPUESTA.nombre, ...(p.odooAdjunto ? { odooAdjunto: p.odooAdjunto } : {}) } },
+    `Propuesta ${p.numero} (plantilla)`,
+    () => enviarPlantilla(telefono, PLANTILLA_PROPUESTA, { documento: { link: data.signedUrl, nombre: nombreArchivo }, cuerpo: parametrosPropuesta(p.nombre, p.numero) }, desde),
   );
 }

@@ -11,6 +11,7 @@
 //   · lo que tiene que hacer una persona, una tarea a nombre del técnico.
 
 import { executeKw } from "@/lib/odoo/client";
+import { ETAPA, queHacerAlMandar, type LeadAlMandar, type QueHacerAlMandar } from "./reglas";
 
 const LECTURA = { timeoutMs: 20_000 };
 const ESCRITURA = { timeoutMs: 45_000 };
@@ -176,3 +177,82 @@ export async function cerrarPerdida(leadId: number, nota: string): Promise<void>
   await executeKw("crm.lead", "write", [[leadId], { x_aba_seg_ultimo_resultado: "no_contesto" }], { context: { active_test: false } }, ESCRITURA).catch(() => {});
 }
 const MOTIVO_NO_CONTESTO = 9;
+
+const TAG_SIMPLE = 4;
+
+type LeadEtapa = { id: number; name: string; active: boolean; type: string; stage_id: [number, string] | false; tag_ids: number[]; x_aba_seg_estado: string | false; x_aba_seg_proximo_contacto: string | false };
+
+async function leerLeadEtapa(leadId: number): Promise<LeadEtapa | null> {
+  const [l] = await executeKw<LeadEtapa[]>("crm.lead", "read", [[leadId]], {
+    fields: ["name", "active", "type", "stage_id", "tag_ids", "x_aba_seg_estado", "x_aba_seg_proximo_contacto"],
+    context: { active_test: false },
+  }, LECTURA);
+  return l ?? null;
+}
+
+function paraDecidir(l: LeadEtapa): LeadAlMandar {
+  return {
+    active: l.active,
+    type: l.type,
+    stageId: l.stage_id ? l.stage_id[0] : null,
+    segEstado: l.x_aba_seg_estado,
+    proximo: l.x_aba_seg_proximo_contacto,
+    simple: l.tag_ids.includes(TAG_SIMPLE) || /simple/i.test(l.name),
+  };
+}
+
+/** Lo mismo que la acción de Odoo «Iniciar seguimiento (auto)» (1195), con la fecha que se le pase. */
+async function arrancarSeguimiento(leadId: number, fecha: string): Promise<void> {
+  const [l] = await executeKw<{ x_aba_seg_tipo: string | false }[]>("crm.lead", "read", [[leadId]], { fields: ["x_aba_seg_tipo"] }, LECTURA);
+  await executeKw("crm.lead", "write", [[leadId], {
+    x_aba_seg_estado: "en_curso", x_aba_seg_silencios: 0, x_aba_seg_proximo_contacto: fecha,
+    ...(l?.x_aba_seg_tipo ? {} : { x_aba_seg_tipo: "reciente" }),
+  }], {}, ESCRITURA);
+  const acts = await executeKw<{ id: number }[]>(
+    "mail.activity", "search_read",
+    [[["res_model", "=", "crm.lead"], ["res_id", "=", leadId], ["activity_type_id", "=", TIPO_ACTIVIDAD_SEGUIMIENTO]]],
+    { fields: ["id"] }, LECTURA,
+  );
+  if (acts.length) await executeKw("mail.activity", "write", [acts.map((a) => a.id), { date_deadline: fecha }], {}, ESCRITURA);
+  else await executeKw("crm.lead", "activity_schedule", [[leadId]], { activity_type_id: TIPO_ACTIVIDAD_SEGUIMIENTO, date_deadline: fecha, summary: "Seguimiento propuesta" }, ESCRITURA);
+}
+
+export type AlMandar = { leadId: number | null; hecho: QueHacerAlMandar["accion"]; proximo: string | null; motivo: string | null };
+
+/**
+ * La propuesta salió por WhatsApp (la bandeja o el botón de Odoo; JS, 08/12: «que
+ * automáticamente pase a Propuesta Enviada»): la oportunidad de la orden pasa a «Propuesta
+ * Enviada», Odoo arranca el seguimiento y el primer contacto queda en `primer` (ver
+ * DIAS_PRIMER_SEGUIMIENTO). Deja una nota en la oportunidad. No toca ganadas, frizadas ni perdidas.
+ */
+export async function alMandarLaPropuesta(ordenId: number, ordenNombre: string, primer: string): Promise<AlMandar> {
+  const [o] = await executeKw<{ opportunity_id: [number, string] | false }[]>("sale.order", "read", [[ordenId]], { fields: ["opportunity_id"] }, LECTURA);
+  const leadId = o?.opportunity_id ? o.opportunity_id[0] : null;
+  const lead = leadId ? await leerLeadEtapa(leadId) : null;
+  const que = queHacerAlMandar(lead ? paraDecidir(lead) : null, primer);
+  if (que.accion === "nada" || !leadId) return { leadId, hecho: "nada", proximo: null, motivo: que.accion === "nada" ? que.motivo : null };
+
+  const proximo: string | null = que.proximo;
+  let hecho: QueHacerAlMandar["accion"] = que.accion;
+  if (que.accion === "mover") {
+    // La automatización «Iniciar seguimiento al pasar a Propuesta Enviada» arranca el seguimiento a 2 días.
+    await executeKw("crm.lead", "write", [[leadId], { stage_id: ETAPA.propuestaEnviada }], {}, ESCRITURA);
+    if (proximo) {
+      const despues = await leerLeadEtapa(leadId);
+      const anda = despues?.x_aba_seg_estado === "en_curso" || despues?.x_aba_seg_estado === "en_espera";
+      if (anda) await moverProximo(leadId, proximo);
+      else await arrancarSeguimiento(leadId, proximo);
+    }
+  } else if (que.accion === "arrancar") {
+    await arrancarSeguimiento(leadId, que.proximo);
+  } else {
+    await moverProximo(leadId, que.proximo);
+    hecho = "reprogramar";
+  }
+
+  const cuando = proximo ? ` Primer seguimiento de Tomás: ${ddmm(proximo)}.` : "";
+  const que_paso =
+    hecho === "mover" ? "Pasó a Propuesta Enviada" : hecho === "arrancar" ? "Arrancó el seguimiento" : "Se corrió el próximo seguimiento";
+  await nota(leadId, `<p>📲 Se mandó la propuesta ${esc(ordenNombre)} por WhatsApp. ${que_paso}.${esc(cuando)}</p>`);
+  return { leadId, hecho, proximo, motivo: null };
+}

@@ -91,6 +91,7 @@ import {
 import { PAREJAS_15_10, siguienteEnTurno, tecnicoDeOdoo, type Asignacion } from "./asignacion";
 import { avisarQueLaTiene, nombresDe, personaPorNombre } from "./bandeja";
 import { mandarArchivo, mandarPropuesta, mandarTexto } from "./envio";
+import { marcarPropuestaEnviada } from "./seguimiento/al-mandar";
 import { nombreParaPlantilla } from "./plantilla-propuesta";
 import { conRenderBandeja, type Motivo } from "./facil";
 import { renderBandejaFacil } from "./render-bandeja";
@@ -675,9 +676,10 @@ async function ejecutarPrecio(db: Db, f: Fila, quien: Quien, ctx: Contexto): Pro
       motivo = e instanceof Error ? e.message : String(e);
     }
     if (texto) {
+      const etapa = await etapaDespuesDeMandar(guardado, pasos, avisos);
       await actualizar(db, f.id, { estado: final, pasos: { ...pasos, plantillaEnviada: ahoraIso() }, error: null, texto_enviado: texto, turno_tecnico: turno, resultado: { venta: guardado.venta, avisos } });
       const sigue = await despuesDeDecidir(db, f.conversacion_id, envio.despues, quien);
-      await anotarEvento(db, f.conversacion_id, `Se le mandó la cotización #${f.numero} (${guardado.venta}) con la plantilla de Meta, porque la ventana de 24 h estaba cerrada.${sigue}`);
+      await anotarEvento(db, f.conversacion_id, `Se le mandó la cotización #${f.numero} (${guardado.venta}) con la plantilla de Meta, porque la ventana de 24 h estaba cerrada. ${etapa}${sigue}`);
       return { ok: true, estado: final, venta: guardado.venta, avisos: [...avisos, "La ventana de 24 h estaba cerrada: salió con la plantilla de Meta."] };
     }
     await actualizar(db, f.id, { estado: "falta_plantilla", pasos, error: null, texto_enviado: null, turno_tecnico: turno, resultado: { venta: guardado.venta, avisos } });
@@ -702,13 +704,26 @@ async function ejecutarPrecio(db: Db, f: Fila, quien: Quien, ctx: Contexto): Pro
     return { ok: false, codigo: "error", error: `Quedó en Odoo (${guardado.venta}), pero no salió por WhatsApp: ${mensaje}` };
   }
 
-  // ── 7. Lo que queda: quién, cuándo, cuánto y la racha ──
+  // ── 7. Lo que queda: la etapa en Odoo, quién, cuándo, cuánto y la racha ──
+  const etapa = await etapaDespuesDeMandar(guardado, pasos, avisos);
   await actualizar(db, f.id, { estado: final, pasos, error: null, texto_enviado: envio.texto, turno_tecnico: turno, resultado: { venta: guardado.venta, avisos } });
   const r = await rachaActual(db);
   const corta = f.correccion_tipo && CORTAN_RACHA.has(f.correccion_tipo);
   const sigue = await despuesDeDecidir(db, f.conversacion_id, envio.despues, quien);
-  await anotarEvento(db, f.conversacion_id, `Se le mandó la cotización #${f.numero} (${guardado.venta}) con el PDF · ${corta ? `racha vuelve a 0 de ${r.meta}` : textoRacha(r)}.${sigue}`);
+  await anotarEvento(db, f.conversacion_id, `Se le mandó la cotización #${f.numero} (${guardado.venta}) con el PDF · ${corta ? `racha vuelve a 0 de ${r.meta}` : textoRacha(r)}. ${etapa}${sigue}`);
   return { ok: true, estado: final, venta: guardado.venta, avisos };
+}
+
+/**
+ * La propuesta ya salió: la oportunidad pasa a «Propuesta Enviada» y arranca el seguimiento (JS,
+ * 08/12). Una vez por aprobación (pasos.etapa), y si Odoo falla queda el aviso: no se reintenta.
+ */
+async function etapaDespuesDeMandar(guardado: Guardado, pasos: Record<string, unknown>, avisos: string[]): Promise<string> {
+  if (typeof pasos.etapa === "string") return pasos.etapa;
+  const r = await marcarPropuestaEnviada(guardado.ventaId, guardado.venta);
+  pasos.etapa = r.texto;
+  if (r.error) avisos.push(r.texto);
+  return r.texto;
 }
 
 async function guardarEnOdoo(db: Db, f: Fila, charla: Charla, envio: Envio, quien: Quien, ctx: Contexto, a: Asignacion | null, pasos: Record<string, unknown>): Promise<Guardado> {

@@ -242,3 +242,63 @@ export function fechaParaAgendar(cuando: string | null | undefined, hoy: string,
   if (cuando < sumarDias(hoy, 2) || cuando > sumarDias(hoy, 183)) return null;
   return siguienteDeOficina(cuando, feriados);
 }
+
+// ── La propuesta salió por WhatsApp: la oportunidad pasa a «Propuesta Enviada» (JS, 08/12) ──
+
+/**
+ * El primer seguimiento después de mandar la propuesta por WhatsApp. La automatización de Odoo lo
+ * pone a 2 días, pero la propuesta cuenta como «le escribimos» y frena el seguimiento
+ * DIAS_NUESTRO_RECIENTE días: a los 2 días Tomás la salteaba y la corría 10. Con un día más que
+ * ese freno (la corrida es a las 10 y la propuesta puede salir más tarde), y en día de oficina.
+ */
+export const DIAS_PRIMER_SEGUIMIENTO = DIAS_NUESTRO_RECIENTE + 1;
+
+/** Las etapas del CRM de ABA (crm.stage). */
+export const ETAPA = { propuestaEnviada: 20, negociacion: 21, ganado: 22, frizado: 23 } as const;
+/** New, Calificando, Asignado a Técnico, Visita Técnica, Para presupuestar: antes de mandar la propuesta. */
+export const ETAPAS_ANTES_DE_LA_PROPUESTA = [1, 16, 17, 18, 19];
+
+export type LeadAlMandar = {
+  active: boolean;
+  type: string;
+  stageId: number | null;
+  segEstado: string | false | null;
+  proximo: string | false | null;
+  /** Alquiler simple (etiqueta SIMPLE o «SIMPLE» en el título): Odoo no le arranca seguimiento. */
+  simple: boolean;
+};
+
+export type QueHacerAlMandar =
+  | { accion: "mover"; proximo: string | null }
+  | { accion: "arrancar"; proximo: string }
+  | { accion: "reprogramar"; proximo: string }
+  | { accion: "nada"; motivo: string };
+
+/**
+ * Qué hacer con la oportunidad cuando la propuesta sale por WhatsApp (bandeja u Odoo):
+ * · antes de «Propuesta Enviada» → se mueve (Odoo arranca el seguimiento) y el primer contacto
+ *   pasa a `primer`;
+ * · en «Propuesta Enviada» o «Negociación» con el seguimiento andando → el próximo contacto, como
+ *   temprano `primer` (si ya era después, no se toca);
+ * · ahí mismo sin seguimiento (nunca arrancó o se cerró) → se arranca, como lo haría Odoo;
+ * · ganada, frizada, perdida o archivada → no se toca.
+ */
+export function queHacerAlMandar(l: LeadAlMandar | null, primer: string): QueHacerAlMandar {
+  if (!l) return { accion: "nada", motivo: "la orden no tiene oportunidad en el CRM" };
+  if (!l.active) return { accion: "nada", motivo: "la oportunidad está perdida o archivada" };
+  if (l.type !== "opportunity") return { accion: "nada", motivo: "es un lead, no una oportunidad" };
+  if (l.stageId === ETAPA.ganado) return { accion: "nada", motivo: "la oportunidad ya está ganada" };
+  if (l.stageId === ETAPA.frizado) return { accion: "nada", motivo: "la oportunidad está frizada" };
+  if (l.stageId === null || ETAPAS_ANTES_DE_LA_PROPUESTA.includes(l.stageId)) return { accion: "mover", proximo: l.simple ? null : primer };
+  if (l.stageId !== ETAPA.propuestaEnviada && l.stageId !== ETAPA.negociacion) return { accion: "nada", motivo: "la oportunidad está en una etapa que no se conoce" };
+  if (l.simple) return { accion: "nada", motivo: "es un alquiler simple: no lleva seguimiento" };
+  if (l.segEstado === "en_curso" || l.segEstado === "en_espera") {
+    return l.proximo && l.proximo >= primer ? { accion: "nada", motivo: "ya está en seguimiento, con el próximo contacto más adelante" } : { accion: "reprogramar", proximo: primer };
+  }
+  return { accion: "arrancar", proximo: primer };
+}
+
+/** El primer contacto: DIAS_PRIMER_SEGUIMIENTO días después de hoy, en día de oficina. */
+export function primerSeguimiento(hoy: string, feriados: Feriados): string {
+  return siguienteDeOficina(sumarDias(hoy, DIAS_PRIMER_SEGUIMIENTO), feriados);
+}

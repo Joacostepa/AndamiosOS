@@ -22,6 +22,7 @@ import { numeroClientes, variantesTelefono } from "@/lib/whatsapp/api";
 import { telefonoLegible } from "./vista";
 import { destinatarioDeOrden, esPdfDeOdoo, type ContactoOdoo } from "./destinatario-odoo";
 import { mandarPropuesta, YaSalio } from "./envio";
+import { marcarPropuestaEnviada } from "./seguimiento/al-mandar";
 import { iaClientesActiva } from "./interruptor";
 import { charlaPara, anotarEvento } from "./webhook";
 
@@ -135,10 +136,12 @@ async function enviar(db: SupabaseClient, ordenId: number): Promise<ResultadoEnv
     await deshacer(`No salió la propuesta ${orden.name} que se mandó desde Odoo: ${motivo.slice(0, 300)}`);
     return { ok: false, texto: `No se mandó: ${motivo}.`, conversacionId: charla.id };
   }
-  await anotarEvento(db, charla.id, `Se le mandó la propuesta ${orden.name} desde Odoo (orden de ${vendedor}), con el PDF «${pdf.name}». Si contesta, lo atiende Tomás.`);
+  // 5. La oportunidad pasa a «Propuesta Enviada» y arranca el seguimiento (JS, 08/12).
+  const etapa = await marcarPropuestaEnviada(orden.id, orden.name);
+  await anotarEvento(db, charla.id, `Se le mandó la propuesta ${orden.name} desde Odoo (orden de ${vendedor}), con el PDF «${pdf.name}». Si contesta, lo atiende Tomás. ${etapa.texto}`);
   return {
     ok: true,
-    texto: `Propuesta enviada por WhatsApp al ${telefonoLegible(para.telefono)} (el teléfono ${para.de}), con el PDF «${pdf.name}». Si contesta, lo atiende Tomás en la bandeja de clientes.`,
+    texto: `Propuesta enviada por WhatsApp al ${telefonoLegible(para.telefono)} (el teléfono ${para.de}), con el PDF «${pdf.name}». Si contesta, lo atiende Tomás en la bandeja de clientes. ${etapa.texto}`,
     conversacionId: charla.id,
   };
 }

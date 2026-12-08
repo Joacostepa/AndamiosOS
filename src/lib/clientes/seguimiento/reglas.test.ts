@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  bloqueos, esAcuse, esDiaDeOficina, ultimoDelCliente, fechaParaPosponer, intentoDeHoy, obraDelTitulo, propuestaDelTitulo, proximoContacto,
-  seguimientosSinRespuesta, textoSeguimiento, validarPregunta, type ItemSeguimiento,
+  bloqueos, esAcuse, queHacerAlMandar, primerSeguimiento, DIAS_PRIMER_SEGUIMIENTO, DIAS_NUESTRO_RECIENTE, esDiaDeOficina, ultimoDelCliente, fechaParaPosponer, intentoDeHoy, obraDelTitulo, propuestaDelTitulo, proximoContacto,
+  seguimientosSinRespuesta, textoSeguimiento, validarPregunta, type ItemSeguimiento, type LeadAlMandar,
 } from "./reglas.ts";
 
 const ahora = new Date("2026-12-08T13:00:00Z"); // martes 10 h de Buenos Aires
@@ -147,4 +147,43 @@ test("seguimiento: la presentación del número nuevo (JS, 08/12) cuenta como se
     "Hola Carlos, cómo estás? Te escribo de Andamios Buenos Aires desde nuestro nuevo número para el seguimiento de las propuestas (agendalo así nos encontrás por acá). Por la propuesta de Alberti 1460: Pudieron verla con el consorcio? Quedamos atentos, saludos.");
   const nuevo = { ...seg(20), adjunto: { plantilla: "seguimiento_numero_nuevo" } } as ItemSeguimiento;
   assert.equal(seguimientosSinRespuesta([nuevo, seg(10)]), 2);
+});
+
+// ── La propuesta salió por WhatsApp → «Propuesta Enviada» (JS, 08/12) ──
+
+const lead = (o: Partial<LeadAlMandar> = {}): LeadAlMandar =>
+  ({ active: true, type: "opportunity", stageId: 19, segEstado: false, proximo: false, simple: false, ...o });
+
+test("al mandar la propuesta: antes de Propuesta Enviada, se mueve y el primer contacto va a la fecha", () => {
+  for (const stageId of [1, 16, 17, 18, 19]) assert.deepEqual(queHacerAlMandar(lead({ stageId }), "2026-12-14"), { accion: "mover", proximo: "2026-12-14" });
+  assert.deepEqual(queHacerAlMandar(lead({ stageId: null }), "2026-12-14"), { accion: "mover", proximo: "2026-12-14" });
+  // Alquiler simple: se mueve, pero sin seguimiento (Odoo no se lo arranca).
+  assert.deepEqual(queHacerAlMandar(lead({ simple: true }), "2026-12-14"), { accion: "mover", proximo: null });
+});
+
+test("al mandar la propuesta: ya en Propuesta Enviada o Negociación", () => {
+  // Con seguimiento y el próximo contacto antes: se corre, para que la propuesta no lo frene.
+  assert.deepEqual(queHacerAlMandar(lead({ stageId: 20, segEstado: "en_curso", proximo: "2026-12-10" }), "2026-12-14"), { accion: "reprogramar", proximo: "2026-12-14" });
+  assert.deepEqual(queHacerAlMandar(lead({ stageId: 21, segEstado: "en_espera", proximo: false }), "2026-12-14"), { accion: "reprogramar", proximo: "2026-12-14" });
+  // Con el próximo contacto más adelante: no se toca.
+  assert.equal(queHacerAlMandar(lead({ stageId: 20, segEstado: "en_curso", proximo: "2026-12-20" }), "2026-12-14").accion, "nada");
+  assert.equal(queHacerAlMandar(lead({ stageId: 20, segEstado: "en_curso", proximo: "2026-12-14" }), "2026-12-14").accion, "nada");
+  // Sin seguimiento (nunca arrancó o se cerró): se arranca.
+  assert.deepEqual(queHacerAlMandar(lead({ stageId: 20, segEstado: false }), "2026-12-14"), { accion: "arrancar", proximo: "2026-12-14" });
+  assert.deepEqual(queHacerAlMandar(lead({ stageId: 21, segEstado: "cerrado" }), "2026-12-14"), { accion: "arrancar", proximo: "2026-12-14" });
+  assert.equal(queHacerAlMandar(lead({ stageId: 20, simple: true }), "2026-12-14").accion, "nada");
+});
+
+test("al mandar la propuesta: ganada, frizada, perdida, lead o sin oportunidad no se tocan", () => {
+  for (const l of [lead({ stageId: 22 }), lead({ stageId: 23 }), lead({ active: false }), lead({ type: "lead" }), lead({ stageId: 99 }), null]) {
+    assert.equal(queHacerAlMandar(l, "2026-12-14").accion, "nada");
+  }
+});
+
+test("el primer seguimiento: después del freno de «le escribimos hace poco», en día de oficina", () => {
+  assert.ok(DIAS_PRIMER_SEGUIMIENTO > DIAS_NUESTRO_RECIENTE);
+  assert.equal(primerSeguimiento("2026-12-08", new Set()), "2026-12-14"); // martes → domingo → lunes
+  assert.equal(primerSeguimiento("2026-12-09", new Set()), "2026-12-14"); // miércoles → lunes
+  assert.equal(primerSeguimiento("2026-12-10", new Set()), "2026-12-15"); // jueves → martes
+  assert.equal(primerSeguimiento("2026-12-10", new Set(["2026-12-15"])), "2026-12-16");
 });

@@ -10,7 +10,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { esTablaFaltante } from "./supabase.ts";
 import { esDeSocios, filtrarReservado } from "./reservado.ts";
 import { DEF } from "./diccionario.ts";
-import type { Cifra, PantallaId, ResultadoPantalla } from "./tipos.ts";
+import { esPantallaReservada, type Cifra, type PantallaId, type ResultadoPantalla } from "./tipos.ts";
 
 const TABLA = "direccion_snapshots";
 
@@ -47,7 +47,7 @@ type FilaSnapshot = {
  * leer retiros consultando la tabla directo.
  */
 export function filasDeSnapshot(r: ResultadoPantalla, periodo: string | null = null): FilaSnapshot[] {
-  const reservadaPantalla = r.pantalla === "socios";
+  const reservadaPantalla = esPantallaReservada(r.pantalla);
   const fila = (detalle: unknown, reservado: boolean): FilaSnapshot => ({
     tomado_at: r.lectura.tomadoAt, pantalla: r.pantalla, kpi_id: "*", periodo, valor_ars: null, valor_usd: null, detalle, confianza: null, reservado,
   });

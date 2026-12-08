@@ -18,7 +18,7 @@ import { EscrituraProhibidaError, motivoPublico, OdooError } from "./odoo-lectur
 import { filtrarReservado } from "./reservado.ts";
 import { accionesQueInvalidan, inicioDiaBA, ultimoSnapshot } from "./snapshot.ts";
 import { esTablaFaltante } from "./supabase.ts";
-import { PANTALLAS_IDS, type PantallaId, type RespuestaPantalla, type ResultadoPantalla, type TcDia } from "./tipos.ts";
+import { esPantallaReservada, PANTALLAS_IDS, type PantallaId, type RespuestaPantalla, type ResultadoPantalla, type TcDia } from "./tipos.ts";
 
 // ─── Dólar ─────────────────────────────────────────────────────────────────────────────
 
@@ -113,13 +113,13 @@ function mensajeOdoo(e: unknown): string {
 /**
  * Una pantalla para quien mira: en vivo (cacheada); si Odoo no responde, el último snapshot
  * con la banda; si tampoco hay snapshot, el estado vacío. Recorta lo reservado.
- * La pantalla "socios" sin `conSocios` no se calcula ni se lee: tira.
+ * Una pantalla reservada (Socios, Equipo) sin `conSocios` no se calcula ni se lee: tira.
  */
 export async function obtenerPantalla<D = unknown>(
   p: PantallaId,
   opts: { conSocios: boolean; params?: Record<string, string> },
 ): Promise<RespuestaPantalla<D>> {
-  if (p === "socios" && !opts.conSocios) throw new Error("Dirección: la pantalla Socios exige direccion-socios.");
+  if (esPantallaReservada(p) && !opts.conSocios) throw new Error(`Dirección: la pantalla ${p} exige direccion-socios.`);
   const params = opts.params ?? {};
   try {
     const r = await resultadoCrudo(p, params);

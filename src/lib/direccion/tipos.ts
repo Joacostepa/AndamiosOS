@@ -11,8 +11,16 @@
 //
 // Sin imports a propósito: lo leen los tests de node (strip-types) y los componentes.
 
-export type PantallaId = "semana" | "caja" | "ventas" | "cobranzas" | "calle" | "socios" | "datos";
-export const PANTALLAS_IDS: readonly PantallaId[] = ["semana", "caja", "ventas", "cobranzas", "calle", "socios", "datos"];
+export type PantallaId = "semana" | "caja" | "ventas" | "cobranzas" | "calle" | "equipo" | "socios" | "datos";
+export const PANTALLAS_IDS: readonly PantallaId[] = ["semana", "caja", "ventas", "cobranzas", "calle", "equipo", "socios", "datos"];
+
+/**
+ * Pantallas enteras sólo con direccion-socios: no se calculan, no se leen y no se muestran
+ * sin el permiso. Socios (retiros) y Equipo (el trabajo de cada persona de la oficina: lo ven
+ * los cuatro que hoy tienen Socios, decisión de JS del 08/12/2026).
+ */
+export const PANTALLAS_RESERVADAS: readonly PantallaId[] = ["equipo", "socios"];
+export const esPantallaReservada = (p: PantallaId): boolean => PANTALLAS_RESERVADAS.includes(p);
 
 export type Moneda = "USD" | "ARS";
 

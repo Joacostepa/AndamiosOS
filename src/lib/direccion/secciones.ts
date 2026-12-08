@@ -1,4 +1,4 @@
-// Las 7 secciones de Dirección (diseno.md §2.1): ruta, pestaña, pregunta del encabezado.
+// Las secciones de Dirección (diseno.md §2.1): ruta, pestaña, pregunta del encabezado.
 // Puro: lo usan el layout, las pestañas, la barra inferior y los tests.
 
 import type { PantallaId } from "./tipos.ts";
@@ -24,13 +24,14 @@ export const SECCIONES: readonly Seccion[] = [
   { id: "ventas", href: "/direccion/ventas", titulo: "Ventas", corto: "Ventas", pregunta: "¿Facturamos y ganamos?" },
   { id: "cobranzas", href: "/direccion/cobranzas", titulo: "Cobranzas", corto: "Cobranzas", pregunta: "¿Quién nos debe?", fotoDeHoy: true },
   { id: "calle", href: "/direccion/calle", titulo: "En la calle", corto: "En la calle", pregunta: "¿Qué está en la calle?", fotoDeHoy: true },
+  { id: "equipo", href: "/direccion/equipo", titulo: "Equipo", corto: "Equipo", pregunta: "¿Cómo viene la oficina comercial?", socios: true },
   { id: "socios", href: "/direccion/socios", titulo: "Socios", corto: "Socios", pregunta: "¿Cuánto retiramos?", socios: true },
   { id: "datos", href: "/direccion/datos", titulo: "Datos", corto: "Datos", pregunta: "Datos y definiciones" },
 ];
 
 /** La barra inferior del celular: 4 destinos + "Más" (§7.8). */
 export const BARRA_INFERIOR: readonly PantallaId[] = ["semana", "caja", "cobranzas", "ventas"];
-export const EN_MAS: readonly PantallaId[] = ["calle", "socios", "datos"];
+export const EN_MAS: readonly PantallaId[] = ["calle", "equipo", "socios", "datos"];
 
 export const seccionesVisibles = (conSocios: boolean): Seccion[] => SECCIONES.filter((s) => !s.socios || conSocios);
 

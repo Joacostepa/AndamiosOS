@@ -11,12 +11,12 @@ import { exigirDireccionApi, exigirSociosApi, type SesionDireccion } from "@/lib
 import { obtenerPantalla } from "@/lib/direccion/servidor";
 import { esSinPermiso, esTablaFaltante, MENSAJE_TABLA_FALTANTE } from "@/lib/direccion/supabase";
 import { EscrituraProhibidaError, motivoPublico, OdooError } from "@/lib/direccion/odoo-lectura";
-import type { PantallaId } from "@/lib/direccion/tipos";
+import { esPantallaReservada, type PantallaId } from "@/lib/direccion/tipos";
 import { paramsDe } from "@/lib/direccion/params";
 
 /** GET de una pantalla: permisos, cálculo cacheado, recorte de lo reservado. */
 export async function respuestaPantalla(p: PantallaId, req: NextRequest): Promise<NextResponse> {
-  const s = p === "socios" ? await exigirSociosApi() : await exigirDireccionApi();
+  const s = esPantallaReservada(p) ? await exigirSociosApi() : await exigirDireccionApi();
   if (s instanceof NextResponse) return s;
   try {
     const r = await obtenerPantalla(p, { conSocios: s.conSocios, params: paramsDe(p, req.nextUrl.searchParams) });

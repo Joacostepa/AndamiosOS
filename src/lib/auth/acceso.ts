@@ -216,6 +216,8 @@ const APIS: Record<string, readonly ModuloId[]> = {
   // lo de socios no puede depender de una sola puerta.
   "/api/direccion": ["direccion"],
   "/api/direccion/socios": ["direccion-socios"],
+  // Equipo (el trabajo de cada persona de la oficina): sólo con Socios, como la pantalla.
+  "/api/direccion/equipo": ["direccion-socios"],
   // La bandeja de Sistemas. Las rutas repiten exigirModulo(["sistemas"], "editar"), también
   // en los GET: con «ver» no se ve nada (src/app/api/sistemas/_comun.ts).
   "/api/sistemas/revision": ["sistemas"],

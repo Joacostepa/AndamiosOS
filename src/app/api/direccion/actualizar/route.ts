@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { exigirDireccionApi } from "@/lib/direccion/permisos-servidor";
 import { controlarActualizacion, invalidarPantalla } from "@/lib/direccion/cache";
-import { PANTALLAS_IDS, type PantallaId } from "@/lib/direccion/tipos";
+import { esPantallaReservada, PANTALLAS_IDS, type PantallaId } from "@/lib/direccion/tipos";
 
 // POST /api/direccion/actualizar?pantalla=caja — "Actualizar ahora" (⟳ del encabezado).
 //
@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
   if (s instanceof NextResponse) return s;
   const p = req.nextUrl.searchParams.get("pantalla") as PantallaId | null;
   if (!p || !PANTALLAS_IDS.includes(p)) return NextResponse.json({ error: "Falta la pantalla." }, { status: 400 });
-  if (p === "socios" && !s.conSocios) return NextResponse.json({ error: "No tenés acceso a esa sección." }, { status: 403 });
+  if (esPantallaReservada(p) && !s.conSocios) return NextResponse.json({ error: "No tenés acceso a esa sección." }, { status: 403 });
   const r = await controlarActualizacion(createAdminClient(), s.userId, p);
   if (!r.ok) return NextResponse.json({ error: r.mensaje, esperarSeg: r.esperarSeg }, { status: 429 });
   invalidarPantalla(p);

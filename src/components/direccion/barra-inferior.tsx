@@ -6,7 +6,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { usePathname } from "next/navigation";
-import { BookOpen, CalendarDays, ChartColumn, ChevronRight, Ellipsis, Lock, Truck, Users, Wallet, type LucideIcon } from "lucide-react";
+import { BookOpen, CalendarDays, ChartColumn, ChevronRight, Ellipsis, Lock, Truck, UserCheck, Users, Wallet, type LucideIcon } from "lucide-react";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { BARRA_INFERIOR, EN_MAS, SECCIONES, seccionDeRuta } from "@/lib/direccion/secciones";
 import type { PantallaId } from "@/lib/direccion/tipos";
@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { useDireccion, useQueryMoneda } from "./contexto";
 
 const ICONO: Record<PantallaId, LucideIcon> = {
-  semana: CalendarDays, caja: Wallet, ventas: ChartColumn, cobranzas: Users, calle: Truck, socios: Lock, datos: BookOpen,
+  semana: CalendarDays, caja: Wallet, ventas: ChartColumn, cobranzas: Users, calle: Truck, equipo: UserCheck, socios: Lock, datos: BookOpen,
 };
 
 export function BarraInferior() {

@@ -15,6 +15,7 @@ export type AccionAuditoria =
   // Dar o sacar Planificación · Autorizar guardias, el "solo JS" del candado de las guardias
   // (src/lib/auth/explicitos-servidor.ts; CHECK en 20261018100002).
   | "permiso_guardias"
+  | "abrir_equipo"
   | `actualizar:${string}`;
 
 export async function registrarAuditoria(usuario: string, accion: AccionAuditoria, detalle: Record<string, unknown> = {}): Promise<void> {

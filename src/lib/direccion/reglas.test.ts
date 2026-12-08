@@ -28,7 +28,7 @@ test("Actualizar ahora: como mucho una vez cada 5 minutos", () => {
 test("tags: La semana relee todo; otra pantalla, ella y La semana", () => {
   assert.equal(tagPantalla("caja"), "direccion:caja");
   assert.deepEqual(tagsAInvalidar("caja"), ["direccion:caja", "direccion:semana"]);
-  assert.equal(tagsAInvalidar("semana").length, 8);
+  assert.equal(tagsAInvalidar("semana").length, 9);
   assert.equal(claveParams({ vs: "anterior", g: "mes", p: "2026-10", x: "" }), "g=mes&p=2026-10&vs=anterior");
 });
 
@@ -88,16 +88,18 @@ test("diccionario: ids únicos, polaridad y metas sin semáforo inventado", () =
   for (const d of DICC) assert.doesNotMatch(`${d.para} ${d.calc} ${d.ojo} ${d.motivo}`, /ARS \d|USD \d|\d+ (obras|contratos|órdenes)/, d.id);
 });
 
-test("secciones: Socios sólo con permiso y la ruta más larga gana", () => {
-  assert.equal(SECCIONES.length, 7);
+test("secciones: Socios y Equipo sólo con permiso y la ruta más larga gana", () => {
+  assert.equal(SECCIONES.length, 8);
   assert.equal(seccionesVisibles(false).some((s) => s.id === "socios"), false);
-  assert.equal(seccionesVisibles(true).length, 7);
+  assert.equal(seccionesVisibles(false).some((s) => s.id === "equipo"), false);
+  assert.equal(seccionesVisibles(true).length, 8);
+  assert.equal(seccionDeRuta("/direccion/equipo").id, "equipo");
   assert.equal(seccionDeRuta("/direccion").id, "semana");
   assert.equal(seccionDeRuta("/direccion/caja").id, "caja");
   assert.equal(seccionDeRuta("/direccion/socios/algo").id, "socios");
 });
 
-test("snapshot: una fila '*' y una por cifra; Socios entero reservado", () => {
+test("snapshot: una fila '*' y una por cifra; Socios y Equipo enteros reservados", () => {
   const r: ResultadoPantalla = {
     pantalla: "caja", tc: { valor: 1000, fecha: "2026-10-15" }, avisos: [], detalle: null,
     lectura: { tomadoAt: "2026-10-15T07:30:00Z", fuente: "vivo" },
@@ -111,6 +113,7 @@ test("snapshot: una fila '*' y una por cifra; Socios entero reservado", () => {
   assert.equal(f[1].valor_usd, 2000);
   assert.equal(f[2].valor_ars, null, "sin dato se guarda como null, no 0");
   assert.equal(filasDeSnapshot({ ...r, pantalla: "socios" }).every((x) => x.reservado), true);
+  assert.equal(filasDeSnapshot({ ...r, pantalla: "equipo" }).every((x) => x.reservado), true, "Equipo entero reservado");
 });
 
 test("variantes: iguales van una vez; distintas, la de socios reservada y la pública soloSinSocios", () => {

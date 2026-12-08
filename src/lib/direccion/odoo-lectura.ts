@@ -132,6 +132,32 @@ export async function searchReadTodo<T = Record<string, unknown>>(
 }
 
 /**
+ * search_read paginado por id (id > último leído) hasta una página vacía. Para mail.message
+ * y mail.tracking.value: Odoo filtra los permisos DESPUÉS del `limit`, así que una página
+ * puede venir incompleta aunque falten filas, y searchReadTodo cortaría ahí (relevamiento
+ * de Equipo, §5: con 8 semanas de mensajes devolvía 1.990 de unos 6.000).
+ */
+export async function searchReadPorId<T extends { id: number }>(
+  modelo: string,
+  dominio: Dominio,
+  campos: string[],
+  opts: { pagina?: number; tope?: number } = {},
+): Promise<T[]> {
+  const pagina = opts.pagina ?? 2000;
+  const tope = opts.tope ?? 50_000;
+  const salida: T[] = [];
+  let ultimo = 0;
+  while (salida.length < tope) {
+    const filas = await searchRead<T>(modelo, [...dominio, ["id", ">", ultimo]], campos.includes("id") ? campos : [...campos, "id"], { order: "id asc", limit: pagina });
+    if (!filas.length) return salida;
+    salida.push(...filas);
+    ultimo = filas[filas.length - 1].id;
+  }
+  console.warn(`[direccion] ${modelo}: se llegó al tope de ${tope} filas; faltan datos`);
+  return salida;
+}
+
+/**
  * Link de sólo lectura a un registro ("↗ Odoo"): {ODOO_URL}/odoo/{modelo}/{id}.
  * Lo arma el servidor (ODOO_URL no llega al navegador). No es una llamada a Odoo.
  */

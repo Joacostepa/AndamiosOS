@@ -76,7 +76,7 @@ export type DetalleSemana = {
 };
 
 export const NOMBRE_AREA: Record<PantallaId, string> = {
-  semana: "La semana", caja: "Caja", ventas: "Ventas", cobranzas: "Cobranzas", calle: "En la calle", socios: "Socios", datos: "Datos",
+  semana: "La semana", caja: "Caja", ventas: "Ventas", cobranzas: "Cobranzas", calle: "En la calle", equipo: "Equipo", socios: "Socios", datos: "Datos",
 };
 
 const motivoArea = (p: PantallaId, motivo: string) => `No pudimos leer ${NOMBRE_AREA[p]}: ${motivo}`;

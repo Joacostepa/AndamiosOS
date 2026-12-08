@@ -242,7 +242,7 @@ export async function adjuntarPdf(ordenId: number, nombre: string, pdf: Buffer):
 
 /** Nota interna en el chatter de la orden (no le llega al cliente). */
 export async function notaInterna(ordenId: number, html: string): Promise<void> {
-  await executeKw("sale.order", "message_post", [[ordenId]], { body: html, message_type: "comment", subtype_xmlid: "mail.mt_note" }, ESCRITURA);
+  await executeKw("sale.order", "message_post", [[ordenId]], { body: html, body_is_html: true, message_type: "comment", subtype_xmlid: "mail.mt_note" }, ESCRITURA);
 }
 
 /**

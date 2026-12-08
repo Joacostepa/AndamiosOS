@@ -37,7 +37,7 @@ export type ResultadoEnvioOdoo = { ok: boolean; texto: string; conversacionId?: 
 const escapar = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 async function nota(ordenId: number, html: string): Promise<void> {
-  await executeKw("sale.order", "message_post", [[ordenId]], { body: html, message_type: "comment", subtype_xmlid: "mail.mt_note" }, ESCRITURA);
+  await executeKw("sale.order", "message_post", [[ordenId]], { body: html, body_is_html: true, message_type: "comment", subtype_xmlid: "mail.mt_note" }, ESCRITURA);
 }
 
 /** Manda la propuesta de la orden y deja la nota en Odoo. No tira: el resultado va en la nota. */
@@ -138,7 +138,7 @@ async function enviar(db: SupabaseClient, ordenId: number): Promise<ResultadoEnv
   await anotarEvento(db, charla.id, `Se le mandó la propuesta ${orden.name} desde Odoo (orden de ${vendedor}), con el PDF «${pdf.name}». Si contesta, lo atiende Tomás.`);
   return {
     ok: true,
-    texto: `Propuesta enviada por WhatsApp al ${telefonoLegible(para.telefono)} (el teléfono de ${para.de}), con el PDF «${pdf.name}». Si contesta, lo atiende Tomás en la bandeja de clientes.`,
+    texto: `Propuesta enviada por WhatsApp al ${telefonoLegible(para.telefono)} (el teléfono ${para.de}), con el PDF «${pdf.name}». Si contesta, lo atiende Tomás en la bandeja de clientes.`,
     conversacionId: charla.id,
   };
 }

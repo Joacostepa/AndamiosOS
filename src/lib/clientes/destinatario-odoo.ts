@@ -21,15 +21,15 @@ export function destinatarioDeOrden(o: {
 
   const delBorrador = tel(o.borrador?.celular);
   if (delBorrador) {
-    return { telefono: delBorrador, nombre: nombreParaPlantilla([o.borrador?.contacto, o.cliente.name], { esEmpresa: !o.borrador?.contacto && esEmpresa }), de: "el presupuesto de AndamiosOS" };
+    return { telefono: delBorrador, nombre: nombreParaPlantilla([o.borrador?.contacto, o.cliente.name], { esEmpresa: !o.borrador?.contacto && esEmpresa }), de: "del presupuesto de AndamiosOS" };
   }
   const delCliente = tel(o.cliente.phone);
   if (delCliente) {
-    return { telefono: delCliente, nombre: nombreParaPlantilla([o.borrador?.contacto, o.cliente.name], { esEmpresa: !o.borrador?.contacto && esEmpresa }), de: "el cliente de la orden" };
+    return { telefono: delCliente, nombre: nombreParaPlantilla([o.borrador?.contacto, o.cliente.name], { esEmpresa: !o.borrador?.contacto && esEmpresa }), de: "del cliente de la orden" };
   }
   for (const c of o.contactos) {
     const t = tel(c.phone);
-    if (t) return { telefono: t, nombre: nombreParaPlantilla([c.name, o.cliente.name]), de: `el contacto ${c.name ?? ""}`.trim() };
+    if (t) return { telefono: t, nombre: nombreParaPlantilla([c.name, o.cliente.name]), de: `de su contacto ${c.name ?? ""}`.trim() };
   }
   return null;
 }

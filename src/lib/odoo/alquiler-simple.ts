@@ -920,7 +920,7 @@ export async function crearOrdenAlquilerSimple(d: DatosOrdenAlquilerSimple): Pro
     avisos.push(`Odoo calculó un neto de ${o.amount_untaxed} y las líneas suman ${armado.neto}: revisá la orden antes de mandarla.`);
   }
   if (creada && d.notaInterna?.trim()) {
-    await executeKw("sale.order", "message_post", [[id]], { body: d.notaInterna, message_type: "comment", subtype_xmlid: "mail.mt_note" }, ESCRITURA);
+    await executeKw("sale.order", "message_post", [[id]], { body: d.notaInterna, body_is_html: true, message_type: "comment", subtype_xmlid: "mail.mt_note" }, ESCRITURA);
   }
   return { id, nombre: o.name, estado: o.state, neto: o.amount_untaxed, creada, intacta: false, avisos };
 }

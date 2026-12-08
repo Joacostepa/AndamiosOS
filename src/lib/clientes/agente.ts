@@ -30,7 +30,7 @@ import { entregaDelPresupuesto } from "./aprobacion-alquiler";
 import { leerFicha, type FichaSofia, type PresupuestoAlquiler, type ResultadoFleteAlquiler, type ServiciosSofia } from "./herramientas";
 import { atenderCharla, type ArchivoModelo, type CharlaSofia, type DepsSofia, type FilaHistoria, type ItemNuevo, type RepoSofia, type ResultadoTurno } from "./turno";
 import { enBuenosAires } from "./horario";
-import { crearTarea, registrarRespuesta } from "./seguimiento/odoo";
+import { crearTarea, registrarRespuesta, sigueEnSeguimiento } from "./seguimiento/odoo";
 import { PLANTILLA_SEGUIMIENTO, propuestaDelTitulo, proximoContacto } from "./seguimiento/reglas";
 import { mandarNotaDeVoz, mandarTexto } from "./envio";
 import { audioSaludo } from "./voz";
@@ -505,30 +505,54 @@ export function serviciosSofia(db: SupabaseClient, charla: CharlaSofia): Servici
       ]).catch((e) => console.error("[sofia] aviso al equipo", e));
     },
     async agendarSeguimiento(p) {
-      // Las oportunidades del último seguimiento que salió en esta charla (de los últimos 60 días).
-      const { data } = await db
+      // El último seguimiento que le llegó en esta charla (de los últimos 30 días).
+      const { data: fila } = await db
         .from("cli_hilo")
-        .select("adjunto, momento")
+        .select("id, adjunto, momento")
         .eq("conversacion_id", charla.id)
         .eq("autor", "plantilla")
         .eq("adjunto->>plantilla", PLANTILLA_SEGUIMIENTO.nombre)
         .neq("estado", "error")
-        .gte("momento", new Date(Date.now() - 60 * 86_400_000).toISOString())
+        .gte("momento", new Date(Date.now() - 30 * 86_400_000).toISOString())
         .order("momento", { ascending: false })
         .limit(1)
         .maybeSingle();
-      const adj = (data?.adjunto ?? null) as { leads?: number[]; lead?: number } | null;
+      const adj = (fila?.adjunto ?? null) as { leads?: number[]; lead?: number; agendado?: Record<string, { resultado: string; fecha: string | null }> } | null;
       const leads = adj?.leads?.length ? adj.leads : adj?.lead ? [adj.lead] : [];
-      if (!leads.length) return { ok: false, motivo: "Esta charla no tiene una propuesta en seguimiento: no hace falta agendar nada. Seguí con la charla." };
+      if (!fila || !leads.length) return { ok: false, motivo: "Esta charla no tiene una propuesta en seguimiento: no hace falta agendar nada. Seguí con la charla." };
+      // Si después del seguimiento le escribió alguien del equipo o le llegó otra propuesta, la
+      // charla siguió por otro lado: no se toca la oportunidad vieja (revisión 08/12).
+      const { count: despues } = await db
+        .from("cli_hilo")
+        .select("id", { count: "exact", head: true })
+        .eq("conversacion_id", charla.id)
+        .eq("direccion", "saliente")
+        .gt("momento", fila.momento as string)
+        .or("autor.eq.persona,and(autor.eq.plantilla,adjunto->>plantilla.eq.propuesta_lista)");
+      if (despues) return { ok: false, motivo: "Después del seguimiento la charla siguió con alguien del equipo o con otra propuesta: no hace falta agendar. Seguí con la charla." };
+
       const cierra = p.resultado === "eligio_a_otro" || p.resultado === "no_sigue";
       const fecha = p.fecha ?? proximoContacto(hoy, 10, new Set(await feriados()));
       const nota = `Respondió por WhatsApp (Tomás): ${p.loQueDijo}`;
+      const agendado = { ...(adj?.agendado ?? {}) };
       const propuestas: string[] = [];
-      for (const [i, id] of leads.entries()) {
+      let hechos = 0;
+      let iguales = 0;
+      for (const id of leads) {
+        const previo = agendado[String(id)];
+        // Una sola vez por respuesta: si ya quedó así, no se registra de nuevo (sin notas repetidas).
+        if (previo && previo.resultado === p.resultado && previo.fecha === p.fecha) {
+          iguales++;
+          continue;
+        }
+        if (!(await sigueEnSeguimiento(id))) continue;
         const r = await registrarRespuesta(id, { resultado: p.resultado, fecha, nota });
+        agendado[String(id)] = { resultado: p.resultado, fecha: p.fecha };
+        // Lo hecho queda en la fila del seguimiento: si algo falla después, un reintento no lo repite.
+        await db.from("cli_hilo").update({ adjunto: { ...adj, agendado } }).eq("id", fila.id as string);
         const s0 = propuestaDelTitulo(r.nombre);
         if (s0) propuestas.push(s0);
-        if (cierra && i === 0) {
+        if (cierra && hechos === 0) {
           await crearTarea(id, {
             resumen: `${s0 ? `${s0}: ` : ""}${p.resultado === "eligio_a_otro" ? "eligió a otro" : "no sigue"}. Ver si se marca perdida`,
             detalle: `Lo que dijo el cliente por WhatsApp: ${p.loQueDijo}`,
@@ -536,6 +560,10 @@ export function serviciosSofia(db: SupabaseClient, charla: CharlaSofia): Servici
             usuarioId: r.vendedor,
           });
         }
+        hechos++;
+      }
+      if (!hechos) {
+        return { ok: false, motivo: iguales ? "Ya quedó agendado así: no hace falta repetirlo." : "Esa propuesta ya no está en seguimiento en Odoo (se cerró o se ganó): no hace falta agendar. Seguí con la charla." };
       }
       await anotarEvento(db, charla.id, cierra
         ? `El cliente contestó el seguimiento: ${p.loQueDijo}. Tomás lo registró en Odoo y dejó una tarea para ver si se cierra.`

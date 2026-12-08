@@ -165,11 +165,11 @@ async function unGrupo(
 
   // Salió un seguimiento pero Odoo no lo registró (la oportunidad sigue vencida desde ese día):
   // se registra ahora, en vez de saltearla con una nota falsa (revisión 08/12).
-  const sinRegistrar = g.leads.filter((l) => items.some((it) => esSeguimiento(it) && it.estado !== "error" && Array.isArray(it.adjunto?.leads) && (it.adjunto.leads as number[]).includes(l.id) && typeof it.adjunto.fecha === "string" && l.x_aba_seg_proximo_contacto && it.adjunto.fecha >= l.x_aba_seg_proximo_contacto));
+  const sinRegistrar = g.leads.filter((l) => items.some((it) => esSeguimiento(it) && it.estado !== "error" && Array.isArray(it.adjunto?.leads) && (it.adjunto.leads as number[]).includes(l.id) && typeof it.adjunto.fecha === "string" && it.adjunto.fecha < c.hoy && l.x_aba_seg_proximo_contacto && it.adjunto.fecha >= l.x_aba_seg_proximo_contacto));
   if (sinRegistrar.length) {
     const out: FilaSeguimiento[] = [];
     for (const l of sinRegistrar) {
-      const ultimo = items.filter((it) => esSeguimiento(it) && (it.adjunto?.leads as number[] | undefined)?.includes(l.id)).at(-1)!;
+      const ultimo = items.filter((it) => esSeguimiento(it) && it.estado !== "error" && (it.adjunto?.leads as number[] | undefined)?.includes(l.id)).at(-1)!;
       const proximo = proximoContacto(String(ultimo.adjunto!.fecha), DIAS_DESPUES_DE_ESCRIBIR, c.feriados);
       if (!c.simular) await registrarEnviado(l.id, { texto: ultimo.texto ?? "", resumen: "Se registra el seguimiento que salió y no había quedado en Odoo.", proximo });
       out.push(filaDe(l, { resultado: c.simular ? "simulado_envio" : "enviado", motivo: "registro pendiente de un seguimiento que ya había salido", proximo }));
@@ -180,7 +180,10 @@ async function unGrupo(
 
   const notasOdoo = notasPorLead.flat();
   const seguimientosOdoo = notasOdoo.filter((n) => /mensaje de seguimiento enviado/i.test(n.texto)).map((n) => `${n.fecha.replace(" ", "T")}:00Z`);
-  const bloqueos = calcularBloqueos({ hilo: items, optOut: !!charla.opt_out, tarjetasPendientes: tarjetas ?? 0, ahora: c.ahora, estadoCharla: charla.estado, seguimientosOdoo });
+  // ¿La fecha de hoy la acordó Tomás con el cliente después de su última respuesta?
+  const ultimoEntrante = items.filter((it) => it.direccion === "entrante" && it.estado !== "error").at(-1)?.momento ?? null;
+  const fechaAcordada = !!ultimoEntrante && notasOdoo.some((n) => /Respondió por WhatsApp \(Tomás\)/.test(n.texto) && `${n.fecha.replace(" ", "T")}:00Z` >= ultimoEntrante.slice(0, 16));
+  const bloqueos = calcularBloqueos({ hilo: items, optOut: !!charla.opt_out, tarjetasPendientes: tarjetas ?? 0, ahora: c.ahora, estadoCharla: charla.estado, seguimientosOdoo, fechaAcordada });
   const ficha = leerFicha(charla.ficha, charla.telefono);
   // La obra de la oportunidad, no la de la charla (que puede ser de otro pedido más nuevo).
   const obras = [...new Set(g.leads.map((l) => obraDelTitulo(l.name)).filter((x): x is string => !!x))];
@@ -213,6 +216,8 @@ async function unGrupo(
       await anotarEvento(db, charla.id, `No salió el seguimiento de la propuesta: ${m.slice(0, 200)}`).catch(() => {});
       return g.leads.map((l) => filaDe(l, { ...base, resultado: "error", error: `No salió: ${m}` }));
     }
+    // Si contesta, Tomás no lo saluda como a un cliente nuevo (revisión 08/12).
+    await db.from("cli_conversaciones").update({ ia_saludo_at: new Date().toISOString() }).eq("id", charla.id).is("ia_saludo_at", null).then(() => {}, () => {});
     await anotarEvento(db, charla.id, `Tomás le hizo el seguimiento de ${g.leads.length > 1 ? `${g.leads.length} propuestas` : "la propuesta"} (Odoo ${g.leads.map((l) => l.id).join(", ")}). Próximo contacto: ${proximo.slice(8, 10)}/${proximo.slice(5, 7)}.`).catch(() => {});
     const out: FilaSeguimiento[] = [];
     for (const l of g.leads) {

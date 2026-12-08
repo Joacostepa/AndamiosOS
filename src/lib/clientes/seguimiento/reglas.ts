@@ -86,7 +86,7 @@ function vigentes(hilo: ItemSeguimiento[]): ItemSeguimiento[] {
 }
 
 /** Un pedido o una duda: con «?» o con estas palabras («mandame», «necesito», «no nos llegó»…). */
-const PIDE = /\?|\b(mand[aá]me|mand[aá]nos|pas[aá]me|pas[aá]nos|necesit|quiero|quisiera|queremos|cotiz[aá]|agreg[aá]|cambi[aá]|podr[ií]as|podr[ií]an|pod[eé]s|me falt|nos falt|no (me|nos) (lleg|mand)|incluy|cu[aá]nto (sale|cuesta|es|ser[ií]a)|precio|costo)/i;
+const PIDE = /\?|^\[(foto|archivo|audio)|\b(mand[aá]me|mand[aá]nos|envi[aá]me|envi[aá]nos|pas[aá]me|pas[aá]nos|pas[aá]s|decime|dec[ií]s|me confirm|confirm[aá]s|ten[eé]s|necesit|quiero|quisiera|queremos|cotiz[aá]|agreg[aá]|cambi[aá]|podr[ií]as|podr[ií]an|pod[eé]s|me falt|nos falt|no (me|nos) (lleg|mand)|incluy|cu[aá]nto (sale|cuesta|es|ser[ií]a)|precio|costo)/i;
 
 /**
  * ¿El cliente pide algo? Si no (un «👍», «gracias», «feliz noche», «te aviso cuando tenga la
@@ -119,8 +119,12 @@ export function ultimoDelCliente(hilo: ItemSeguimiento[]): string[] {
   const mensajes = vigentes(hilo).filter((it) => it.direccion !== "evento");
   const out: string[] = [];
   for (let i = mensajes.length - 1; i >= 0 && mensajes[i].direccion === "entrante"; i--) {
-    const t = (mensajes[i].transcripcion || mensajes[i].texto || "").trim();
-    if (t) out.unshift(t);
+    const it = mensajes[i];
+    const t = (it.transcripcion || it.texto || "").trim();
+    // Una foto, un plano, un PDF o un audio sin transcribir que nadie miró cuenta como pedido
+    // (revisión 08/12: antes no frenaba y le llegaba «Pudiste verla?»).
+    if (it.tipo === "image" || it.tipo === "document" || it.tipo === "video" || (it.tipo === "audio" && !it.transcripcion)) out.unshift(`[${it.tipo === "audio" ? "audio" : it.tipo === "image" ? "foto" : "archivo"}]${t ? ` ${t}` : ""}`);
+    else if (t) out.unshift(t);
   }
   return out;
 }
@@ -134,6 +138,11 @@ export function bloqueos(o: {
   estadoCharla?: string | null;
   /** Fechas (ISO) de los «Mensaje de seguimiento enviado» que registró alguien en Odoo. */
   seguimientosOdoo?: string[];
+  /**
+   * Tomás agendó esta fecha con el cliente después de su última respuesta (agendar_seguimiento):
+   * no se saltea por «escribió hace poco» ni «le escribimos hace poco» (revisión 08/12).
+   */
+  fechaAcordada?: boolean;
 }): Bloqueo[] {
   const b: Bloqueo[] = [];
   const t = o.ahora.getTime();
@@ -143,8 +152,8 @@ export function bloqueos(o: {
   const ultimoNuestro = mensajes.filter((it) => it.direccion === "saliente").at(-1);
   if (o.optOut) b.push("dio_de_baja");
   if (ultimo?.direccion === "entrante" && !ultimoDelCliente(o.hilo).every(esAcuse)) b.push("le_debemos_respuesta");
-  if (ultimoEntrante && t - Date.parse(ultimoEntrante.momento) < DIAS_RESPUESTA_RECIENTE * DIA) b.push("respondio_hace_poco");
-  if (ultimoNuestro && t - Date.parse(ultimoNuestro.momento) < DIAS_NUESTRO_RECIENTE * DIA) b.push("le_escribimos_hace_poco");
+  if (!o.fechaAcordada && ultimoEntrante && t - Date.parse(ultimoEntrante.momento) < DIAS_RESPUESTA_RECIENTE * DIA) b.push("respondio_hace_poco");
+  if (!o.fechaAcordada && ultimoNuestro && t - Date.parse(ultimoNuestro.momento) < DIAS_NUESTRO_RECIENTE * DIA) b.push("le_escribimos_hace_poco");
   if (o.tarjetasPendientes > 0) b.push("pendiente_nuestro");
   if (seguimientosSinRespuesta(o.hilo) >= MAX_SIN_RESPUESTA) b.push("tres_sin_respuesta");
   if (o.estadoCharla && ESTADOS_CON_PERSONA.includes(o.estadoCharla)) b.push("charla_con_persona");

@@ -146,3 +146,11 @@ export async function registrarRespuesta(leadId: number, o: { resultado: string;
   const [l] = await executeKw<{ name: string; user_id: [number, string] | false }[]>("crm.lead", "read", [[leadId]], { fields: ["name", "user_id"] }, LECTURA);
   return { nombre: l?.name ?? "", vendedor: l?.user_id ? l.user_id[0] : null };
 }
+
+/** ¿La oportunidad sigue en seguimiento (activa, etapa 20 o 21, en curso o en espera)? */
+export async function sigueEnSeguimiento(leadId: number): Promise<boolean> {
+  const [l] = await executeKw<{ active: boolean; stage_id: [number, string] | false; x_aba_seg_estado: string | false }[]>(
+    "crm.lead", "search_read", [[["id", "=", leadId], ["active", "in", [true, false]]]], { fields: ["active", "stage_id", "x_aba_seg_estado"], limit: 1 }, LECTURA,
+  );
+  return !!l && l.active && !!l.stage_id && ETAPAS.includes(l.stage_id[0]) && (l.x_aba_seg_estado === "en_curso" || l.x_aba_seg_estado === "en_espera");
+}

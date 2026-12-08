@@ -119,3 +119,19 @@ test("seguimiento (revisión): una reacción del cliente no es una respuesta ni 
   assert.deepEqual(bloqueos({ hilo: [tomas(10), reaccion], optOut: false, tarjetasPendientes: 0, ahora }), []);
   assert.equal(seguimientosSinRespuesta([cli(40), seg(30), reaccion, seg(5)]), 2);
 });
+
+test("seguimiento (revisión 2): la fecha que acordó Tomás no se saltea por «escribió hace poco»", () => {
+  const hilo = [cli(4), tomas(4)];
+  assert.ok(bloqueos({ hilo, optOut: false, tarjetasPendientes: 0, ahora }).includes("respondio_hace_poco"));
+  assert.deepEqual(bloqueos({ hilo, optOut: false, tarjetasPendientes: 0, ahora, fechaAcordada: true }), []);
+});
+
+test("seguimiento (revisión 2): una foto o un PDF del cliente sin respuesta frena; «decime», «enviame» también", () => {
+  const plano = { ...cli(9), tipo: "document", texto: null } as ItemSeguimiento;
+  assert.deepEqual(bloqueos({ hilo: [tomas(10), plano], optOut: false, tarjetasPendientes: 0, ahora }), ["le_debemos_respuesta"]);
+  const audio = { ...cli(9), tipo: "audio", texto: null, transcripcion: null } as ItemSeguimiento;
+  assert.deepEqual(bloqueos({ hilo: [tomas(10), audio], optOut: false, tarjetasPendientes: 0, ahora }), ["le_debemos_respuesta"]);
+  assert.equal(esAcuse("enviame el detalle por mail"), false);
+  assert.equal(esAcuse("decime si llegan para el lunes"), false);
+  assert.equal(esAcuse("me confirmás la fecha"), false);
+});

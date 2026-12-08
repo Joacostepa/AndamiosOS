@@ -309,7 +309,7 @@ export async function leerComercial(hoy: string): Promise<BaseComercial> {
   // 6. CRM y vencimientos (conteos sueltos: si fallan, esa fila queda sin dato).
   let crm: BaseComercial["crm"] = null;
   try {
-    const abiertas: unknown[] = [["type", "=", "opportunity"], ["active", "=", true], ["won_status", "=", "pending"], ["stage_id.name", "!=", "Frizado"]];
+    const abiertas: unknown[] = [["type", "=", "opportunity"], ["active", "=", true], ["won_status", "=", "pending"]]; // «Frizado» se borró el 08/12 (JS)
     const [n, sin] = await Promise.all([searchCount("crm.lead", abiertas), searchCount("crm.lead", [...abiertas, ["activity_state", "=", false]])]);
     crm = { abiertas: n, sinActividad: sin };
   } catch (e) {

@@ -174,7 +174,7 @@ test("al mandar la propuesta: ya en Propuesta Enviada o Negociación", () => {
   assert.equal(queHacerAlMandar(lead({ stageId: 20, simple: true }), "2026-12-14").accion, "nada");
 });
 
-test("al mandar la propuesta: ganada, frizada, perdida, lead o sin oportunidad no se tocan", () => {
+test("al mandar la propuesta: ganada, perdida, lead, etapa desconocida o sin oportunidad no se tocan", () => {
   for (const l of [lead({ stageId: 22 }), lead({ stageId: 23 }), lead({ active: false }), lead({ type: "lead" }), lead({ stageId: 99 }), null]) {
     assert.equal(queHacerAlMandar(l, "2026-12-14").accion, "nada");
   }

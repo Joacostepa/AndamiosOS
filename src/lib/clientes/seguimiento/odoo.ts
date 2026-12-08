@@ -223,7 +223,7 @@ export type AlMandar = { leadId: number | null; hecho: QueHacerAlMandar["accion"
  * La propuesta salió por WhatsApp (la bandeja o el botón de Odoo; JS, 08/12: «que
  * automáticamente pase a Propuesta Enviada»): la oportunidad de la orden pasa a «Propuesta
  * Enviada», Odoo arranca el seguimiento y el primer contacto queda en `primer` (ver
- * DIAS_PRIMER_SEGUIMIENTO). Deja una nota en la oportunidad. No toca ganadas, frizadas ni perdidas.
+ * DIAS_PRIMER_SEGUIMIENTO). Deja una nota en la oportunidad. No toca ganadas ni perdidas.
  */
 export async function alMandarLaPropuesta(ordenId: number, ordenNombre: string, primer: string): Promise<AlMandar> {
   const [o] = await executeKw<{ opportunity_id: [number, string] | false }[]>("sale.order", "read", [[ordenId]], { fields: ["opportunity_id"] }, LECTURA);

@@ -253,8 +253,8 @@ export function fechaParaAgendar(cuando: string | null | undefined, hoy: string,
  */
 export const DIAS_PRIMER_SEGUIMIENTO = DIAS_NUESTRO_RECIENTE + 1;
 
-/** Las etapas del CRM de ABA (crm.stage). */
-export const ETAPA = { propuestaEnviada: 20, negociacion: 21, ganado: 22, frizado: 23 } as const;
+/** Las etapas del CRM de ABA (crm.stage). «Frizado» (23) se borró el 08/12 (JS). */
+export const ETAPA = { propuestaEnviada: 20, negociacion: 21, ganado: 22 } as const;
 /** New, Calificando, Asignado a Técnico, Visita Técnica, Para presupuestar: antes de mandar la propuesta. */
 export const ETAPAS_ANTES_DE_LA_PROPUESTA = [1, 16, 17, 18, 19];
 
@@ -281,14 +281,13 @@ export type QueHacerAlMandar =
  * · en «Propuesta Enviada» o «Negociación» con el seguimiento andando → el próximo contacto, como
  *   temprano `primer` (si ya era después, no se toca);
  * · ahí mismo sin seguimiento (nunca arrancó o se cerró) → se arranca, como lo haría Odoo;
- * · ganada, frizada, perdida o archivada → no se toca.
+ * · ganada, perdida o archivada → no se toca.
  */
 export function queHacerAlMandar(l: LeadAlMandar | null, primer: string): QueHacerAlMandar {
   if (!l) return { accion: "nada", motivo: "la orden no tiene oportunidad en el CRM" };
   if (!l.active) return { accion: "nada", motivo: "la oportunidad está perdida o archivada" };
   if (l.type !== "opportunity") return { accion: "nada", motivo: "es un lead, no una oportunidad" };
   if (l.stageId === ETAPA.ganado) return { accion: "nada", motivo: "la oportunidad ya está ganada" };
-  if (l.stageId === ETAPA.frizado) return { accion: "nada", motivo: "la oportunidad está frizada" };
   if (l.stageId === null || ETAPAS_ANTES_DE_LA_PROPUESTA.includes(l.stageId)) return { accion: "mover", proximo: l.simple ? null : primer };
   if (l.stageId !== ETAPA.propuestaEnviada && l.stageId !== ETAPA.negociacion) return { accion: "nada", motivo: "la oportunidad está en una etapa que no se conoce" };
   if (l.simple) return { accion: "nada", motivo: "es un alquiler simple: no lleva seguimiento" };

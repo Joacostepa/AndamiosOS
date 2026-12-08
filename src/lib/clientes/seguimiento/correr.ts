@@ -27,9 +27,9 @@ import { telefonoLegible } from "../vista";
 import { decidirSeguimiento, TEXTO_MOTIVO, type DecisionSeguimiento, type MensajeParaLeer } from "./decidir";
 import {
   bloqueos as calcularBloqueos, esDiaDeOficina, fechaParaPosponer, intentoDeHoy, obraDelTitulo, proximoContacto, propuestaDelTitulo,
-  TEXTO_BLOQUEO, validarPregunta, DIAS_DESPUES_DE_ESCRIBIR, DIAS_NUESTRO_RECIENTE, DIAS_RESPUESTA_RECIENTE, PLANTILLA_NUMERO_NUEVO, TOPE_PRESENTACIONES_DIA, esSeguimiento, type Bloqueo, type ItemSeguimiento,
+  TEXTO_BLOQUEO, validarPregunta, DIAS_DESPUES_DE_ESCRIBIR, INTENTO_DESPEDIDA, DIAS_NUESTRO_RECIENTE, DIAS_RESPUESTA_RECIENTE, PLANTILLA_NUMERO_NUEVO, TOPE_PRESENTACIONES_DIA, esSeguimiento, type Bloqueo, type ItemSeguimiento,
 } from "./reglas";
-import { crearTarea, datosDelCliente, leadsParaHoy, notasDelLead, registrarEnviado, registrarSalteo, type LeadSeguimiento } from "./odoo";
+import { cerrarPerdida, crearTarea, datosDelCliente, leadsParaHoy, notasDelLead, registrarEnviado, registrarSalteo, sigueEnSeguimiento, type LeadSeguimiento } from "./odoo";
 
 /** Por ahora, sólo las de JS (08/12: «arrancamos con las mías»). */
 export const TECNICO = "STEPANSKY, Joaquin";
@@ -40,7 +40,7 @@ export type FilaSeguimiento = {
   titulo: string;
   telefono: string | null;
   conversacionId: string | null;
-  resultado: "enviado" | "salteado" | "sin_charla" | "error" | "simulado_envio" | "simulado_salteo";
+  resultado: "enviado" | "salteado" | "sin_charla" | "error" | "cerrada" | "simulado_envio" | "simulado_salteo";
   pregunta?: string | null;
   texto?: string | null;
   motivo?: string | null;
@@ -226,6 +226,24 @@ async function unGrupo(
   const obra = obras.length ? obras.slice(0, 2).join(" y ") : ficha.direccion?.trim() || "tu obra";
   const intento = intentoDeHoy(items);
 
+  // No contestó tampoco la despedida: se cierra como perdida («No contestó»), sin modelo. Salvo que
+  // la charla la tenga alguien, haya algo pendiente nuestro o el cliente haya pedido algo.
+  if (bloqueos.includes("sin_respuesta_tras_despedida") && !bloqueos.some((b) => b === "charla_con_persona" || b === "pendiente_nuestro" || b === "le_debemos_respuesta")) {
+    const nota = `Cerrada por Tomás: no contestó ${INTENTO_DESPEDIDA} seguimientos por WhatsApp; el último le avisaba que cerrábamos el seguimiento.`;
+    if (c.simular) return g.leads.map((l) => filaDe(l, { resultado: "simulado_salteo", motivo: "se cierra como perdida (no contestó)", resumen: nota }));
+    const out: FilaSeguimiento[] = [];
+    for (const l of g.leads) {
+      try {
+        if (await sigueEnSeguimiento(l.id)) await cerrarPerdida(l.id, nota);
+        out.push(filaDe(l, { resultado: "cerrada", motivo: "no contestó: se cerró como perdida", resumen: nota }));
+      } catch (e) {
+        out.push(filaDe(l, { resultado: "error", error: `No se pudo cerrar en Odoo: ${e instanceof Error ? e.message : String(e)}` }));
+      }
+    }
+    await anotarEvento(db, charla.id, `Tomás cerró el seguimiento: no contestó ${INTENTO_DESPEDIDA} mensajes. ${g.leads.length > 1 ? "Las propuestas quedaron" : "La propuesta quedó"} perdida en Odoo («No contestó»). Si escribe, lo atiende Tomás.`).catch(() => {});
+    return out;
+  }
+
   const decision = await decidirSeguimiento({
     hoy: c.hoy,
     titulos: g.leads.map((l) => l.name),
@@ -238,7 +256,7 @@ async function unGrupo(
 
   const nombre = nombreParaPlantilla([ficha.contacto, ficha.nombre, charla.nombre_perfil, ...g.leads.map((l) => l.contact_name || null), g.nombreCliente]);
   const sinNombre = nombre === "cómo estás";
-  const pregunta = decision.enviar && !bloqueos.length && !sinNombre ? validarPregunta(decision.pregunta) : null;
+  const pregunta = decision.enviar && !bloqueos.length && !sinNombre ? validarPregunta(decision.pregunta, { despedida: intento === INTENTO_DESPEDIDA }) : null;
 
   if (pregunta?.ok) {
     const proximo = proximoContacto(c.hoy, DIAS_DESPUES_DE_ESCRIBIR, c.feriados);
@@ -284,7 +302,7 @@ async function saltear(
   const { telefono } = donde;
   const filaDe = (lead: LeadSeguimiento, x: Partial<FilaSeguimiento>): FilaSeguimiento => ({ leadId: lead.id, titulo: lead.name, telefono, conversacionId: donde.conversacionId, resultado: "salteado", ...x });
   const motivo = motivoDe(bloqueos, decision, preguntaMala, sinNombre);
-  const dias = bloqueos.includes("tres_sin_respuesta") ? 10 : decision.motivo === "pendiente_nuestro" || bloqueos.includes("le_debemos_respuesta") ? 7 : null;
+  const dias = decision.motivo === "pendiente_nuestro" || bloqueos.includes("le_debemos_respuesta") ? 7 : null;
   const proximo = dias ? proximoContacto(c.hoy, dias, c.feriados) : fechaParaPosponer(decision.posponer_hasta, c.hoy, c.feriados);
   const tarea = sinNombre ? "No sabemos cómo se llama el cliente: completar el contacto para que Tomás le pueda escribir" : tareaDe(bloqueos, decision);
   const base = { motivo, resumen: decision.resumen, proximo, tarea };
@@ -380,7 +398,6 @@ function motivoDe(b: Bloqueo[], d: DecisionSeguimiento, preguntaMala: string | n
 }
 
 function tareaDe(b: Bloqueo[], d: DecisionSeguimiento): string | null {
-  if (b.includes("tres_sin_respuesta")) return "Recibió 3 seguimientos sin contestar: ver si se cierra como perdida (motivo «No contestó»)";
   if (b.includes("le_debemos_respuesta")) return d.tarea?.trim() || "El cliente escribió y nadie le contestó: contestarle";
   if (d.motivo === "contrato_a_otro" || d.motivo === "no_sigue") return d.tarea?.trim() || "Ver si se marca perdida";
   return d.tarea?.trim() || null;
@@ -393,10 +410,12 @@ async function avisarResumen(db: SupabaseClient, hoy: string, filas: FilaSeguimi
   const enviados = conCharla.filter((f) => f.resultado === "enviado");
   const salteados = conCharla.filter((f) => f.resultado === "salteado");
   const errores = conCharla.filter((f) => f.resultado === "error" || f.error);
+  const cerradas = conCharla.filter((f) => f.resultado === "cerrada");
   const corto = (t: string) => t.split(/\s+[—–-]\s+/).slice(0, 3).join(" — ").slice(0, 70);
   const lineas = [
     ...enviados.map((f) => `✉️ ${corto(f.titulo)}: «${f.pregunta}»`),
     ...salteados.map((f) => `⏭️ ${corto(f.titulo)}: no se le escribió (${f.motivo}). Próximo: ${f.proximo?.slice(8, 10)}/${f.proximo?.slice(5, 7)}${f.tarea ? `. Tarea: ${f.tarea}` : ""}`),
+    ...cerradas.map((f) => `🗂️ ${corto(f.titulo)}: no contestó ${INTENTO_DESPEDIDA} mensajes, quedó perdida («No contestó»)`),
     ...errores.map((f) => `⚠️ ${corto(f.titulo)}: ${f.error}`),
     ...(quedaron > 0 ? [`⏳ Quedaron ${quedaron} ${quedaron === 1 ? "cliente" : "clientes"} para mañana (tope de la corrida).`] : []),
   ];

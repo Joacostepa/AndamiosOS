@@ -51,7 +51,12 @@ export const DIAS_SI_SE_SALTEA = 10;
 export const DIAS_RESPUESTA_RECIENTE = 7;
 /** Si le escribimos (Tomás, alguien del equipo o una plantilla) en estos días, tampoco. */
 export const DIAS_NUESTRO_RECIENTE = 4;
+/**
+ * JS (08/12): a los 3 sin respuesta, «una última pero muy sutil, dando a entender que se cierra el
+ * seguimiento», y si tampoco contesta, se cierra. El 4º es la despedida; después del 4º, perdida.
+ */
 export const MAX_SIN_RESPUESTA = 3;
+export const INTENTO_DESPEDIDA = MAX_SIN_RESPUESTA + 1;
 
 export type ItemSeguimiento = {
   direccion: "entrante" | "saliente" | "evento";
@@ -71,7 +76,7 @@ export type Bloqueo =
   | "respondio_hace_poco"
   | "le_escribimos_hace_poco"
   | "pendiente_nuestro"
-  | "tres_sin_respuesta"
+  | "sin_respuesta_tras_despedida"
   | "charla_con_persona"
   | "seguimiento_manual_reciente";
 
@@ -81,7 +86,7 @@ export const TEXTO_BLOQUEO: Record<Bloqueo, string> = {
   respondio_hace_poco: `el cliente escribió en los últimos ${DIAS_RESPUESTA_RECIENTE} días`,
   le_escribimos_hace_poco: `le escribimos en los últimos ${DIAS_NUESTRO_RECIENTE} días`,
   pendiente_nuestro: "hay una cotización esperando aprobación en la bandeja",
-  tres_sin_respuesta: `ya recibió ${MAX_SIN_RESPUESTA} seguimientos sin contestar`,
+  sin_respuesta_tras_despedida: `no contestó ${INTENTO_DESPEDIDA} seguimientos, el último avisando que se cerraba`,
   charla_con_persona: "la charla está esperando a una persona del equipo o la tiene alguien",
   seguimiento_manual_reciente: `en Odoo figura un seguimiento enviado en los últimos ${DIAS_NUESTRO_RECIENTE} días (seguramente desde un celular)`,
 };
@@ -168,7 +173,7 @@ export function bloqueos(o: {
   if (!o.fechaAcordada && ultimoEntrante && t - Date.parse(ultimoEntrante.momento) < DIAS_RESPUESTA_RECIENTE * DIA) b.push("respondio_hace_poco");
   if (!o.fechaAcordada && ultimoNuestro && t - Date.parse(ultimoNuestro.momento) < DIAS_NUESTRO_RECIENTE * DIA) b.push("le_escribimos_hace_poco");
   if (o.tarjetasPendientes > 0) b.push("pendiente_nuestro");
-  if (seguimientosSinRespuesta(o.hilo) >= MAX_SIN_RESPUESTA) b.push("tres_sin_respuesta");
+  if (seguimientosSinRespuesta(o.hilo) >= INTENTO_DESPEDIDA) b.push("sin_respuesta_tras_despedida");
   if (o.estadoCharla && ESTADOS_CON_PERSONA.includes(o.estadoCharla)) b.push("charla_con_persona");
   if ((o.seguimientosOdoo ?? []).some((f) => t - Date.parse(f) < DIAS_NUESTRO_RECIENTE * DIA)) b.push("seguimiento_manual_reciente");
   return b;
@@ -176,7 +181,7 @@ export function bloqueos(o: {
 
 /** Qué número de seguimiento sería el de hoy (1, 2 o 3). */
 export function intentoDeHoy(hilo: ItemSeguimiento[]): number {
-  return Math.min(seguimientosSinRespuesta(hilo) + 1, MAX_SIN_RESPUESTA);
+  return Math.min(seguimientosSinRespuesta(hilo) + 1, INTENTO_DESPEDIDA);
 }
 
 /** Dentro de `dias` días, y si cae sábado, domingo o feriado, el día de oficina siguiente. */
@@ -197,11 +202,12 @@ export function fechaParaPosponer(propuesta: string | null | undefined, hoy: str
  * Meta: un renglón, sin más de 4 espacios seguidos. Nosotros: corta, una pregunta, sin «¿»,
  * sin montos, links ni ofertas (precios, descuentos, visitas, plazos).
  */
-export function validarPregunta(p: string | null | undefined): { ok: true; texto: string } | { ok: false; motivo: string } {
+export function validarPregunta(p: string | null | undefined, o: { despedida?: boolean } = {}): { ok: true; texto: string } | { ok: false; motivo: string } {
   const t = (p ?? "").replace(/¿\s*/g, "").replace(/[\n\r\t]+/g, " ").replace(/\s{2,}/g, " ").trim();
   if (t.length < 8) return { ok: false, motivo: "la pregunta quedó vacía o muy corta" };
   if (t.length > 160) return { ok: false, motivo: "la pregunta es muy larga" };
-  if (!t.includes("?")) return { ok: false, motivo: "no es una pregunta" };
+  // La despedida (4º) es una frase de cierre, no una pregunta.
+  if (!o.despedida && !t.includes("?")) return { ok: false, motivo: "no es una pregunta" };
   if (/[$%@]|https?:|www\.|\d{4,}/i.test(t)) return { ok: false, motivo: "tiene montos, números o links" };
   if (/\b(descuento|bonific|precio|promo|oferta|visita|plazo|gratis|rebaja)/i.test(t)) return { ok: false, motivo: "habla de precios, ofertas, visitas o plazos" };
   if (/\b(tom[aá]s|asistente|ia|inteligencia artificial|bot)\b/i.test(t)) return { ok: false, motivo: "se presenta o habla del asistente" };

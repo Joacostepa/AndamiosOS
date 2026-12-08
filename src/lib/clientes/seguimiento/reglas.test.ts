@@ -35,10 +35,15 @@ test("seguimiento: escribió hace poco, le escribimos hace poco, tarjeta pendien
   assert.ok(bloqueos({ hilo: [cli(20), tomas(20)], optOut: true, tarjetasPendientes: 0, ahora }).includes("dio_de_baja"));
 });
 
-test("seguimiento: tres sin respuesta frena; si el cliente contesta, vuelve a cero", () => {
+test("seguimiento: a los 3 sin respuesta va la despedida (4º); después de la despedida, se cierra (JS, 08/12)", () => {
   const tres = [cli(40), tomas(40), seg(30), seg(20), seg(10)];
   assert.equal(seguimientosSinRespuesta(tres), 3);
-  assert.ok(bloqueos({ hilo: tres, optOut: false, tarjetasPendientes: 0, ahora }).includes("tres_sin_respuesta"));
+  assert.deepEqual(bloqueos({ hilo: tres, optOut: false, tarjetasPendientes: 0, ahora }), []);
+  assert.equal(intentoDeHoy(tres), 4);
+  const cuatro = [...tres.slice(0, 2), seg(37), seg(30), seg(20), seg(10)];
+  assert.ok(bloqueos({ hilo: cuatro, optOut: false, tarjetasPendientes: 0, ahora }).includes("sin_respuesta_tras_despedida"));
+  assert.deepEqual(validarPregunta("Como no tuvimos novedades, por ahora cerramos el seguimiento; si más adelante lo retoman, escribinos por acá y lo vemos.", { despedida: true }).ok, true);
+  assert.equal(validarPregunta("Como no tuvimos novedades, por ahora cerramos el seguimiento.").ok, false);
   const contesto = [cli(40), seg(30), seg(20), cli(15), tomas(15)];
   assert.equal(seguimientosSinRespuesta(contesto), 0);
   assert.equal(intentoDeHoy(contesto), 1);

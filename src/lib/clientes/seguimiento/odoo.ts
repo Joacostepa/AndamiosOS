@@ -154,3 +154,25 @@ export async function sigueEnSeguimiento(leadId: number): Promise<boolean> {
   );
   return !!l && l.active && !!l.stage_id && ETAPAS.includes(l.stage_id[0]) && (l.x_aba_seg_estado === "en_curso" || l.x_aba_seg_estado === "en_espera");
 }
+
+/**
+ * No contestó tampoco la despedida (JS, 08/12: «si no responde, ahí sí que la cierre»): «Registrar
+ * seguimiento» con perdida, motivo 9 «No contestó» y la nota. Odoo la archiva.
+ */
+export async function cerrarPerdida(leadId: number, nota: string): Promise<void> {
+  const accion = await executeKw<{ res_id?: number } | false>(
+    "ir.actions.server", "run", [[ACCION_REGISTRAR]],
+    { context: { active_model: "crm.lead", active_id: leadId, active_ids: [leadId] } }, ESCRITURA,
+  );
+  const wizId = accion && typeof accion === "object" ? accion.res_id : undefined;
+  if (!wizId) throw new Error("Odoo no abrió «Registrar seguimiento»");
+  // El asistente no tiene «no contestó» como resultado (sólo atendió, pidió tiempo…): va vacío, el
+  // motivo de pérdida es «No contestó» y después se marca como lo hace Odoo al cerrar por silencio.
+  const valores = { x_ya_respondio: "si", x_accion: "perdido", x_motivo_perdida_id: MOTIVO_NO_CONTESTO, x_nota: nota.slice(0, 1000) };
+  // Si Odoo exige un resultado, «Rechazó» es lo más cercano (la nota y el motivo dicen la verdad).
+  await executeKw("x_aba_seguimiento_wizard", "write", [[wizId], { ...valores, x_resultado: false }], {}, ESCRITURA)
+    .catch(() => executeKw("x_aba_seguimiento_wizard", "write", [[wizId], { ...valores, x_resultado: "rechazo" }], {}, ESCRITURA));
+  await executeKw("ir.actions.server", "run", [[ACCION_ENVIADO]], { context: { active_model: "x_aba_seguimiento_wizard", active_id: wizId, active_ids: [wizId] } }, ESCRITURA);
+  await executeKw("crm.lead", "write", [[leadId], { x_aba_seg_ultimo_resultado: "no_contesto" }], { context: { active_test: false } }, ESCRITURA).catch(() => {});
+}
+const MOTIVO_NO_CONTESTO = 9;

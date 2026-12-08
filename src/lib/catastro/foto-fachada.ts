@@ -25,8 +25,13 @@ const GIRO_ESQUINA = Math.PI / 4;
 const TRAMO_CORTO_M = 1.5;
 /** La altura de la cámara del auto de Street View. */
 export const ALTURA_CAMARA_M = 2.5;
-/** Cada piso, para la altura del sombreado (planta baja + los pisos del catastro). */
-export const ALTURA_PISO_M = 3;
+/**
+ * Para trazar cada borde vertical del frente hasta arriba de la foto: un punto alto sobre ese
+ * borde (sólo marca la dirección de la vertical en perspectiva).
+ */
+const ALTO_REFERENCIA_M = 60;
+/** Hasta dónde sube el sombreado: apenas arriba del borde superior de la foto. */
+const ARRIBA_DE_LA_FOTO_PX = -4;
 
 /** A metros (este, norte) alrededor de un origen; en una manzana el error es despreciable. */
 export function plano(origen: LonLat): { aM: (p: LonLat) => XY; aLL: (p: XY) => LonLat } {
@@ -204,10 +209,12 @@ export function encuadrar(f: Frente, camara: LonLat): Encuadre {
 }
 
 /**
- * El sombreado del frente en la foto: el polígono del piso a `altura` metros, en píxeles. null si
- * algún punto queda detrás de la cámara (la foto no mira hacia el frente).
+ * El sombreado del frente en la foto, en píxeles: una franja desde el piso hasta el borde de arriba
+ * de la foto (JS, 08/12: con la altura del catastro, Maturín 2570 quedaba cortado porque AGIP dice
+ * 1 piso; la franja marca el lote sin depender de los pisos). null si algún punto queda detrás de
+ * la cámara (la foto no mira hacia el frente).
  */
-export function poligonoEnFoto(f: Frente, camara: LonLat, e: Encuadre, ancho: number, alto: number, altura: number): XY[] | null {
+export function poligonoEnFoto(f: Frente, camara: LonLat, e: Encuadre, ancho: number, alto: number): XY[] | null {
   const { aM } = plano(f.origen);
   const c = aM(camara);
   const h = (e.heading * Math.PI) / 180;
@@ -224,13 +231,16 @@ export function poligonoEnFoto(f: Frente, camara: LonLat, e: Encuadre, ancho: nu
     return [ancho / 2 + (focal * derecha) / adelante2, alto / 2 - (focal * arriba2) / adelante2];
   };
   const abajo = f.linea.map((p) => proyectar(p, 0));
-  const arriba = f.linea.map((p) => proyectar(p, altura)).reverse();
+  // Cada borde sube por su vertical (en perspectiva) hasta salir por arriba de la foto.
+  const arriba = f.linea.map((p, i): XY => {
+    const b = abajo[i];
+    const t = proyectar(p, ALTO_REFERENCIA_M);
+    const dy = t[1] - b[1];
+    if (dy >= -1e-6) return [b[0], ARRIBA_DE_LA_FOTO_PX];
+    const k = (ARRIBA_DE_LA_FOTO_PX - b[1]) / dy;
+    return [b[0] + (t[0] - b[0]) * k, ARRIBA_DE_LA_FOTO_PX];
+  }).reverse();
   return detras ? null : [...abajo, ...arriba];
-}
-
-/** La altura del sombreado: planta baja más los pisos del catastro (con un mínimo de 2 plantas). */
-export function alturaDelEdificio(pisos: number | null): number {
-  return (Math.max(1, pisos ?? 1) + 1) * ALTURA_PISO_M;
 }
 
 /** El SVG con el rayado naranja y el borde, para componer sobre la foto. */

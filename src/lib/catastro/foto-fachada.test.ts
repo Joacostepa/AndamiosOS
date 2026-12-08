@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { alturaDelEdificio, encuadrar, frenteDeParcela, objetivoDeCamara, plano, poligonoEnFoto, puntosDeVista, svgSombreado, vistaValida, type LonLat } from "./foto-fachada.ts";
+import { encuadrar, frenteDeParcela, objetivoDeCamara, plano, poligonoEnFoto, puntosDeVista, svgSombreado, vistaValida, type LonLat } from "./foto-fachada.ts";
 
 // Una manzana de 100 × 100 m; la calle de abajo es y = 0, la de la izquierda x = 0.
 const ORIGEN: LonLat = [-58.4, -34.6];
@@ -59,25 +59,25 @@ test("el encuadre y el sombreado: el frente queda en el medio de la foto y abajo
   const e = encuadrar(f, camara);
   assert.ok(Math.min(e.heading, 360 - e.heading) < 1, `mira al norte: ${e.heading}`);
   assert.ok(e.fov >= 50 && e.fov <= 120);
-  const pol = poligonoEnFoto(f, camara, e, 640, 640, alturaDelEdificio(3))!;
+  const pol = poligonoEnFoto(f, camara, e, 640, 640)!;
   assert.ok(pol);
   const xs = pol.map(([x]) => x);
   assert.ok(Math.min(...xs) > 0 && Math.max(...xs) < 640, "entra a lo ancho");
   assert.ok(cerca((Math.min(...xs) + Math.max(...xs)) / 2, 320, 5), "centrado");
-  // El piso del frente queda abajo del centro (la cámara está a 2,5 m) y lo alto, arriba.
+  // El piso del frente queda abajo del centro (la cámara está a 2,5 m) y la franja sube hasta
+  // arriba de la foto.
   const ys = pol.map(([, y]) => y);
-  assert.ok(Math.max(...ys) > 320 && Math.min(...ys) < 320);
+  assert.ok(Math.max(...ys) > 320);
+  assert.ok(Math.min(...ys) < 0, "sale por arriba de la foto");
 });
 
 test("si la foto mira para el otro lado, no se dibuja nada", () => {
   const f = frenteDeParcela(MEDIO, MANZANA)!;
   const camara = aLL([45, -12]);
-  assert.equal(poligonoEnFoto(f, camara, { heading: 180, fov: 90, pitch: 12 }, 640, 640, 9), null);
+  assert.equal(poligonoEnFoto(f, camara, { heading: 180, fov: 90, pitch: 12 }, 640, 640), null);
 });
 
-test("la altura del sombreado y el SVG", () => {
-  assert.equal(alturaDelEdificio(null), 6);
-  assert.equal(alturaDelEdificio(4), 15);
+test("el SVG del sombreado", () => {
   const svg = svgSombreado([[0, 0], [10, 0], [10, 10]], 640, 640);
   assert.match(svg, /<polygon points="0.0,0.0 10.0,0.0 10.0,10.0"/);
   assert.match(svg, /stroke="#ff7a1a"/);

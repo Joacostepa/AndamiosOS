@@ -7,7 +7,7 @@
 
 import sharp from "sharp";
 import { geometria } from "./caba";
-import { alturaDelEdificio, encuadrar, frenteDeParcela, poligonoEnFoto, puntosDeVista, svgSombreado, vistaValida, type LonLat } from "./foto-fachada";
+import { encuadrar, frenteDeParcela, poligonoEnFoto, puntosDeVista, svgSombreado, vistaValida, type LonLat } from "./foto-fachada";
 
 const STREET_VIEW = "https://maps.googleapis.com/maps/api/streetview";
 const LADO = 640;
@@ -76,7 +76,7 @@ export async function fotoDeFachada(lote: { smp: string; pisos: number | null })
   if (!r.ok || !(r.headers.get("content-type") ?? "").startsWith("image/")) throw new Error(`Street View no devolvió la foto (HTTP ${r.status}).`);
   const cruda = Buffer.from(await r.arrayBuffer());
 
-  const poligono = poligonoEnFoto(frente, camara, e, LADO, LADO, alturaDelEdificio(lote.pisos));
+  const poligono = poligonoEnFoto(frente, camara, e, LADO, LADO);
   const jpg = poligono
     ? await sharp(cruda).composite([{ input: Buffer.from(svgSombreado(poligono, LADO, LADO)) }]).jpeg({ quality: 85 }).toBuffer()
     : await sharp(cruda).jpeg({ quality: 85 }).toBuffer();

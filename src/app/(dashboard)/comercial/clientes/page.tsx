@@ -207,6 +207,9 @@ const Charla = memo(function Charla({ id, ahora, onVolver }: { id: string; ahora
           // La tiene otra persona: se pregunta antes de sacársela.
           if (a === "tomar" && e.status === 409 && e.message.startsWith("La tiene")) {
             toast(e.message, { action: { label: "Tomarla igual", onClick: () => accion("tomar", true) } });
+          } else if (a === "cerrar" && e.status === 409 && e.message.startsWith("Esta charla tiene un WhatsApp programado")) {
+            // Un WhatsApp esperando las 8: se pregunta antes de cerrarla (JS, 09/12).
+            toast(e.message, { duration: 15_000, action: { label: "Cerrarla igual", onClick: () => accion("cerrar", true) } });
           } else toast.error(e.message);
         },
       },

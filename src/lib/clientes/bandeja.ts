@@ -300,6 +300,9 @@ export async function avisarQueLaTiene(db: SupabaseClient, conversacionId: strin
  *   tiene otra persona, hace falta `forzar`, como al tomar. A quien la recibe le llega a la
  *   campanita. La ruta chequea antes que `para` tenga la bandeja en «editar».
  */
+/** Lo que contesta «Cerrar» si hay un WhatsApp esperando las 8 (la pantalla ofrece «Cerrarla igual»). */
+export const AVISO_PROGRAMADO = "Esta charla tiene un WhatsApp programado para las 8 (la consulta que llegó por mail): si la cerrás, no sale.";
+
 export async function cambiarEstado(
   db: SupabaseClient,
   charla: CharlaListada,
@@ -385,6 +388,12 @@ export async function cambiarEstado(
   }
   // cerrar
   if (charla.estado === "cerrada") return null;
+  // Un WhatsApp de una consulta por mail esperando las 8 (JS, 09/12: se cerraron cinco a la noche
+  // y a las 8 no salió ninguno). Se pregunta antes; cerrada, el cron no la manda.
+  if (!forzar) {
+    const { count } = await db.from("cli_mails").select("id", { count: "exact", head: true }).eq("conversacion_id", charla.id).eq("estado", "espera_8");
+    if (count) return AVISO_PROGRAMADO;
+  }
   const { data, error } = await db
     .from("cli_conversaciones")
     .update({ estado: "cerrada", cerrada_at: ahora, cerrada_por: yo.id, sin_leer: 0, updated_at: ahora })

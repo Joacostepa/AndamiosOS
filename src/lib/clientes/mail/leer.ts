@@ -199,7 +199,7 @@ const NUMEROS_ABA = ["5491176378551", "5491127344214"];
  * «+54 9» es celular seguro; si no, se descartan los fijos del AMBA (11 4…). «15-4045-7971», sin
  * característica, es del AMBA.
  */
-export function aCelular(crudo: string | null | undefined): string | null {
+export function aCelular(crudo: string | null | undefined, o: { aceptarAmbiguos?: boolean } = {}): string | null {
   const c = crudo ?? "";
   const d = c.replace(/\D/g, "");
   if (d.length < 10) return null;
@@ -207,16 +207,21 @@ export function aCelular(crudo: string | null | undefined): string | null {
   // La característica: 11 o una del interior (2xx, 3xx). «12…», «30-7…» (un CUIT) no.
   if (!t || NUMEROS_ABA.includes(t) || !/^549(11|2[2-9]|3[4-8])/.test(t)) return null;
   const seguro = /^15\d{8}$/.test(d) || /(^|[\s.(-])15[\s.-]*\d{3,4}[\s.-]*\d{4}/.test(c) || /^(\+?\s*)?54[\s.-]*9/.test(c.trim());
-  return seguro || esCelular(t) ? t : null;
+  return seguro || esCelular(t) || o.aceptarAmbiguos ? t : null;
 }
 
-/** Los celulares argentinos que aparecen en el texto, ya como los usa WhatsApp (549…). */
-export function celularesDelTexto(texto: string): string[] {
+/**
+ * Los celulares argentinos que aparecen en el texto, ya como los usa WhatsApp (549…).
+ * `aceptarAmbiguos`: un 11 4… sin el 15 también cuenta. Sólo cuando contesta el mail en el que le
+ * pedimos un celular (09/12: Florencia contestó «1144907948» y se descartó como fijo); si no tiene
+ * WhatsApp, la plantilla falla y se le vuelve a pedir por mail.
+ */
+export function celularesDelTexto(texto: string, o: { aceptarAmbiguos?: boolean } = {}): string[] {
   const out = new Set<string>();
   // Sin los CUIT/CUIL (20-12345678-9), que tienen la forma de un teléfono.
   const limpio = texto.replace(/\b(20|23|24|27|30|33|34)[\s.-]?\d{8}[\s.-]?\d\b/g, " ");
   for (const m of limpio.matchAll(/(?:\+?\s*54[\s.-]*)?(?:9[\s.-]*)?\(?0?\d{2,4}\)?[\s.-]*(?:15[\s.-]*)?\d{3,4}[\s.-]*\d{3,4}/g)) {
-    const t = aCelular(m[0]);
+    const t = aCelular(m[0], o);
     if (t) out.add(t);
   }
   return [...out];

@@ -255,7 +255,8 @@ async function pedirCelular(db: SupabaseClient, l: MailLeido, clas: Clasificacio
 /** Contestó el mail en el que le pedimos el celular. */
 async function respuestaAlPedido(db: SupabaseClient, l: MailLeido, pidio: FilaCliMail, c: Contexto, base: Base): Promise<FilaMail> {
   const texto = sinCitas(l.texto);
-  const candidatos = celularesDelTexto(texto);
+  // Le pedimos un celular: un 11 4… sin el 15 también vale (si no tiene WhatsApp, la plantilla falla y se le vuelve a pedir).
+  const candidatos = celularesDelTexto(texto, { aceptarAmbiguos: true });
   const clas = pidio.datos as unknown as ClasificacionMail;
   if (candidatos.length !== 1) {
     const detalle = candidatos.length ? "contestó con más de un número" : "contestó el mail sin un celular";

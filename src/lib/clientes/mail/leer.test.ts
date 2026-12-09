@@ -77,6 +77,10 @@ test("mail: celulares del texto, como los usa WhatsApp, sin los números de ABA"
   assert.deepEqual(celularesDelTexto("Tel 4555-0000 / 011 4555-0000, CUIT 20328004292, WhatsApp +54 9 11 7637-8551"), []);
   assert.deepEqual(celularesDelTexto("CUIT 30-71234567-8, expediente 1234567890"), []);
   assert.deepEqual(celularesDelTexto("cel 0221 15 555-0000"), ["5492215550000"]);
+  // Contestando el pedido de celular, un 11 4… sin el 15 cuenta; si no, es un fijo.
+  assert.deepEqual(celularesDelTexto("1144550000"), []);
+  assert.deepEqual(celularesDelTexto("1144550000", { aceptarAmbiguos: true }), ["5491144550000"]);
+  assert.deepEqual(celularesDelTexto("CUIT 20328004292", { aceptarAmbiguos: true }), []);
 });
 
 test("mail: el celular de la IA vale sólo si está en el texto", () => {

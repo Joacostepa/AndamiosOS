@@ -6,7 +6,11 @@
 
 Para retomar, decí: «Leé docs/sofia/handoff.md y seguimos con el CRM de WhatsApp».
 
-**Para seguir (09/12): Tomás toma las consultas por mail y por la web (programado, APAGADO).** Ver abajo «09/12: consultas por mail». Falta, en orden: (1) que Meta apruebe la plantilla «consulta_recibida» (UTILITY, id `1996369321340131`, mandada el 08/12 a la noche); (2) que JS cree el cliente OAuth en Google Cloud y corra `node scripts/gmail-autorizar.mjs <json>`; (3) cargar las tres `GMAIL_*` en Vercel Production (con OK explícito de JS); (4) aplicar la migración `20261209000001_clientes_mail.sql`; (5) probar con `/api/cron/mail-clientes?simular=1`; (6) prender: `clientes_mail_desde` = ahora (segundos) y `clientes_mail_activo` = 1.
+**Para seguir (09/12): Tomás toma las consultas por mail y por la web: PRENDIDO desde el 08/12 a las 22:10.** Ver abajo «09/12: consultas por mail». Plantilla «consulta_recibida» aprobada por Meta (UTILITY); cliente OAuth «AndamiosOS mail» en el proyecto de Google Cloud `andamios-buenos-aires` (público Interno, con la cuenta de JS); `GMAIL_*` en `.env.local` y en Vercel Production; migración aplicada; `clientes_mail_desde` = 1796779209 y `clientes_mail_activo` = 1. El cron contestaba 401 porque faltaba en las rutas públicas del proxy: arreglado en `a07f432`, desde las 22:25 contesta 200. Mirar:
+- los primeros mails reales (tabla `cli_mails`, etiqueta «Tomás» en Gmail): que clasifique bien, que la plantilla salga a las 8 los de la noche, que el mail quede en el hilo de la charla y que Tomás sólo pregunte lo que falta;
+- el primer pedido sin celular: el mail pidiendo el celular sale de js@ (info@ no está en «Enviar como» de Gmail; si JS lo agrega, sale solo de info@), con Reply-To a info@;
+- a info@ llegan muchas notificaciones de Facebook: cada una pasa por la IA (centavos). Si molesta, filtrarlas por remitente antes de clasificar;
+- el `CRON_SECRET` de `.env.local` no es el de producción: `?simular=1` contra producción da 401. Para simular, correr `correrMail(db, { simular: true })` con `npx tsx --env-file=.env.local` (no escribe ni manda nada). Apagar: `clientes_mail_activo` = 0.
 
 **Para seguir (08/12):**
 - **Seguimiento automático: PRENDIDO desde el 08/12 a la noche; la primera corrida es el miércoles 09/12 a las 10.** Mirar los avisos de los primeros días (uno por corrida: 10, 10:15, 10:30 y 10:45) y las primeras respuestas de los clientes. Para apagarlo: `clientes_seguimiento_activo` = 0 en Parámetros. Ver abajo «08/12 (noche)» y «08/12 (tarde)».

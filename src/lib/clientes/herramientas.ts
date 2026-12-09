@@ -850,7 +850,7 @@ const esquemaAlquiler = z.object({
   retira_en_deposito: z.boolean().optional()
     .describe(`true si lo retira y lo devuelve él en nuestro depósito (${DEPOSITO.texto}), sin flete; false si dijo que no puede retirarlo. Fuera de Capital es la única opción.`),
   fecha: FECHA.optional().describe("La fecha de entrega que pidió, AAAA-MM-DD (el día de hoy está en el aviso)."),
-  fecha_a_confirmar: z.boolean().optional().describe("true si todavía no sabe la fecha, o sólo quiere saber el precio: se cotiza igual y la fecha la confirma cuando acepte. Preguntá la fecha una sola vez; si no la sabe, esto, y no insistas."),
+  fecha_a_confirmar: z.boolean().optional().describe("true si todavía no sabe la fecha, si la da como tentativa («a partir del lunes, te confirmo mañana») o si sólo quiere saber el precio: se cotiza igual, sin franja, y la fecha la confirma cuando acepte. Preguntá la fecha una sola vez; si no la sabe, esto, y no insistas."),
   franja: FRANJA.optional(),
   hora_desde: HORA.optional(),
   dias: z.number().int().min(1).max(365).optional().describe("Por cuántos días lo necesita, como lo dijo el cliente («una semana» = 7). El presupuesto sale por esos días."),

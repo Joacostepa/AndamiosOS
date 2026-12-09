@@ -157,7 +157,7 @@ test("las frases fijas nuevas del prompt pasan el filtro de salida", () => {
 });
 
 test("el bloque del alquiler simple: §3, §6 y §7, sin montos ni porcentajes, adentro del bloque fijo", () => {
-  assert.equal(VERSION_PROMPT, "tomas-2026-12-09-sin-asistente-digital");
+  assert.equal(VERSION_PROMPT, "tomas-2026-12-09-presupuesto-no-es-reserva");
   assert.ok(INSTRUCCIONES.includes(ALQUILER_SIMPLE), "va en el bloque con caché, igual para todas las charlas");
   for (const regla of [
     /Qué trabajo van a hacer y hasta qué altura/,
@@ -173,7 +173,8 @@ test("el bloque del alquiler simple: §3, §6 y §7, sin montos ni porcentajes, 
     /con un recargo por los costos operativos; cuánto es lo dice el presupuesto, vos no/,
     /La baranda va siempre incluida\. Si no la quiere, no se la llevamos, pero el servicio es el mismo/,
     /Siempre el piso completo de tablones/,
-    /Te lo reservo para el lunes a la mañana\?/,
+    /Pedir un presupuesto no es reservar/,
+    /Dale, cuando lo decidas me escribís por acá/,
     /como alternativa, es un tablón apoyado en un peldaño de la escalera del bastidor, en cualquier módulo/,
     /un solo tablón de 30 cm/,
     /acepta_plataforma/,

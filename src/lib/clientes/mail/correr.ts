@@ -319,7 +319,7 @@ async function conCelular(
 ): Promise<FilaMail> {
   const principal = mails[0];
   const consulta = consultaParaPlantilla(clas.consulta);
-  const nombre = nombreParaPlantilla([clas.nombre, principal.formulario?.nombre, clas.empresa]);
+  const nombre = nombreParaPlantilla([clas.nombre, principal.formulario?.nombre], { soloPersonas: true });
   const { data: abierta } = await db
     .from("cli_conversaciones")
     .select("id, estado, ultimo_entrante_at, asistente_id, opt_out")

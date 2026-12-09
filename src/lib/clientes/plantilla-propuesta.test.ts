@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { archivoPropuesta, limpiarParametro, nombreParaPlantilla, parametrosPropuesta, textoPropuesta } from "./plantilla-propuesta.ts";
+import { archivoPropuesta, limpiarParametro, nombreParaPlantilla, pareceNombreDePersona, parametrosPropuesta, textoPropuesta } from "./plantilla-propuesta.ts";
 
 test("plantilla de la propuesta: el texto que eligió JS (08/12)", () => {
   assert.equal(
@@ -27,4 +27,20 @@ test("plantilla de la propuesta: los parámetros en un renglón, como pide Meta"
   assert.equal(limpiarParametro("  Ana\n\tMaría     López "), "Ana María López");
   assert.deepEqual(parametrosPropuesta("", " S03220\n"), ["cómo estás", "S03220"]);
   assert.equal(archivoPropuesta("S03220"), "Propuesta S03220.pdf");
+});
+
+test("nombreParaPlantilla con soloPersonas: saluda a la persona, nunca a la empresa (JS, 09/12)", () => {
+  const p = { soloPersonas: true };
+  assert.equal(nombreParaPlantilla(["Consorcio Calle Falsa 123", "Elvio"], p), "Elvio");
+  assert.equal(nombreParaPlantilla([null, "EMPRESA FALSA SA", "Laura Gómez"], p), "Laura");
+  assert.equal(nombreParaPlantilla(["Pinturas Integral Falsa", "MARCALARGA"], p), "cómo estás");
+  assert.equal(nombreParaPlantilla(["🤓🥸😎", "PÉREZ, Ana"], p), "Ana");
+  assert.equal(nombreParaPlantilla(["Grupo Falso Obras y Servicios"], p), "cómo estás");
+  // Sin la opción, como antes: la empresa entera.
+  assert.equal(nombreParaPlantilla(["Consorcio Calle Falsa 123"]), "Consorcio Calle Falsa 123");
+});
+
+test("pareceNombreDePersona", () => {
+  for (const si of ["Juan", "María José Pérez", "martin", "PÉREZ, Ana"]) assert.equal(pareceNombreDePersona(si), true, si);
+  for (const no of ["Consorcio Calle Falsa 123", "EMPRESA SRL", "MARCALARGA", "🤓🥸😎", "Administración Falsa"]) assert.equal(pareceNombreDePersona(no), false, no);
 });

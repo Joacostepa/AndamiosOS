@@ -29,7 +29,7 @@ import {
   bloqueos as calcularBloqueos, esDiaDeOficina, fechaParaPosponer, intentoDeHoy, obraDelTitulo, proximoContacto, propuestaDelTitulo,
   TEXTO_BLOQUEO, validarPregunta, DIAS_DESPUES_DE_ESCRIBIR, INTENTO_DESPEDIDA, DIAS_NUESTRO_RECIENTE, DIAS_RESPUESTA_RECIENTE, PLANTILLA_NUMERO_NUEVO, TOPE_PRESENTACIONES_DIA, esSeguimiento, type Bloqueo, type ItemSeguimiento,
 } from "./reglas";
-import { cerrarPerdida, crearTarea, datosDelCliente, leadsParaHoy, notasDelLead, registrarEnviado, registrarSalteo, sigueEnSeguimiento, type LeadSeguimiento } from "./odoo";
+import { cerrarPerdida, contactoDelTelefono, crearTarea, datosDelCliente, leadsParaHoy, notasDelLead, registrarEnviado, registrarSalteo, sigueEnSeguimiento, type LeadSeguimiento } from "./odoo";
 
 /** Por ahora, sólo las de JS (08/12: «arrancamos con las mías»). */
 export const TECNICO = "STEPANSKY, Joaquin";
@@ -98,6 +98,20 @@ const MAX_CHARLAS = 40;
 
 /** `charla` null: el cliente venía hablando por el celular de JS; el primer mensaje presenta el número. */
 type Grupo = { charla: Charla | null; telefono: string; leads: LeadSeguimiento[]; nombreCliente: string | null };
+
+/**
+ * A quién se saluda (JS, 09/12): la persona de ese celular, nunca la empresa ni el consorcio. El
+ * que dio en la charla, el contacto de Odoo con ese celular, el de la oportunidad, el perfil de
+ * WhatsApp si parece un nombre y el cliente sólo si es una persona («PÉREZ, Ana»). Sin ninguno,
+ * «cómo estás» (y el seguimiento no sale: queda para hacerlo a mano).
+ */
+async function nombreDelCelular(g: Grupo, ficha: { contacto?: string | null; nombre?: string | null } | null): Promise<string> {
+  const delTelefono = await contactoDelTelefono(g.telefono).catch(() => null);
+  return nombreParaPlantilla(
+    [ficha?.contacto, delTelefono, ...g.leads.map((l) => l.contact_name || null), ficha?.nombre, g.charla?.nombre_perfil, g.nombreCliente?.includes(",") ? g.nombreCliente : null],
+    { soloPersonas: true },
+  );
+}
 
 export async function correrSeguimiento(db: SupabaseClient, o: { simular?: boolean; hoy?: string; soloLead?: number; ahora?: Date } = {}): Promise<ResultadoSeguimiento> {
   const inicio = Date.now();
@@ -254,7 +268,7 @@ async function unGrupo(
     mensajes: items.map(aMensaje).filter((m): m is MensajeParaLeer => !!m),
   });
 
-  const nombre = nombreParaPlantilla([ficha.contacto, ficha.nombre, charla.nombre_perfil, ...g.leads.map((l) => l.contact_name || null), g.nombreCliente]);
+  const nombre = await nombreDelCelular(g, ficha);
   const sinNombre = nombre === "cómo estás";
   const pregunta = decision.enviar && !bloqueos.length && !sinNombre ? validarPregunta(decision.pregunta, { despedida: intento === INTENTO_DESPEDIDA }) : null;
 
@@ -348,7 +362,7 @@ async function unGrupoNuevo(
   const obra = obras.length ? obras.slice(0, 2).join(" y ") : "tu obra";
 
   const decision = await decidirSeguimiento({ hoy: c.hoy, titulos: g.leads.map((l) => l.name), obra, intento: 1, bloqueos, notasOdoo, mensajes: [], numeroNuevo: true });
-  const nombre = nombreParaPlantilla([...g.leads.map((l) => l.contact_name || null), g.nombreCliente]);
+  const nombre = await nombreDelCelular(g, g.charla ? leerFicha(g.charla.ficha, g.telefono) : null);
   const sinNombre = nombre === "cómo estás";
   const pregunta = decision.enviar && !bloqueos.length && !sinNombre && obras.length ? validarPregunta(decision.pregunta) : null;
 

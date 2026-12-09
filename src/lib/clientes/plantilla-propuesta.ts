@@ -28,17 +28,36 @@ export function limpiarParametro(t: string, max = 60): string {
  * El {{1}}: el nombre de pila de la persona. Para una persona («Martín Ferreyra», «PÉREZ, Ana»)
  * el primer nombre; para una empresa o un consorcio, el nombre entero. Sin nada, «cómo estás».
  */
-export function nombreParaPlantilla(candidatos: (string | null | undefined)[], o: { esEmpresa?: boolean } = {}): string {
+export function nombreParaPlantilla(candidatos: (string | null | undefined)[], o: { esEmpresa?: boolean; soloPersonas?: boolean } = {}): string {
   for (const c of candidatos) {
     const t = limpiarParametro(c ?? "");
     if (!t || /^cliente whatsapp/i.test(t) || /^\+?\d[\d\s-]*$/.test(t)) continue;
-    if (o.esEmpresa || /\b(s\.?a\.?|s\.?r\.?l\.?|s\.?a\.?s\.?|consorcio|edificio|constructora|estudio|cooperativa)\b/i.test(t)) return t;
+    // Los seguimientos y las consultas por mail saludan a la persona, nunca a la empresa (JS, 09/12:
+    // salían «Hola DANMARK SA», «Hola Consorcio …»): una empresa se saltea y sigue con el próximo.
+    if (o.soloPersonas && !pareceNombreDePersona(t)) continue;
+    if (o.esEmpresa || EMPRESA.test(t)) return t;
     // «PÉREZ, Ana» (como se carga en Odoo): el nombre va después de la coma.
     const persona = t.includes(",") ? t.split(",")[1].trim() || t : t;
     const pila = persona.split(" ")[0];
     return pila.length > 1 ? capital(pila) : persona;
   }
   return SIN_NOMBRE;
+}
+
+const EMPRESA = /\b(s\.?a\.?|s\.?r\.?l\.?|s\.?a\.?s\.?|consorcio|edificio|constructora|estudio|cooperativa)\b/i;
+const NO_PERSONA = /\b(s\.?a\.?|s\.?r\.?l\.?|s\.?a\.?s\.?|s\.?c\.?|consorcio|edificio|constructora|construcciones|estudio|cooperativa|propietarios|copropietarios|administraci[oó]n|obras?|servicios|pintura|integral|grupo|inmobiliaria|arquitectura|ingenier[ií]a|hnos\.?|hermanos|hijos|cia\.?|empresa|desarrollos|proyectos|soluciones|ltda)\b/i;
+
+/**
+ * ¿Sirve para saludar a una persona? No una empresa ni un consorcio, no un apodo con emojis o sin
+ * letras, ni una palabra sola en mayúsculas de más de 7 letras (una marca: «GALUBECONS»). Un
+ * cliente cargado como «APELLIDO, Nombre» sí (se saluda por el nombre).
+ */
+export function pareceNombreDePersona(t: string): boolean {
+  const s = t.trim();
+  if (!/\p{L}{2,}/u.test(s) || /\d/.test(s) || NO_PERSONA.test(s)) return false;
+  const palabras = s.split(/\s+/);
+  if (palabras.length === 1 && s.length > 7 && s === s.toUpperCase()) return false;
+  return palabras.length <= 5;
 }
 
 function capital(p: string): string {

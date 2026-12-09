@@ -10,6 +10,7 @@
 //     el asistente con «sin respuesta»: al tercero Odoo la marca perdida sola, y eso lo decide JS;
 //   · lo que tiene que hacer una persona, una tarea a nombre del técnico.
 
+import { pareceNombreDePersona } from "../plantilla-propuesta";
 import { executeKw } from "@/lib/odoo/client";
 import { ETAPA, queHacerAlMandar, type LeadAlMandar, type QueHacerAlMandar } from "./reglas";
 
@@ -54,6 +55,23 @@ export async function leadsParaHoy(tecnico: string, hoy: string): Promise<LeadSe
 export async function datosDelCliente(partnerId: number): Promise<{ telefono: string | null; nombre: string | null }> {
   const [p] = await executeKw<{ phone: string | false; name: string | false }[]>("res.partner", "read", [[partnerId]], { fields: ["phone", "name"] }, LECTURA);
   return { telefono: p?.phone || null, nombre: p?.name || null };
+}
+
+/**
+ * El nombre del contacto de Odoo que tiene cargado ese celular (JS, 09/12: «que les escriba por
+ * el contacto del celular, no por el nombre del cliente»). Sólo personas; null si no hay.
+ */
+export async function contactoDelTelefono(tel549: string): Promise<string | null> {
+  const d = tel549.replace(/\D/g, "");
+  if (d.length < 10) return null;
+  const sin9 = d.startsWith("549") ? `54${d.slice(3)}` : d;
+  const ps = await executeKw<{ name: string | false; is_company: boolean }[]>(
+    "res.partner", "search_read",
+    [["|", ["phone_sanitized", "in", [`+${d}`, `+${sin9}`]], ["phone", "ilike", d.slice(-8)], ["is_company", "=", false], ["active", "=", true]]],
+    { fields: ["name", "is_company"], limit: 5, order: "id desc" },
+    LECTURA,
+  );
+  return ps.map((p) => (p.name || "").trim()).find((n) => n && pareceNombreDePersona(n)) ?? null;
 }
 
 const sinHtml = (s: string) =>

@@ -6,7 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { nivelEn, type Acceso } from "@/lib/auth/acceso";
 import { crearAlertas } from "@/lib/alertas/servicio";
 import { avisarPush } from "./push";
-import { leerInicio, type AdjuntoVista, type CharlaListada, type EstadoCharla, type ItemHilo } from "./vista";
+import { leerInicio, tituloCharla, type AdjuntoVista, type CharlaListada, type EstadoCharla, type ItemHilo } from "./vista";
 import { anotarEvento } from "./webhook";
 import { coincide, digitosDe, limpiarBusqueda, normalizar, patronFlexible, recorte } from "./busqueda";
 
@@ -21,7 +21,7 @@ const ITEMS_EN_DETALLE = 400;
 // Los dos últimos salen de la ficha (sin columna nueva): gama alta y qué trabajo va a hacer el
 // cliente. Un solo literal: así el cliente de Supabase entiende el select.
 const COLUMNAS_CHARLA =
-  "id, telefono, nombre_perfil, estado, motivo, asistente_id, ultimo_mensaje_at, ultimo_entrante_at, ultimo_resumen, sin_leer, opt_out, created_at, segmento:ficha->>segmento, tarea:ficha->>tarea, pareja_tecnico, pareja_asistente, inicio:ficha->inicio, origen";
+  "id, telefono, nombre_perfil, estado, motivo, asistente_id, ultimo_mensaje_at, ultimo_entrante_at, ultimo_resumen, sin_leer, opt_out, created_at, segmento:ficha->>segmento, tarea:ficha->>tarea, pareja_tecnico, pareja_asistente, inicio:ficha->inicio, origen, ficha_contacto:ficha->>contacto, ficha_nombre:ficha->>nombre";
 
 type FilaCharla = {
   id: string;
@@ -42,6 +42,8 @@ type FilaCharla = {
   pareja_asistente: string | null;
   inicio: unknown;
   origen: string | null;
+  ficha_contacto: string | null;
+  ficha_nombre: string | null;
 };
 
 /** id → nombre de pila (y apellido si hay dos con el mismo nombre). */
@@ -58,7 +60,8 @@ function aCharla(f: FilaCharla, nombres: Map<string, string>): CharlaListada {
   return {
     id: f.id,
     telefono: f.telefono,
-    nombre: f.nombre_perfil,
+    nombre: tituloCharla({ contacto: f.ficha_contacto, aNombreDe: f.ficha_nombre, perfil: f.nombre_perfil }),
+    perfil: f.nombre_perfil,
     estado: f.estado,
     motivo: f.motivo,
     asistente: f.asistente_id ? { id: f.asistente_id, nombre: nombres.get(f.asistente_id) ?? "otra persona" } : null,

@@ -2,7 +2,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { esPrioritaria, filtrar, gamaAltaEsperando, inicioCercano, leerInicio, mezclarDuracion, mezclarInicio, pastilla, plazoDeFecha, telefonoLegible, type CharlaListada } from "./vista.ts";
+import { esPrioritaria, filtrar, gamaAltaEsperando, inicioCercano, leerInicio, mezclarDuracion, mezclarInicio, pastilla, plazoDeFecha, telefonoLegible, tituloCharla, type CharlaListada } from "./vista.ts";
 
 const YO = "u-joaquin";
 const SANDRA = { id: "u-sandra", nombre: "Sandra" };
@@ -120,3 +120,11 @@ test("para cuándo arrancan: «en los próximos días» vale 14 días y «este m
     assert.deepEqual(mezclarDuracion({ cuando: "no sé, depende" }), { cuando: "no sé, depende", dias: null });
   });
 }
+
+test("tituloCharla: el nombre que dio el cliente antes que el del perfil (09/12)", () => {
+  assert.equal(tituloCharla({ contacto: "Juan", aNombreDe: "Juan Pérez", perfil: "LA EMPRESA SRL" }), "Juan Pérez");
+  assert.equal(tituloCharla({ contacto: "Laura Gómez", aNombreDe: "Consorcio Calle Falsa 123", perfil: "Lau" }), "Laura Gómez");
+  assert.equal(tituloCharla({ contacto: null, aNombreDe: null, perfil: "Pedro" }), "Pedro");
+  assert.equal(tituloCharla({ contacto: null, aNombreDe: "Ana Ruiz", perfil: null }), "Ana Ruiz");
+  assert.equal(tituloCharla({}), null);
+});

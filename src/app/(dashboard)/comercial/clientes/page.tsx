@@ -259,6 +259,7 @@ const Charla = memo(function Charla({ id, ahora, onVolver }: { id: string; ahora
             <h2 className="truncate text-[15px] font-semibold">{nombre}</h2>
             <p className="truncate text-[13px] text-muted-foreground tabular-nums">
               <a href={`tel:+${c.telefono}`} className="hover:underline">{telefonoLegible(c.telefono)}</a>
+              {c.perfil && c.perfil !== c.nombre && <span title="El nombre de su perfil de WhatsApp"> · WhatsApp: {c.perfil}</span>}
               {c.optOut && " · pidió la baja de los seguimientos"}
             </p>
           </div>

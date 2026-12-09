@@ -67,14 +67,34 @@ export function inicioCercano(inicio: InicioObra | null | undefined, ahora = Dat
   return null;
 }
 
+/**
+ * El título de la charla (JS, 09/12: «si el cliente pasa un nombre, que figure en el título y no
+ * quede el de la empresa» del perfil de WhatsApp). `contacto`: quién escribe; `aNombreDe`: a
+ * quién va el presupuesto. Si son la misma persona («Juan» y «Juan Manuel Leunda»), el más
+ * completo; si no (va a un consorcio o una empresa), quien escribe. Sin ninguno, el perfil.
+ */
+export function tituloCharla(o: { contacto?: string | null; aNombreDe?: string | null; perfil?: string | null }): string | null {
+  const limpio = (t: string | null | undefined) => t?.replace(/\s+/g, " ").trim() || null;
+  const contacto = limpio(o.contacto);
+  const aNombreDe = limpio(o.aNombreDe);
+  const pila = (t: string) => t.split(" ")[0].toLowerCase();
+  if (contacto && aNombreDe) return pila(aNombreDe) === pila(contacto) && aNombreDe.length > contacto.length ? aNombreDe : contacto;
+  return contacto ?? limpio(o.perfil) ?? aNombreDe;
+}
+
 /** «dicho el 02/12». */
 export const diaDe = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
 export type CharlaListada = {
   id: string;
   telefono: string;
-  /** El nombre del perfil de WhatsApp (puede faltar). */
+  /**
+   * Cómo se llama el cliente: el que dio en la charla o en el formulario, y si no, el del perfil
+   * de WhatsApp (puede faltar). Ver tituloCharla.
+   */
   nombre: string | null;
+  /** El nombre del perfil de WhatsApp, si es otro que `nombre` (para mostrarlo al lado). */
+  perfil?: string | null;
   estado: EstadoCharla;
   motivo: string | null;
   /** Quién la tiene (estado humano). */

@@ -232,16 +232,18 @@ async function pedirCelular(db: SupabaseClient, l: MailLeido, clas: Clasificacio
   await terminar(db, l.gmailId, { estado: "pidio_celular", conversacion_id: conversacionId, datos: { ...clas, mail_cliente: para } });
   const propias = await direccionesPropias().catch(() => [] as string[]);
   const de = propias.includes(CASILLA_INFO) ? CASILLA_INFO : propias[0] ?? CASILLA_INFO;
-  // El formulario llega de js@ a js@: la respuesta va como un mail nuevo al cliente (no en ese hilo).
+  // El formulario llega de js@ a js@, y el reenvío es de alguien de ABA: la respuesta va como un
+  // mail nuevo al cliente (no en ese hilo).
+  const nuevo = esFormulario(l.asunto) || !!l.reenvio;
   const crudo = armarMail({
     de,
     para,
-    asunto: esFormulario(l.asunto) ? "Tu consulta en Andamios Buenos Aires" : l.asunto || "Tu consulta",
+    asunto: esFormulario(l.asunto) ? "Tu consulta en Andamios Buenos Aires" : l.reenvio ? `Re: ${l.asunto || "Tu consulta"}` : l.asunto || "Tu consulta",
     texto: textoPidiendoCelular(clas.nombre ?? l.formulario?.nombre?.split(/\s+/)[0] ?? null),
-    ...(esFormulario(l.asunto) ? {} : { responde: { messageId: l.messageId, referencias: l.referencias } }),
+    ...(nuevo ? {} : { responde: { messageId: l.messageId, referencias: l.referencias } }),
   });
   try {
-    const enviado = await mandarMail(crudo, esFormulario(l.asunto) ? null : l.hiloGmail);
+    const enviado = await mandarMail(crudo, nuevo ? null : l.hiloGmail);
     const respuesta = await messageIdDe(enviado.id).catch(() => null);
     await terminar(db, l.gmailId, { respuesta_message_id: respuesta });
   } catch (e) {

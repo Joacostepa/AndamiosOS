@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { armarMail, busquedaGmail, camposFormulario, celularConfirmado, celularesDelTexto, esDeNoche, esFormulario, htmlATexto, leerMail, separarDireccion, sinCitas, textoPidiendoCelular } from "./leer.ts";
+import { armarMail, busquedaGmail, camposFormulario, celularConfirmado, celularesDelTexto, esDeNoche, esFormulario, htmlATexto, leerMail, mailReenviado, separarDireccion, sinCitas, sinPrefijosReenvio, textoPidiendoCelular } from "./leer.ts";
 import type { MensajeGmail } from "./gmail.ts";
 
 // Datos inventados, con la forma del formulario de WPForms de la web.
@@ -128,6 +128,75 @@ test("mail: la búsqueda de Gmail", () => {
   assert.match(q, /subject:"Nuevo E-mail Andamios Cotización"/);
   assert.match(q, /after:1796485162/);
   // El formulario sale de js@ a js@ (Gmail lo marca como enviado): no se descarta.
-  assert.match(q, /\{-in:sent subject:"Nuevo E-mail Andamios Cotización"\}/);
+  // Y los reenvíos a info@ (también salen como enviados).
+  assert.match(q, /\{-in:sent subject:"Nuevo E-mail Andamios Cotización" subject:fwd subject:fw subject:rv subject:reenviado\}/);
   assert.doesNotMatch(q, / -in:sent /);
+});
+
+// Datos inventados. Así queda en texto plano un reenvío de Gmail en castellano.
+const EQUIPO = "vendedora@andamiosbuenosaires.com.ar";
+const REENVIO_GMAIL = [
+  "Este es para Tomás, gracias",
+  "",
+  "---------- Forwarded message ---------",
+  "De: *Rodolfo Prueba* <Rodolfo.Prueba@ejemplo.com>",
+  "Date: mié, 9 dic 2026 a las 15:20",
+  "Subject: Consulta por andamio",
+  `To: <${EQUIPO}>`,
+  "",
+  "",
+  "Buenas, necesito andamio para pintar un frente en Los Aromos 1234.",
+  "Mi cel 11 5555-0000",
+].join("\r\n");
+
+const mensaje = (de: string, asunto: string, texto: string): MensajeGmail => ({
+  id: "f1", threadId: "t9", internalDate: "1796485162000",
+  payload: {
+    mimeType: "multipart/mixed",
+    headers: [{ name: "From", value: de }, { name: "To", value: "info@andamiosbuenosaires.com.ar" }, { name: "Subject", value: asunto }, { name: "Message-ID", value: "<fwd@x>" }, { name: "In-Reply-To", value: "<viejo@x>" }],
+    parts: [{ mimeType: "text/plain", body: { data: b64(texto) } }, { mimeType: "image/jpeg", filename: "frente.jpg", body: { attachmentId: "a9", size: 500 } }],
+  },
+});
+
+test("mail: un reenvío de alguien de ABA a info@ se lee como el mail del cliente (JS, 09/12)", () => {
+  const l = leerMail(mensaje(`Vendedora <${EQUIPO}>`, "Fwd: Consulta por andamio", REENVIO_GMAIL));
+  assert.equal(l.de, "rodolfo.prueba@ejemplo.com");
+  assert.equal(l.nombreDe, "Rodolfo Prueba");
+  assert.equal(l.asunto, "Consulta por andamio");
+  assert.equal(l.texto, "Buenas, necesito andamio para pintar un frente en Los Aromos 1234.\nMi cel 11 5555-0000");
+  assert.deepEqual(l.reenvio, { por: EQUIPO, nota: "Este es para Tomás, gracias" });
+  assert.equal(l.responderA, null);
+  // No responde a nada nuestro: no se confunde con el hilo del reenvío.
+  assert.deepEqual(l.respondeA, []);
+  assert.equal(l.adjuntos.length, 1);
+  assert.deepEqual(celularesDelTexto(l.texto), ["5491155550000"]);
+});
+
+test("mail: el reenvío de Outlook y el del celular", () => {
+  const outlook = [
+    "________________________________",
+    "De: Rodolfo Prueba <rodolfo@ejemplo.com>",
+    "Enviado: miércoles, 9 de diciembre de 2026 15:20",
+    `Para: Vendedora <${EQUIPO}>`,
+    "Asunto: Andamio",
+    "",
+    "Hola, quiero cotizar.",
+  ].join("\n");
+  assert.deepEqual(mailReenviado(outlook), { de: "rodolfo@ejemplo.com", nombreDe: "Rodolfo Prueba", asunto: "Andamio", texto: "Hola, quiero cotizar.", nota: null });
+  const original = "-----Mensaje original-----\nFrom: rodolfo@ejemplo.com\nSubject: Andamio\n\nHola.";
+  assert.equal(mailReenviado(original)?.de, "rodolfo@ejemplo.com");
+  assert.equal(mailReenviado("Hola, sin reenvío.\nDe: alguien@ejemplo.com"), null);
+  assert.equal(mailReenviado("---------- Forwarded message ---------\nDate: hoy\n\nsin remitente"), null);
+  assert.equal(sinPrefijosReenvio("Fwd: RV: Consulta"), "Consulta");
+});
+
+test("mail: el reenvío sólo cuenta si lo reenvió alguien de ABA y el original es de afuera", () => {
+  // Un cliente que nos reenvía algo: sigue siendo su mail.
+  const deAfuera = leerMail(mensaje("Rodolfo <rodolfo@ejemplo.com>", "Fwd: Consulta", REENVIO_GMAIL));
+  assert.equal(deAfuera.de, "rodolfo@ejemplo.com");
+  assert.equal(deAfuera.reenvio, null);
+  assert.deepEqual(deAfuera.respondeA, ["<viejo@x>"]);
+  // Un mail del equipo reenviado: el de adentro es de ABA, así que se descarta como siempre.
+  const interno = REENVIO_GMAIL.replace("*Rodolfo Prueba* <Rodolfo.Prueba@ejemplo.com>", "Tamara <tamara@andamiosbuenosaires.com.ar>");
+  assert.equal(leerMail(mensaje(EQUIPO, "Fwd: Consulta", interno)).de, "tamara@andamiosbuenosaires.com.ar");
 });

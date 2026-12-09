@@ -49,7 +49,11 @@ export type ClasificacionMail = z.infer<typeof Clasificacion>;
 export function pedidoClasificar(m: MailLeido): string {
   const adjuntos = m.adjuntos.length ? `Adjuntos: ${m.adjuntos.map((a) => a.nombre).join(", ")}` : "Sin adjuntos.";
   return [
-    m.formulario ? "Llegó por el FORMULARIO DE LA WEB (los campos los completó el cliente)." : `Llegó por mail a ${m.para.join(", ") || "la casilla de ABA"}.`,
+    m.formulario
+      ? "Llegó por el FORMULARIO DE LA WEB (los campos los completó el cliente)."
+      : m.reenvio
+        ? `Lo reenvió a info@ alguien de ABA (${m.reenvio.por}): el mail de abajo es el del cliente.${m.reenvio.nota ? ` Lo que escribió arriba quien lo reenvió: «${m.reenvio.nota.slice(0, 500)}»` : ""}`
+        : `Llegó por mail a ${m.para.join(", ") || "la casilla de ABA"}.`,
     `De: ${[m.nombreDe, m.de].filter(Boolean).join(" ") || "(sin remitente)"}`,
     `Asunto: ${m.asunto || "(sin asunto)"}`,
     adjuntos,

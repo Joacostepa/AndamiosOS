@@ -15,11 +15,17 @@ export const ETIQUETA_GMAIL = "Tomás";
  * a info@ no) y el formulario de la web. `desde` en segundos (el momento en que se prendió).
  *
  * Lo enviado se descarta (las respuestas de JS), SALVO el formulario: sale de js@ a js@ y Gmail
- * también lo marca como enviado (09/12: con un `-in:sent` a secas no se leía ninguno).
+ * también lo marca como enviado (09/12: con un `-in:sent` a secas no se leía ninguno). Y salvo
+ * los reenvíos a info@ (JS, 09/12: le escriben a su casilla y lo reenvía a info@ para que lo tome
+ * Tomás): el primer grupo exige que vaya a info@, así que un reenvío a un cliente no entra.
  */
 export function busquedaGmail(desde: number): string {
-  return `{deliveredto:${CASILLA_INFO} to:${CASILLA_INFO} cc:${CASILLA_INFO} subject:"${ASUNTO_FORMULARIO}"} after:${Math.floor(desde)} {-in:sent subject:"${ASUNTO_FORMULARIO}"} -in:drafts -in:spam -in:trash`;
+  const reenvios = ASUNTOS_REENVIO.map((a) => `subject:${a}`).join(" ");
+  return `{deliveredto:${CASILLA_INFO} to:${CASILLA_INFO} cc:${CASILLA_INFO} subject:"${ASUNTO_FORMULARIO}"} after:${Math.floor(desde)} {-in:sent subject:"${ASUNTO_FORMULARIO}" ${reenvios}} -in:drafts -in:spam -in:trash`;
 }
+
+/** Cómo empieza el asunto de un reenvío (Gmail, Outlook, el celular). */
+const ASUNTOS_REENVIO = ["fwd", "fw", "rv", "reenviado"];
 
 export type AdjuntoMail = { nombre: string; mime: string; adjuntoId: string; bytes: number };
 
@@ -40,6 +46,12 @@ export type MailLeido = {
   adjuntos: AdjuntoMail[];
   /** El formulario de la web (WPForms): los campos ya separados. */
   formulario: CamposFormulario | null;
+  /**
+   * Un mail de un cliente que alguien de ABA reenvió a info@ (JS, 09/12). `de`, `nombreDe`,
+   * `asunto` y `texto` ya son los del mail original; acá queda quién lo reenvió y lo que escribió
+   * arriba. A ese cliente se le escribe un mail nuevo, no en el hilo del reenvío.
+   */
+  reenvio: { por: string; nota: string | null } | null;
 };
 
 export type CamposFormulario = {
@@ -137,6 +149,38 @@ export function esFormulario(asunto: string | null | undefined): boolean {
   return sinTildes(asunto ?? "").trim().toLowerCase() === sinTildes(ASUNTO_FORMULARIO).toLowerCase();
 }
 
+/** La línea que separa la nota de quien reenvía del mail reenviado (Gmail en castellano o inglés, Outlook). */
+const MARCA_REENVIO = /^\s*(?:-{5,}\s*(?:Forwarded message|Mensaje reenviado|Mensaje original|Original Message)\s*-{5,}|_{20,})\s*$/i;
+const CABECERA_CITADA = /^\s*\*?(De|From|Fecha|Date|Enviado el|Enviado|Sent|Asunto|Subject|Para|To|CC|Cc)\*?:\s*(.*)$/;
+
+/**
+ * El mail reenviado que está adentro de un reenvío: el remitente, el asunto y el texto originales,
+ * y la nota de arriba. null si no tiene la forma de un reenvío o no se lee el remitente.
+ */
+export function mailReenviado(texto: string): { de: string; nombreDe: string | null; asunto: string | null; texto: string; nota: string | null } | null {
+  const lineas = texto.replace(/\r\n/g, "\n").split("\n");
+  const marca = lineas.findIndex((l) => MARCA_REENVIO.test(l));
+  if (marca < 0) return null;
+  const cab: Record<string, string> = {};
+  let i = marca + 1;
+  while (i < lineas.length && !lineas[i].trim()) i++;
+  for (; i < lineas.length; i++) {
+    const m = CABECERA_CITADA.exec(lineas[i]);
+    if (!m) break;
+    const clave = ({ from: "de", date: "fecha", fecha: "fecha", "enviado el": "fecha", enviado: "fecha", sent: "fecha", subject: "asunto", to: "para", cc: "cc" } as Record<string, string>)[m[1].toLowerCase()] ?? m[1].toLowerCase();
+    cab[clave] ??= m[2].replace(/\*/g, "").replace(/\s*<mailto:[^>]+>/gi, "").trim();
+  }
+  const de = separarDireccion(cab.de ?? null);
+  if (!de.mail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(de.mail)) return null;
+  const nota = lineas.slice(0, marca).join("\n").trim();
+  return { de: de.mail, nombreDe: de.nombre, asunto: cab.asunto || null, texto: lineas.slice(i).join("\n").trim(), nota: nota || null };
+}
+
+/** «Fwd: RV: Consulta» → «Consulta». */
+export function sinPrefijosReenvio(asunto: string): string {
+  return asunto.replace(/^(\s*(fwd?|rv|reenviado|re)\s*:\s*)+/i, "").trim();
+}
+
 export function leerMail(m: MensajeGmail): MailLeido {
   const p = m.payload;
   const todas = partes(p);
@@ -148,6 +192,28 @@ export function leerMail(m: MensajeGmail): MailLeido {
   const texto = formulario ? textoFormulario(formulario) : (plano ? decodificar(plano.body?.data) : htmlATexto(htmlCrudo)).replace(/\r\n/g, "\n").trim();
   const de = separarDireccion(cabecera(p, "From"));
   const para = [cabecera(p, "To"), cabecera(p, "Cc")].filter(Boolean).join(",").split(",").map((x) => separarDireccion(x).mail).filter((x): x is string => !!x);
+  // Lo reenvió alguien de ABA: vale el mail de adentro (si el de adentro también es de ABA, sigue
+  // siendo «de alguien de ABA» y no se toma).
+  const reenviado = !formulario && de.mail?.endsWith(`@${DOMINIO_ABA}`) ? mailReenviado(texto) : null;
+  if (reenviado) {
+    return {
+      gmailId: m.id,
+      hiloGmail: m.threadId,
+      de: reenviado.de,
+      nombreDe: reenviado.nombreDe,
+      responderA: null,
+      para,
+      asunto: reenviado.asunto ?? sinPrefijosReenvio(asunto),
+      fecha: m.internalDate ? new Date(Number(m.internalDate)).toISOString() : new Date().toISOString(),
+      messageId: cabecera(p, "Message-ID") ?? cabecera(p, "Message-Id"),
+      referencias: cabecera(p, "References"),
+      respondeA: [],
+      texto: reenviado.texto,
+      adjuntos: adjuntosDe(todas),
+      formulario: null,
+      reenvio: { por: de.mail!, nota: reenviado.nota },
+    };
+  }
   return {
     gmailId: m.id,
     hiloGmail: m.threadId,
@@ -161,11 +227,16 @@ export function leerMail(m: MensajeGmail): MailLeido {
     referencias: cabecera(p, "References"),
     respondeA: [...new Set(`${cabecera(p, "In-Reply-To") ?? ""} ${cabecera(p, "References") ?? ""}`.match(/<[^>\s]+>/g) ?? [])],
     texto,
-    adjuntos: todas
-      .filter((x) => x.filename && x.body?.attachmentId)
-      .map((x) => ({ nombre: x.filename!, mime: (x.mimeType ?? "application/octet-stream").toLowerCase(), adjuntoId: x.body!.attachmentId!, bytes: x.body?.size ?? 0 })),
+    adjuntos: adjuntosDe(todas),
     formulario,
+    reenvio: null,
   };
+}
+
+function adjuntosDe(todas: ParteGmail[]): AdjuntoMail[] {
+  return todas
+    .filter((x) => x.filename && x.body?.attachmentId)
+    .map((x) => ({ nombre: x.filename!, mime: (x.mimeType ?? "application/octet-stream").toLowerCase(), adjuntoId: x.body!.attachmentId!, bytes: x.body?.size ?? 0 }));
 }
 
 /** El formulario como texto, en el orden en que lo lee una persona. */

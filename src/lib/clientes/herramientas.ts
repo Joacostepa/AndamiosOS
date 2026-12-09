@@ -25,7 +25,7 @@ import type { ConsultaLote } from "../catastro/caba.ts";
 import type { Tarifas } from "../cotizador/tipos.ts";
 import { frenteDelLote } from "../asistente/borrador.ts";
 import { fechaParaAgendar } from "./seguimiento/reglas.ts";
-import { PLAZOS_INICIO, leerInicio } from "./vista.ts";
+import { leerInicio, mezclarDuracion, mezclarInicio } from "./vista.ts";
 import { armarBorradorFacil, esFacil, fichaVacia, type BanderaIA, type ContextoFacil, type FichaCliente, type ParametrosFacil, escanearPalabras } from "./facil.ts";
 import type { Asignacion } from "./asignacion.ts";
 import { epigrafeReferencia, TIPOS_REFERENCIA, type ResultadoReferencia, type TipoReferencia } from "./referencias.ts";
@@ -96,6 +96,8 @@ export type FichaSofia = FichaCliente & {
   /** Días y franjas para una visita, como los dijo el cliente. */
   visita: string | null;
   alquiler: AlquilerFicha | null;
+  /** Cuánto calculan que dura la obra (JS, 09/12, para la oportunidad de Odoo): como lo dijo y en días. */
+  duracion?: { cuando: string; dias: number | null } | null;
   /**
    * Lo que el servidor ya le hizo volver a pedir antes de dejar el presupuesto pendiente (JS,
    * 02/12: el mail y la altura exacta de la obra), o que el cliente dijo que no tiene o no sabe.
@@ -198,6 +200,8 @@ export function leerFicha(guardada: unknown, telefono: string | null): FichaSofi
   f.alquiler = leerAlquiler(f.alquiler);
   f.reclamados = Array.isArray(f.reclamados) ? f.reclamados : [];
   f.inicio = leerInicio(f.inicio);
+  const dur = f.duracion as { cuando?: unknown; dias?: unknown } | null | undefined;
+  f.duracion = dur && typeof dur.cuando === "string" ? { cuando: dur.cuando, dias: typeof dur.dias === "number" ? dur.dias : null } : null;
   return f;
 }
 
@@ -218,7 +222,7 @@ const PEDIR_ALTURA =
   "la dirección exacta de la obra: calle y altura (el número), y el barrio o la localidad. Pedísela con amabilidad y explicale para qué: así el equipo ubica la obra en el mapa y la puede medir (en el alquiler, también para el flete). Si es una esquina, la altura de una de las dos calles; si es un barrio cerrado, un club o un predio, la dirección de la entrada (y el lote, si tiene). Si dice que todavía no la sabe o no la quiere dar, anotar_ficha con no_sabe_altura y seguí.";
 
 const PEDIR_INICIO =
-  "para cuándo tienen pensado arrancar la obra (o el trabajo, o la fecha del evento). Preguntalo con naturalidad, en una línea («Para cuándo tienen pensado arrancar?»): con eso el equipo sabe qué tan urgente es el presupuesto. Anotalo con anotar_ficha (cuando_arranca y plazo_inicio); si todavía no sabe, plazo_inicio no_sabe y seguí.";
+  "para cuándo tienen pensado arrancar la obra (o el trabajo, o la fecha del evento) y más o menos cuánto tiempo calculan que va a durar. Preguntalo con naturalidad, en una línea («Para cuándo tienen pensado arrancar, y más o menos cuánto tiempo calculan que dura la obra?»): con eso el equipo sabe qué tan urgente es el presupuesto. Anotalo con anotar_ficha (cuando_arranca, plazo_inicio y fecha_inicio; duracion_obra y duracion_dias); si todavía no sabe, plazo_inicio no_sabe y seguí. Si contesta una sola de las dos, no repreguntes la otra.";
 
 const PEDIR_MAIL =
   "el mail, para el presupuesto formal. Pedíselo con amabilidad y explicale por qué: el presupuesto lo formalizamos por mail, y además se lo pasás por acá («Para formalizar el presupuesto te lo mandamos por mail: me pasás uno? Igual te lo paso también por acá»). Si ya se lo habías pedido, decilo con otras palabras. Si dice que no tiene o no lo quiere dar, anotar_ficha con sin_mail y seguí.";
@@ -356,6 +360,10 @@ const esquemaFicha = z.object({
   cuando_arranca: texto(120).optional().describe("Para cuándo piensan arrancar la obra o el trabajo (o la fecha del evento), como lo dijo el cliente: «la semana que viene», «en marzo», «cuando apruebe el consorcio». Va con plazo_inicio."),
   plazo_inicio: z.enum(["esta_semana", "este_mes", "mas_adelante", "no_sabe"]).optional()
     .describe("Contando desde hoy: esta_semana (ya, esta semana o la que viene: en los próximos 10 días) · este_mes (en 2 a 5 semanas) · mas_adelante (en más de un mes) · no_sabe (todavía no sabe: depende de un permiso, del consorcio…)."),
+  fecha_inicio: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, "tiene que ser AAAA-MM-DD").optional()
+    .describe("La fecha en que arrancan, AAAA-MM-DD, aproximada si hace falta, contando desde hoy (el día está en el aviso): «la semana que viene» → el lunes que viene; «en marzo» → el 1 de marzo; «a fin de mes» → el último día del mes; «en 15 días» → hoy + 15. No la pongas si no sabe."),
+  duracion_obra: texto(120).optional().describe("Cuánto tiempo calculan que dura la obra o el trabajo (o cuánto tiempo necesitan el andamio), como lo dijo: «unos dos meses», «15 días», «hasta fin de año». Va con duracion_dias."),
+  duracion_dias: z.number().int().min(1).max(1500).optional().describe("Esa duración en días, aproximada: «una semana» → 7, «unos dos meses» → 60, «medio año» → 180."),
   no_sabe_altura: z.literal(true).optional().describe("true si el cliente dijo que todavía no sabe la dirección exacta (la altura) o que no la quiere dar: no se la vuelvas a pedir."),
   dni: z.string().trim().regex(/^\d{1,2}\.?\d{3}\.?\d{3}$/, "Un DNI tiene 7 u 8 dígitos.").optional()
     .describe("El DNI de una persona física (7 u 8 dígitos, con o sin puntos). Una empresa da el CUIT: eso va por validar_cuit."),
@@ -481,10 +489,13 @@ async function anotarFicha(i: z.infer<typeof esquemaFicha>, { ficha, servicios }
   if (i.sin_mail && !reclamados.includes("mail")) reclamados.push("mail");
   if (i.no_sabe_altura && !reclamados.includes("altura")) reclamados.push("altura");
   if (i.sin_mail) anotado.push("no da el mail");
-  if (i.cuando_arranca !== undefined || i.plazo_inicio !== undefined) {
-    const plazo = i.plazo_inicio ?? ficha.inicio?.plazo ?? "no_sabe";
-    ficha.inicio = { cuando: i.cuando_arranca ?? ficha.inicio?.cuando ?? PLAZOS_INICIO[plazo], plazo, at: (servicios.ahora?.() ?? new Date()).toISOString() };
+  if (i.cuando_arranca !== undefined || i.plazo_inicio !== undefined || i.fecha_inicio !== undefined) {
+    ficha.inicio = mezclarInicio(ficha.inicio, { cuando: i.cuando_arranca, plazo: i.plazo_inicio, fecha: i.fecha_inicio }, servicios.ahora?.() ?? new Date());
     anotado.push("para cuándo arranca");
+  }
+  if (i.duracion_obra !== undefined || i.duracion_dias !== undefined) {
+    ficha.duracion = mezclarDuracion({ cuando: i.duracion_obra, dias: i.duracion_dias });
+    anotado.push("cuánto dura");
   }
   if (i.no_sabe_altura) anotado.push("no sabe la altura");
   poner("cubreTodoElFrente", i.cubre_todo_el_frente, "todo el frente");

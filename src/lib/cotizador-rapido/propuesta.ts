@@ -6,6 +6,7 @@
 
 import { idFila, productoParaConcepto, type Estado3, type FilaDesglose, type Formulario } from "./formulario.ts";
 import type { CampoIA, PropuestaIA } from "./interpretar.ts";
+import { duracionDeDias, esFecha, type DuracionObra } from "../odoo/oportunidad.ts";
 
 export type Cambio = { campo: string; de: string; a: string; aplicar: (f: Formulario) => Formulario };
 
@@ -15,6 +16,7 @@ export const ETIQUETAS: Record<CampoIA, string> = {
   frentes: "Frentes", alturaFachada: "Altura de la fachada", precioM2: "Precio por m²", jornadasArmado: "Jornadas de armado",
   jornadasDesarme: "Jornadas de desarme", plazoDias: "Plazo", trabajo: "Alcance", esquina: "Esquina", concertina: "Concertina",
   gestoria: "Gestoría del permiso", syh: "Técnico de SyH", memoria: "Memoria de cálculo", mediaSombra: "Media sombra", render: "Render",
+  fechaNecesidad: "Fecha de necesidad", duracion: "Duración estimada",
 };
 
 const num = (s: string): number | null => {
@@ -59,6 +61,14 @@ const ACCESOS: Record<CampoIA, Acceso> = {
   syh: { leer: (f) => f.syh, parsear: estado, poner: (f, v) => ({ ...f, syh: v as Estado3 }), vacio: () => false },
   memoria: { leer: (f) => f.memoria, parsear: estado, poner: (f, v) => ({ ...f, memoria: v as Estado3 }), vacio: () => false },
   mediaSombra: { leer: (f) => f.fachada.mediaSombra, parsear: (s) => s === "si", poner: (f, v) => ({ ...f, fachada: { ...f.fachada, mediaSombra: v as boolean } }), vacio: (f) => !f.fachada.mediaSombra },
+  fechaNecesidad: {
+    leer: (f) => f.oportunidad?.fechaNecesidad ?? null, parsear: (s) => (esFecha(s.trim()) ? s.trim() : null),
+    poner: (f, v) => ({ ...f, oportunidad: { fechaNecesidad: v as string, duracion: f.oportunidad?.duracion ?? null } }),
+  },
+  duracion: {
+    leer: (f) => f.oportunidad?.duracion ?? null, parsear: (s) => duracionDeDias(num(s)),
+    poner: (f, v) => ({ ...f, oportunidad: { fechaNecesidad: f.oportunidad?.fechaNecesidad ?? null, duracion: v as DuracionObra } }),
+  },
   render: {
     leer: (f) => f.render.eleccion, vacio: (f) => !f.render.eleccion,
     parsear: (s) => (s === "ninguno" ? "ninguno" : null),

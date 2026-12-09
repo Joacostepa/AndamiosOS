@@ -70,6 +70,7 @@ import type { Tarifas } from "@/lib/cotizador/tipos";
 import { generarPdfPropuesta } from "@/lib/cotizador/pdf/documento";
 import { feriadosDelRango } from "@/lib/feriados/argentina";
 import { crearCliente, vincularOportunidad } from "@/lib/odoo/presupuestos";
+import { duracionDeDias } from "@/lib/odoo/oportunidad";
 import { crearOrdenAlquilerSimple, fletesAlquilerSimple, type Flete } from "@/lib/odoo/alquiler-simple";
 import { alcanceTecnico, normalizarBorrador, type DatosBorrador, type ResultadoBorrador } from "@/lib/asistente/borrador";
 import { crearBorrador, leerBorrador, type Accion } from "@/lib/asistente/datos";
@@ -82,7 +83,7 @@ import {
   motivoYaDecidida, racha, recalcularBorrador, textoPareja, textoRacha, tomarUnaVez, validarCorreccion, verificarRecalculo,
   type Correccion, type Despues, type EstadoAprobacion, type FilaDecision, type RepoUnaVez, type TipoAprobacion, type TipoCorreccion, type Trato,
 } from "./aprobacion";
-import { describirArmado, parametrosAlquilerDesdeFilas, partesDelPresupuesto, textoFecha, textoFranja, type ParametrosAlquiler } from "./alquiler-simple";
+import { DESCRIPCION_PIEZA, describirArmado, parametrosAlquilerDesdeFilas, partesDelPresupuesto, textoFecha, textoFranja, type ParametrosAlquiler } from "./alquiler-simple";
 import {
   CARRIL_ALQUILER, CORRECCION_EN_BASE, datosDelPedido, leerPayloadAlquiler, motivosParaTarjeta, notaInternaAlquiler, recalcularAlquiler,
   textoEntraSinPagarMas, textoPlataforma, validarCorreccionAlquiler,
@@ -799,6 +800,11 @@ async function guardarEnOdoo(db: Db, f: Fila, charla: Charla, envio: Envio, quie
     cancelarVentaId: null,
     cancelarVentaNombre: null,
     notaHtml: notaHtml(d, resultado),
+    // Para cuándo arrancan y cuánto dura (JS, 09/12): lo que puso una persona en el cotizador, o lo que anotó Tomás.
+    oportunidad: {
+      fechaNecesidad: d.oportunidad?.fechaNecesidad ?? ficha.inicio?.fecha ?? null,
+      duracion: d.oportunidad?.duracion ?? duracionDeDias(ficha.duracion?.dias) ?? null,
+    },
   };
   if (!payload.crearCliente!.cuit && !payload.crearCliente!.dni) avisos.push("cliente sin CUIT ni DNI: completarlo en Odoo antes de facturar");
 
@@ -1189,8 +1195,13 @@ async function guardarAlquilerEnOdoo(
       const op = await vincularOportunidad({
         ordenId: o.id, ordenNombre: o.nombre, partnerId, cliente: nombre, direccionObra: envio.direccion, referencia: "Alquiler simple",
         neto: envio.total, vendedorUserId: VENDEDORA_ALQUILER_SIMPLE.userId, tecnicoEmployeeId: ids.tecnico?.id ?? null,
+        // Lo que se alquila, el día de la entrega y por cuántos días (JS, 09/12).
+        descripcion: `Alquiler simple, sin montaje: ${envio.cotizacion.piezas.map((x) => `${x.cantidad} × ${DESCRIPCION_PIEZA[x.codigo] ?? x.codigo}`).join(", ")}.`,
+        fechaNecesidad: envio.cotizacion.entrega,
+        duracion: duracionDeDias(Math.round((Date.parse(`${envio.cotizacion.fin}T12:00:00Z`) - Date.parse(`${envio.cotizacion.entrega}T12:00:00Z`)) / 86_400_000)),
       });
       pasos.oportunidadId = op.id;
+      if (op.aviso) avisos.push(op.aviso);
     } catch (e) {
       avisos.push(`no se pudo vincular la oportunidad del CRM: ${e instanceof Error ? e.message : e}`);
     }

@@ -21,6 +21,7 @@ import { chequear } from "../cotizador/chequeos.ts";
 import { validarCuit } from "../cotizador/cuit.ts";
 import type { Aviso, Linea, Pendiente, Resultado, Tarifas } from "../cotizador/tipos.ts";
 import type { Lote } from "../catastro/caba.ts";
+import type { DuracionObra } from "../odoo/oportunidad.ts";
 
 export type Modelo = "A" | "B" | "C" | "D";
 export type Contrato = "Obra " | "Simple" | "Alquiler Sin Montaje";
@@ -85,6 +86,12 @@ export type DatosBorrador = {
     syhPresencial: "si" | "no" | null;
     fechaFinEstimada: string | null;
   };
+  /**
+   * Para la oportunidad del CRM (JS, 09/12): «Fecha de necesidad en obra» (AAAA-MM-DD, aproximada
+   * si el cliente dijo «en marzo») y «Duración estimada» (una opción de Odoo, oportunidad.ts).
+   * Opcional: los borradores de antes no lo tienen.
+   */
+  oportunidad?: { fechaNecesidad: string | null; duracion: DuracionObra | null };
   /** Decisiones que el criterio manda preguntar, con lo que se eligió (encuadre, salto, MO…). */
   decisiones: Record<string, string>;
   conflictoCanal: { revisado: boolean; resultado: string | null };
@@ -147,6 +154,7 @@ export function borradorVacio(): DatosBorrador {
     aclaraciones: null,
     jornadas: { armado: null, desarme: null, personas: null },
     trabajo: { ambito: null, tipoObra: null, tipoEvento: null, concertina: null, llevaPermiso: null, permisoModalidad: null, syhPresencial: null, fechaFinEstimada: null },
+    oportunidad: { fechaNecesidad: null, duracion: null },
     decisiones: {},
     conflictoCanal: { revisado: false, resultado: null },
     perfilComercial: {},

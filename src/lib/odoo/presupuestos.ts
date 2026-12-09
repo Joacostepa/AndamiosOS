@@ -20,6 +20,7 @@
 // id de la acción, que cambia en cada intento: por eso también se busca por la marca vieja.
 
 import { executeKw, type OpcionesRpc } from "@/lib/odoo/client";
+import { CAMPOS_OPORTUNIDAD, camposOportunidad, type DatosOportunidad } from "@/lib/odoo/oportunidad";
 
 const ESCRITURA: OpcionesRpc = { timeoutMs: 45_000 };
 const LECTURA: OpcionesRpc = { timeoutMs: 20_000 };
@@ -260,9 +261,33 @@ export async function vincularOportunidad(p: {
   neto: number;
   vendedorUserId: number | null;
   tecnicoEmployeeId: number | null;
-}): Promise<{ id: number; creada: boolean; asociada: boolean }> {
+  /** «Descripción del trabajo»: el alcance técnico de la orden (JS, 09/12). */
+  descripcion?: string | null;
+  /** «Fecha de necesidad en obra», AAAA-MM-DD (aproximada si el cliente dijo «en marzo»). */
+  fechaNecesidad?: string | null;
+  /** «Duración estimada», una de las opciones de Odoo (oportunidad.ts → DURACIONES). */
+  duracion?: string | null;
+}): Promise<{ id: number; creada: boolean; asociada: boolean; aviso?: string }> {
+  // Los datos de la obra (JS, 09/12): la oportunidad quedaba sin dirección, alcance, fecha ni
+  // duración. Se completan DESPUÉS de vincularla y sólo los vacíos (no se pisa lo cargado a
+  // mano); si eso falla es un aviso, nunca deja la orden sin oportunidad.
+  const datos: DatosOportunidad = { direccionObra: p.direccionObra, descripcion: p.descripcion, fechaNecesidad: p.fechaNecesidad, duracion: p.duracion };
+  const completar = async (id: number): Promise<string | undefined> => {
+    try {
+      const [actual] = await executeKw<Record<string, unknown>[]>("crm.lead", "read", [[id]], { fields: Object.values(CAMPOS_OPORTUNIDAD) }, LECTURA);
+      const faltan = camposOportunidad(datos, actual ?? {});
+      if (Object.keys(faltan).length) await executeKw("crm.lead", "write", [[id], faltan], {}, ESCRITURA);
+      return undefined;
+    } catch (e) {
+      return `La oportunidad quedó vinculada, pero sin la dirección, la fecha o la duración de la obra: ${e instanceof Error ? e.message : e}`;
+    }
+  };
+
   const [o] = await executeKw<{ opportunity_id: M2O }[]>("sale.order", "read", [[p.ordenId]], { fields: ["opportunity_id"] }, LECTURA);
-  if (Array.isArray(o?.opportunity_id)) return { id: o.opportunity_id[0], creada: false, asociada: false };
+  if (Array.isArray(o?.opportunity_id)) {
+    const aviso = await completar(o.opportunity_id[0]);
+    return { id: o.opportunity_id[0], creada: false, asociada: false, ...(aviso ? { aviso } : {}) };
+  }
 
   const titulo = [`Propuesta ${p.ordenNombre}`, p.cliente, p.direccionObra, p.referencia].filter(Boolean).join(" — ");
   const candidatas = await executeKw<{ id: number }[]>(
@@ -287,7 +312,8 @@ export async function vincularOportunidad(p: {
     creada = true;
   }
   await executeKw("sale.order", "write", [[p.ordenId], { opportunity_id: id }], {}, ESCRITURA);
-  return { id, creada, asociada: !creada };
+  const aviso = await completar(id);
+  return { id, creada, asociada: !creada, ...(aviso ? { aviso } : {}) };
 }
 
 /** A quién le llegaría el mail: el que se pase, o el del cliente de la orden. */

@@ -1134,6 +1134,7 @@ async function proponerGuardar(ctx: ContextoHerramientas, toolUseId: string): Pr
     cancelarVentaId: b.origen_venta_id && b.origen_venta_id !== b.odoo_venta_id ? b.origen_venta_id : null,
     cancelarVentaNombre,
     notaHtml: notaHtml(d, r),
+    oportunidad: d.oportunidad ?? null,
   };
 
   const accionTexto = b.odoo_venta_id ? `Actualizar ${b.odoo_venta_nombre} en Odoo` : "Crear el presupuesto en Odoo (en borrador)";

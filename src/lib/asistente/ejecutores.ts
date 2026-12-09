@@ -25,6 +25,8 @@ export type PayloadGuardar = {
   cancelarVentaId: number | null;
   cancelarVentaNombre: string | null;
   notaHtml: string;
+  /** Para la oportunidad del CRM (JS, 09/12). Opcional: las acciones de antes no lo traen. */
+  oportunidad?: { fechaNecesidad: string | null; duracion: string | null } | null;
 };
 
 export type PayloadMail = { borradorId: string; ordenId: number; ordenNombre: string; emailTo: string | null; plantillaId: number; para: string };
@@ -112,9 +114,11 @@ async function guardar(ctx: ContextoEjecucion, a: Accion, p: PayloadGuardar, pas
         const op = await vincularOportunidad({
           ordenId: orden.id, ordenNombre: orden.nombre, partnerId, cliente: p.clienteNombre, direccionObra: p.orden.direccionObra,
           referencia: p.orden.referencia, neto: p.subtotalMotor, vendedorUserId: p.orden.vendedorUserId, tecnicoEmployeeId: p.orden.tecnicoEmployeeId,
+          descripcion: p.orden.alcanceTecnico, fechaNecesidad: p.oportunidad?.fechaNecesidad ?? null, duracion: p.oportunidad?.duracion ?? null,
         });
         pasos.oportunidadId = op.id;
         await db.from("cotizacion_borradores").update({ odoo_oportunidad_id: op.id }).eq("id", b0.id);
+        if (op.aviso) avisos.push(op.aviso);
       } catch (e) {
         avisos.push(`No se pudo vincular la oportunidad del CRM: ${e instanceof Error ? e.message : e}`);
       }

@@ -152,6 +152,7 @@ export function filasServicio(d: DatosSlack): FilaFicha[] {
     ["Qué pide", f.trabajo ? TRABAJO[f.trabajo] ?? f.trabajo : null],
     ["Para qué", f.tarea],
     ["Para cuándo arranca", f.inicio ? `${f.inicio.cuando} (${PLAZOS_INICIO[f.inicio.plazo]}, dicho el ${diaDe(f.inicio.at)})` : null],
+    ["Cuánto dura", f.duracion ? `${f.duracion.cuando}${f.duracion.dias ? ` (~${f.duracion.dias} días)` : ""}` : null],
   ]);
   if (f.trabajo === "bandeja" || f.alturaBandeja || f.necesitaAndamio !== null || f.cubreTodoElFrente !== null) {
     out.push(...renglones([

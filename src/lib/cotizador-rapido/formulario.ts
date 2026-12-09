@@ -20,6 +20,7 @@ import type { CategoriaFachada, EntradaFachada } from "../cotizador/fachada.ts";
 import type { EntradaBandeja } from "../cotizador/bandeja.ts";
 import type { EntradaComplementario } from "../cotizador/complementarios.ts";
 import { nuevaLinea, pesos, type Linea, type Rango, type Tarifas } from "../cotizador/tipos.ts";
+import type { DuracionObra } from "../odoo/oportunidad.ts";
 
 export type TipoCotizacion = DatosCotizador["tipo"];
 /** Cómo va un ítem: suma a la oferta, va aparte en el PDF o no va. */
@@ -53,6 +54,8 @@ export type Formulario = {
     domicilioObra: boolean;
   };
   obra: { direccion: string; enCaba: boolean | null; esquina: string | null };
+  /** Para la oportunidad del CRM (JS, 09/12). Opcional: los formularios de antes no lo traen. */
+  oportunidad?: { fechaNecesidad: string | null; duracion: DuracionObra | null };
   bandeja: {
     metros: number | null;
     altura: number;
@@ -141,6 +144,7 @@ export function formularioDesdeBorrador(d: DatosBorrador): Formulario {
       domicilioObra: cz?.domicilioObra ?? false,
     },
     obra: { direccion: vacio(d.obra.direccion), enCaba, esquina: d.decisiones.esquina ?? null },
+    oportunidad: { fechaNecesidad: d.oportunidad?.fechaNecesidad ?? null, duracion: d.oportunidad?.duracion ?? null },
     bandeja: {
       metros: b?.metros ?? null,
       altura: b?.altura ?? 3,
@@ -227,6 +231,7 @@ export function aplicarFormulario(datos: DatosBorrador, f: Formulario, ctx: Cont
         domicilio: c.domicilioObra ? direccion : oNull(c.domicilio), esNuevo: !!oNull(c.razonSocial),
       };
   d.obra = { ...d.obra, direccion, enCaba };
+  if (f.oportunidad) d.oportunidad = { fechaNecesidad: f.oportunidad.fechaNecesidad || null, duracion: f.oportunidad.duracion };
   const decisiones = { ...d.decisiones };
   if (f.obra.esquina) decisiones.esquina = f.obra.esquina;
   else delete decisiones.esquina;

@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import type { Formulario } from "./formulario";
+import { DURACIONES } from "../odoo/oportunidad.ts";
 
 const estado3 = z.enum(["base", "opcional", "no"]);
 // Un texto más largo que el tope se corta, no rechaza el guardado entero (JS, 19/11: el alcance
@@ -18,6 +19,10 @@ export const esquemaFormulario = z.object({
     domicilioObra: z.boolean(),
   }),
   obra: z.object({ direccion: texto(200), enCaba: z.boolean().nullable(), esquina: texto(200).nullable() }),
+  oportunidad: z.object({
+    fechaNecesidad: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+    duracion: z.enum(DURACIONES.map((x) => x.valor) as [(typeof DURACIONES)[number]["valor"], ...(typeof DURACIONES)[number]["valor"][]]).nullable(),
+  }).optional(),
   bandeja: z.object({
     metros: numeroONull, altura: z.number().finite().nonnegative().max(60), precioMl: numeroONull, motivoPrecio: texto(1000),
     concertina: estado3, gestoria: estado3,

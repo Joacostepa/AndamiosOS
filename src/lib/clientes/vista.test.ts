@@ -2,7 +2,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { esPrioritaria, filtrar, gamaAltaEsperando, inicioCercano, leerInicio, pastilla, telefonoLegible, type CharlaListada } from "./vista.ts";
+import { esPrioritaria, filtrar, gamaAltaEsperando, inicioCercano, leerInicio, mezclarDuracion, mezclarInicio, pastilla, plazoDeFecha, telefonoLegible, type CharlaListada } from "./vista.ts";
 
 const YO = "u-joaquin";
 const SANDRA = { id: "u-sandra", nombre: "Sandra" };
@@ -80,3 +80,43 @@ test("para cuándo arrancan: «en los próximos días» vale 14 días y «este m
   assert.equal(esPrioritaria(urgente), true);
   assert.equal(esPrioritaria({ ...urgente, estado: "bot" as const }), false);
 });
+
+// ── La fecha y la duración para la oportunidad de Odoo (JS, 09/12) ──────────────────────
+{
+  const ahora = new Date("2026-12-09T13:00:00Z");
+
+  test("plazoDeFecha: cuenta desde hoy", () => {
+    assert.equal(plazoDeFecha("2026-12-14", "2026-12-09"), "esta_semana");
+    assert.equal(plazoDeFecha("2027-01-05", "2026-12-09"), "este_mes");
+    assert.equal(plazoDeFecha("2027-03-01", "2026-12-09"), "mas_adelante");
+  });
+
+  test("mezclarInicio: una fecha sola calcula el plazo (no queda «no sabe»)", () => {
+    const r = mezclarInicio(null, { fecha: "2027-03-01" }, ahora);
+    assert.equal(r.plazo, "mas_adelante");
+    assert.equal(r.fecha, "2027-03-01");
+  });
+
+  test("mezclarInicio: cuándo, plazo y fecha juntos", () => {
+    const r = mezclarInicio(null, { cuando: "la semana que viene", plazo: "esta_semana", fecha: "2026-12-14" }, ahora);
+    assert.deepEqual(r, { cuando: "la semana que viene", plazo: "esta_semana", at: ahora.toISOString(), fecha: "2026-12-14" });
+  });
+
+  test("mezclarInicio: otro plazo sin fecha deja la de antes sin efecto", () => {
+    const previo = { cuando: "en marzo", plazo: "mas_adelante" as const, at: "2026-12-01T12:00:00Z", fecha: "2027-03-01" };
+    const r = mezclarInicio(previo, { plazo: "esta_semana" }, ahora);
+    assert.equal(r.plazo, "esta_semana");
+    assert.equal(r.fecha, undefined);
+  });
+
+  test("mezclarInicio: «no sabe» no tiene fecha", () => {
+    const r = mezclarInicio(null, { cuando: "cuando apruebe el consorcio", plazo: "no_sabe", fecha: "2027-01-01" }, ahora);
+    assert.equal(r.fecha, undefined);
+  });
+
+  test("mezclarDuracion: los días solos no se mezclan con el texto viejo", () => {
+    assert.deepEqual(mezclarDuracion({ dias: 90 }), { cuando: "90 días", dias: 90 });
+    assert.deepEqual(mezclarDuracion({ cuando: "unos dos meses", dias: 60 }), { cuando: "unos dos meses", dias: 60 });
+    assert.deepEqual(mezclarDuracion({ cuando: "no sé, depende" }), { cuando: "no sé, depende", dias: null });
+  });
+}

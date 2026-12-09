@@ -231,7 +231,8 @@ export function Editor({ id }: { id: string }) {
 
   const faltantes: Faltante[] = useMemo(() => {
     const out: Faltante[] = (vista?.r?.faltantes ?? []).map((x) => ({ texto: x.texto.replace(/\s*\((verificar_frente_lote|usar_foto_como_render)[^)]*\)/g, "").replace(/con usar_foto_como_render/g, "con «Subir foto»"), seccion: `s-${seccionDeFaltante(x)}` }));
-    const deducidos = Object.entries(form?.ia ?? {}).filter(([, v]) => v.deducido).map(([k]) => etiquetaIa(k));
+    // La fecha y la duración van sólo a la oportunidad del CRM: no frenan el guardado (09/12).
+    const deducidos = Object.entries(form?.ia ?? {}).filter(([k, v]) => v.deducido && k !== "fechaNecesidad" && k !== "duracion").map(([k]) => etiquetaIa(k));
     // Lleva al aviso de arriba, que tiene cada dato con su ✓ y «Confirmar todo» (JS, 12/11: antes
     // llevaba a la sección del tipo, y un dato deducido de otra sección no tenía botón).
     if (deducidos.length) out.unshift({ texto: `Confirmá lo que dedujo la IA: ${deducidos.join(", ")}`, seccion: "ia-confirmar" });

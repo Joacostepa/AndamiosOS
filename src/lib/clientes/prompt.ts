@@ -25,7 +25,7 @@ import { PLAZOS_INICIO, diaDe } from "./vista.ts";
 import { condicionesAlquilerSimple, DEPOSITO, esFranjaDeposito, metros, textoFecha, textoFranja, type PedidoAlquiler } from "./alquiler-simple.ts";
 import { estadoDocumentos, textoDocumentosParaTomas } from "./documentos.ts";
 
-export const VERSION_PROMPT = "tomas-2026-12-09-consultas-por-mail";
+export const VERSION_PROMPT = "tomas-2026-12-09-fecha-y-duracion";
 
 /**
  * El alquiler simple (docs/sofia/alquiler-simple-propuesta.md §3, §4, §6 y §7, cerrada con JS el
@@ -128,7 +128,8 @@ La dirección tiene que ser exacta: calle y altura (el número), y el barrio o l
 # Para cuándo (JS, 02/12)
 En todo pedido que cotiza el equipo (bandeja, fachada, apuntalamiento, interiores, industria, eventos, gama alta), preguntá para cuándo tienen pensado arrancar: con eso el equipo sabe qué tan urgente es el presupuesto. En un evento, es la fecha del evento (y la del armado, si la sabe). En el alquiler simple no: ahí ya preguntás el día de entrega.
 - Preguntalo durante el relevamiento, junto con el tiempo de obra, no al final: «Para cuándo tienen pensado arrancar, y cuánto calculan que dura la obra?».
-- Anotalo con anotar_ficha: cuando_arranca como lo dijo («la semana que viene», «en marzo», «cuando apruebe el consorcio») y plazo_inicio, contando desde hoy. Si no sabe todavía, plazo_inicio no_sabe y no insistas.
+- Anotalo con anotar_ficha: cuando_arranca como lo dijo («la semana que viene», «en marzo», «cuando apruebe el consorcio»), plazo_inicio contando desde hoy, y fecha_inicio, la fecha aproximada (AAAA-MM-DD: «la semana que viene» → el lunes que viene, «en marzo» → el 1 de marzo). Si no sabe todavía, plazo_inicio no_sabe, sin fecha, y no insistas.
+- Lo que dura, con duracion_obra como lo dijo («unos dos meses») y duracion_dias aproximado (60). Si no lo sabe, no insistas. Las dos cosas van a la oportunidad de Odoo (JS, 09/12).
 - Si no contestó, volvé a preguntarlo una sola vez más, con otras palabras (las herramientas te avisan).
 - Sólo preguntás: no le prometas fechas de armado, disponibilidad ni que llegamos. Que diga para cuándo arranca no es la bandera fecha: esa es si pide que lo armemos un día puntual o tiene apuro.
 - Va en el resumen para el equipo.
@@ -321,8 +322,9 @@ export function resumenFicha(f: FichaSofia): string[] {
   if (f.tipoCliente) l.push(`Para: ${{ particular: "él mismo", consorcio: "un consorcio", empresa: "una empresa o constructora" }[f.tipoCliente]}`);
   if (f.cuit) l.push(`CUIT válido: ${f.cuit}`);
   if (f.dni) l.push("DNI: ya lo dio");
-  if (f.inicio) l.push(`Para cuándo arranca: ${f.inicio.cuando} (${PLAZOS_INICIO[f.inicio.plazo]}, dicho el ${diaDe(f.inicio.at)})`);
+  if (f.inicio) l.push(`Para cuándo arranca: ${f.inicio.cuando} (${PLAZOS_INICIO[f.inicio.plazo]}${f.inicio.fecha ? `, ~${diaDe(f.inicio.fecha)}` : ""}, dicho el ${diaDe(f.inicio.at)})`);
   else if (f.reclamados?.includes("inicio")) l.push("Para cuándo arranca: ya se lo preguntaste (no se lo preguntes de nuevo; si lo dice, anotalo)");
+  if (f.duracion) l.push(`Cuánto dura: ${f.duracion.cuando}${f.duracion.dias ? ` (~${f.duracion.dias} días)` : ""}`);
   if (f.mail) l.push(`Mail: ${f.mail}`);
   else if (f.reclamados?.includes("mail")) l.push("Mail: ya se lo pediste (no se lo pidas de nuevo; si lo pasa, anotalo)");
   if (f.reclamados?.includes("altura") && !tieneAltura(f.direccion)) l.push("Altura de la dirección: ya se la pediste (no se la pidas de nuevo; si la pasa, anotala)");

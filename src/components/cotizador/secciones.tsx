@@ -11,6 +11,7 @@ import type { Tarifas, Linea } from "@/lib/cotizador/tipos";
 import { validarCuit } from "@/lib/cotizador/cuit";
 import { CATEGORIAS_FACHADA, type CategoriaFachada } from "@/lib/cotizador/fachada";
 import type { BorradorVista } from "@/lib/asistente/eventos";
+import { DURACIONES } from "@/lib/odoo/oportunidad";
 import {
   alternarRender, categoriaParaPrecio, FORMAS_PAGO, idFila, productoParaConcepto, rangoCategoria, rendersElegidos, tarifaBandeja, type Formulario,
 } from "@/lib/cotizador-rapido/formulario";
@@ -255,6 +256,25 @@ export function SeccionObra({ f, cambiar, borrador, catastro, verificando, onDir
           {otroTecnico ? "⚠ " : "✓ "}Conflicto de canal: {canal.resultado}
         </p>
       )}
+
+      {/* Para la oportunidad del CRM (JS, 09/12): no van al PDF. */}
+      <Campo id="obra-necesidad" etiqueta="Fecha de necesidad en obra (aproximada)" marca={f.ia.fechaNecesidad}>
+        <div className="w-48">
+          <Texto id="obra-necesidad" tipo="date" valor={f.oportunidad?.fechaNecesidad ?? ""}
+            onCambiar={(v) => cambiar((x) => sinIa({ ...x, oportunidad: { fechaNecesidad: v || null, duracion: x.oportunidad?.duracion ?? null } }, "fechaNecesidad"))} />
+        </div>
+      </Campo>
+      <Campo etiqueta="Duración estimada de la obra" marca={f.ia.duracion}>
+        <div className="flex flex-wrap gap-1.5">
+          {DURACIONES.map((d) => (
+            <Chip key={d.valor} activo={f.oportunidad?.duracion === d.valor}
+              onClick={() => cambiar((x) => sinIa({ ...x, oportunidad: { fechaNecesidad: x.oportunidad?.fechaNecesidad ?? null, duracion: x.oportunidad?.duracion === d.valor ? null : d.valor } }, "duracion"))}>
+              {d.etiqueta}
+            </Chip>
+          ))}
+        </div>
+      </Campo>
+      <p className="text-[13px] text-muted-foreground">La fecha y la duración van a la oportunidad del CRM, no a la propuesta.</p>
     </Seccion>
   );
 }

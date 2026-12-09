@@ -9,7 +9,8 @@ export type EstadoCharla = "bot" | "espera_ok" | "humano" | "derivada" | "cerrad
  * día `at` («esta semana» dicho hace un mes ya no es urgente).
  */
 export type PlazoInicio = "esta_semana" | "este_mes" | "mas_adelante" | "no_sabe";
-export type InicioObra = { cuando: string; plazo: PlazoInicio; at: string };
+/** `fecha`: AAAA-MM-DD aproximada, para la oportunidad de Odoo (JS, 09/12). Las de antes no la tienen. */
+export type InicioObra = { cuando: string; plazo: PlazoInicio; at: string; fecha?: string };
 
 export const PLAZOS_INICIO: Record<PlazoInicio, string> = {
   esta_semana: "en los próximos días",
@@ -23,7 +24,35 @@ export function leerInicio(g: unknown): InicioObra | null {
   if (!g || typeof g !== "object") return null;
   const i = g as Partial<InicioObra>;
   if (typeof i.cuando !== "string" || typeof i.at !== "string" || !i.plazo || !(i.plazo in PLAZOS_INICIO)) return null;
-  return { cuando: i.cuando, plazo: i.plazo, at: i.at };
+  return { cuando: i.cuando, plazo: i.plazo, at: i.at, ...(typeof i.fecha === "string" && /^\d{4}-\d{2}-\d{2}$/.test(i.fecha) ? { fecha: i.fecha } : {}) };
+}
+
+/** El plazo de una fecha, contando desde hoy (AAAA-MM-DD): hasta 10 días, hasta 35, o más. */
+export function plazoDeFecha(fecha: string, hoy: string): Exclude<PlazoInicio, "no_sabe"> {
+  const dias = (Date.parse(`${fecha}T12:00:00Z`) - Date.parse(`${hoy}T12:00:00Z`)) / 86_400_000;
+  return dias <= 10 ? "esta_semana" : dias <= 35 ? "este_mes" : "mas_adelante";
+}
+
+/**
+ * Lo que anotó Tomás sobre para cuándo arrancan, sobre lo que había (JS, 09/12: con la fecha
+ * aproximada para Odoo). Una fecha sola calcula el plazo; otro «cuándo» o plazo sin fecha deja
+ * la de antes sin efecto; «no sabe» no tiene fecha.
+ */
+export function mezclarInicio(
+  previo: InicioObra | null | undefined,
+  i: { cuando?: string; plazo?: PlazoInicio; fecha?: string },
+  ahora: Date,
+): InicioObra {
+  const hoy = ahora.toLocaleDateString("sv-SE", { timeZone: "America/Argentina/Buenos_Aires" });
+  const plazo = i.plazo ?? (i.fecha ? plazoDeFecha(i.fecha, hoy) : undefined) ?? previo?.plazo ?? "no_sabe";
+  const cambio = i.cuando !== undefined || i.plazo !== undefined;
+  const fecha = plazo === "no_sabe" ? null : (i.fecha ?? (cambio ? null : previo?.fecha ?? null));
+  return { cuando: i.cuando ?? previo?.cuando ?? PLAZOS_INICIO[plazo], plazo, at: ahora.toISOString(), ...(fecha ? { fecha } : {}) };
+}
+
+/** Cuánto dura: el texto y los días van juntos (uno solo nuevo no se mezcla con el otro viejo). */
+export function mezclarDuracion(i: { cuando?: string; dias?: number }): { cuando: string; dias: number | null } {
+  return { cuando: i.cuando ?? `${i.dias} días`, dias: i.dias ?? null };
 }
 
 /**

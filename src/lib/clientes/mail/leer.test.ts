@@ -188,6 +188,22 @@ test("mail: el reenvío de Outlook y el del celular", () => {
   assert.equal(mailReenviado("Hola, sin reenvío.\nDe: alguien@ejemplo.com"), null);
   assert.equal(mailReenviado("---------- Forwarded message ---------\nDate: hoy\n\nsin remitente"), null);
   assert.equal(sinPrefijosReenvio("Fwd: RV: Consulta"), "Consulta");
+  // Un asunto largo que sigue en el renglón de abajo (09/12): no entra en el texto.
+  const largo = [
+    "---------- Forwarded message ---------",
+    "De: Constructora Prueba <obras@ejemplo.com>",
+    "Date: mié, 9 dic 2026 a las 15:20",
+    "Subject: SOLICITO COTIZACION ALQUILER PANTALLA DE PROTECCION - LOS AROMOS 12,",
+    "CABA",
+    `To: <${EQUIPO}>`,
+    "",
+    "",
+    "Buenas tardes.",
+    "Solicito un presupuesto.",
+  ].join("\n");
+  const r = mailReenviado(largo);
+  assert.equal(r?.asunto, "SOLICITO COTIZACION ALQUILER PANTALLA DE PROTECCION - LOS AROMOS 12, CABA");
+  assert.equal(r?.texto, "Buenas tardes.\nSolicito un presupuesto.");
 });
 
 test("mail: el reenvío sólo cuenta si lo reenvió alguien de ABA y el original es de afuera", () => {

@@ -164,11 +164,25 @@ export function mailReenviado(texto: string): { de: string; nombreDe: string | n
   const cab: Record<string, string> = {};
   let i = marca + 1;
   while (i < lineas.length && !lineas[i].trim()) i++;
+  let ultima: string | null = null;
   for (; i < lineas.length; i++) {
     const m = CABECERA_CITADA.exec(lineas[i]);
-    if (!m) break;
+    if (!m) {
+      // Un asunto largo sigue en el renglón de abajo (09/12, el de Ralf): es continuación si
+      // antes del primer renglón vacío viene otra cabecera.
+      const vacia = lineas.findIndex((l, j) => j > i && !l.trim());
+      const resto = lineas.slice(i + 1, vacia < 0 ? undefined : vacia);
+      if (ultima && lineas[i].trim() && resto.some((l) => CABECERA_CITADA.test(l))) {
+        cab[ultima] = `${cab[ultima]} ${lineas[i].trim()}`.trim();
+        continue;
+      }
+      break;
+    }
     const clave = ({ from: "de", date: "fecha", fecha: "fecha", "enviado el": "fecha", enviado: "fecha", sent: "fecha", subject: "asunto", to: "para", cc: "cc" } as Record<string, string>)[m[1].toLowerCase()] ?? m[1].toLowerCase();
-    cab[clave] ??= m[2].replace(/\*/g, "").replace(/\s*<mailto:[^>]+>/gi, "").trim();
+    if (cab[clave] === undefined) {
+      cab[clave] = m[2].replace(/\*/g, "").replace(/\s*<mailto:[^>]+>/gi, "").trim();
+      ultima = clave;
+    } else ultima = null;
   }
   const de = separarDireccion(cab.de ?? null);
   if (!de.mail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(de.mail)) return null;

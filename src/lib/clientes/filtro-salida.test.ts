@@ -166,3 +166,11 @@ for (const texto of SALIDA_PASA) {
     assert.equal(r.motivo, null);
   });
 }
+
+test("contacto: las alturas de una dirección no son un teléfono (09/12)", () => {
+  assert.equal(revisarSalida("Por la foto, es un local en el 1126-1128 de la calle 12.").bloquea, false);
+  assert.equal(revisarSalida("La obra es en Av. Siempreviva 2780/2783.").bloquea, false);
+  // Un teléfono sigue frenando.
+  assert.equal(revisarSalida("Llamá al 4555-0000").bloquea, true);
+  assert.equal(revisarSalida("Mi cel es 11 5555-0000").bloquea, true);
+});

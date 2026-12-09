@@ -153,6 +153,19 @@ const MAIL = /\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b/g;
 /** Un teléfono: 8 o más dígitos, con espacios, guiones, puntos o paréntesis en el medio. */
 const TELEFONO_CRUDO = /(?:\+\s*)?\(?\d[\d\s().-]{6,}\d/g;
 
+/**
+ * Las alturas de una dirección («calle 12 1126-1128», «2780/2783»): dos números parecidos, el
+ * segundo apenas mayor. Un teléfono (4555-0000) no lo es. (09/12: se frenó dos veces una charla
+ * de La Plata por «1126-1128».)
+ */
+export function esRangoDeAlturas(crudo: string): boolean {
+  const m = /^(\d{2,5})\s?[-/]\s?(\d{2,5})$/.exec(crudo.trim());
+  if (!m) return false;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  return b > a && b - a <= 100;
+}
+
 function contacto(texto: string): string | null {
   for (const m of texto.matchAll(MAIL)) if (!DOMINIO_ABA.test(m[0])) return m[0];
   for (const m of texto.matchAll(LINK)) if (!DOMINIO_ABA.test(m[0])) return m[0];
@@ -160,6 +173,7 @@ function contacto(texto: string): string | null {
     const crudo = m[0].trim();
     // Un CUIT con guiones (20-12345678-9) no es un teléfono.
     if (/^\d{2}-\d{8}-\d$/.test(crudo)) continue;
+    if (esRangoDeAlturas(crudo)) continue;
     if (crudo.replace(/\D/g, "").length >= 8) return crudo;
   }
   return null;

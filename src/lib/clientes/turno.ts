@@ -611,7 +611,7 @@ async function unaTanda(
   const [historia, feriados, pendientes] = await Promise.all([repo.leerHistoria(charla.id), deps.feriados(), repo.pendientes(charla.id)]);
   const conConsulta = nuevos.some((n) => n.autor === "plantilla" && n.direccion === "saliente" && n.adjunto?.plantilla === "consulta_recibida");
   if (conPropuesta && !conConsulta && historia.length === 0 && !o.saludoEnviado) {
-    notasEquipo.push("Es tu primer mensaje en esta charla y el cliente todavía no sabe quién sos: presentate en pocas palabras (sos Tomás, el asistente de ABA) y contestale lo que escribió.");
+    notasEquipo.push("Es tu primer mensaje en esta charla y el cliente todavía no sabe quién sos: presentate en pocas palabras («Soy Tomás, de Andamios Buenos Aires», nunca «asistente digital») y contestale lo que escribió.");
   }
   const at = atencion(o.ahora, cfg.horario, feriados);
   const ultimaRespuesta = [...historia].reverse().find((h) => h.rol === "assistant" && h.enviado !== null && h.enviado !== undefined);

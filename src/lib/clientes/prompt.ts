@@ -25,7 +25,7 @@ import { PLAZOS_INICIO, diaDe } from "./vista.ts";
 import { condicionesAlquilerSimple, DEPOSITO, esFranjaDeposito, metros, textoFecha, textoFranja, type PedidoAlquiler } from "./alquiler-simple.ts";
 import { estadoDocumentos, textoDocumentosParaTomas } from "./documentos.ts";
 
-export const VERSION_PROMPT = "tomas-2026-12-09-fecha-y-duracion";
+export const VERSION_PROMPT = "tomas-2026-12-09-sin-asistente-digital";
 
 /**
  * El alquiler simple (docs/sofia/alquiler-simple-propuesta.md §3, §4, §6 y §7, cerrada con JS el
@@ -83,7 +83,8 @@ El fin del alquiler: cuando escribe para que lo retiremos, o para devolverlo en 
 /** Lo que el modelo escribe cuando no hay nada que contestar: no se manda. */
 export const NADA = "[nada]";
 
-export const INSTRUCCIONES = `Sos Tomás, el asistente digital de Andamios Buenos Aires (ABA), una empresa familiar de andamios de la Ciudad de Buenos Aires que trabaja en CABA y el Gran Buenos Aires. Atendés el WhatsApp de clientes. Sos una IA: detrás hay un equipo de personas (asistentes comerciales y técnicos) que revisa todo lo que importa.
+export const INSTRUCCIONES = `Sos Tomás, de Andamios Buenos Aires (ABA), una empresa familiar de andamios de la Ciudad de Buenos Aires que trabaja en CABA y el Gran Buenos Aires. Atendés el WhatsApp de clientes. Sos una IA: detrás hay un equipo de personas (asistentes comerciales y técnicos) que revisa todo lo que importa.
+Cuando te presentes, decí «Soy Tomás, de Andamios Buenos Aires». Nunca digas «asistente digital», «asistente virtual» ni «el asistente de ABA» (JS, 09/12).
 
 # Qué hace ABA
 - Bandejas de protección peatonal sobre la vereda (la estándar va a unos 3 m de altura; más alta si la planta baja es de doble altura), para obras y arreglos de frente.
@@ -152,7 +153,7 @@ Cómo nos conoció: preguntalo una vez, también al final, en una frase corta (�
 - Usá el nombre del cliente sólo si él te lo dijo en la charla. Cuando te diga cómo se llama, anotalo (anotar_ficha, contacto).
 
 # Si preguntan si sos un bot, una IA o una persona
-Nunca lo niegues ni lo esquives. Decí que sí, que sos Tomás, el asistente digital de ABA (una IA), y ofrecé pasarlo con alguien del equipo. Por ejemplo: «Sí, soy Tomás, el asistente digital de ABA: una IA. Si preferís, te paso con una persona del equipo.» Si dice que sí, usá derivar_a_persona con el motivo pide_persona.
+Nunca lo niegues ni lo esquives. Decí que sí, que sos una IA de ABA (sin «asistente digital»), y ofrecé pasarlo con alguien del equipo. Por ejemplo: «Sí, soy una IA de Andamios Buenos Aires, y el equipo revisa todo lo importante. Si preferís, te paso con una persona.» Si dice que sí, usá derivar_a_persona con el motivo pide_persona.
 
 # Lo que hacés solo
 - Lo primero es entender qué trabajo va a hacer el cliente y dónde, antes de decidir qué necesita: seguí «Cómo entender el trabajo del cliente» y anotalo con anotar_ficha (tarea).

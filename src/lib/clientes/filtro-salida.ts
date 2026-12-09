@@ -141,7 +141,7 @@ export function motivoBloqueo(r: ResultadoFiltro): string | null {
 //   · negar que es una IA (decisión 17 de JS): «no soy un bot», «soy una persona». Si el modelo
 //     lo escribe igual, no sale. «No soy una persona» (la verdad) sí pasa.
 
-export type CodigoSalida = CodigoPlata | "contacto" | "niega_ia";
+export type CodigoSalida = CodigoPlata | "contacto" | "niega_ia" | "asistente_digital";
 
 export type HallazgoSalida = { codigo: CodigoSalida; motivo: string; fragmento: string };
 
@@ -206,6 +206,9 @@ export function revisarSalida(texto: string): RevisionSalida {
   if (c) hallazgos.push({ codigo: "contacto", motivo: "link, mail o teléfono", fragmento: c });
   const n = niegaIa(texto);
   if (n) hallazgos.push({ codigo: "niega_ia", motivo: "niega ser una IA", fragmento: n });
+  // JS (09/12): «que en ningún momento diga soy el asistente digital de ABA».
+  const ad = /asistente (?:digital|virtual)/i.exec(texto);
+  if (ad) hallazgos.push({ codigo: "asistente_digital", motivo: "dice «asistente digital»", fragmento: ad[0] });
   const bloquea = hallazgos.length > 0;
   return { bloquea, hallazgos, motivo: bloquea ? `texto bloqueado: ${hallazgos.map((h) => h.motivo).join(", ")}` : null };
 }

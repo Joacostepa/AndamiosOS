@@ -146,9 +146,9 @@ for (const [texto, codigo] of SALIDA_BLOQUEA) {
 }
 
 const SALIDA_PASA: string[] = [
-  "Sí, soy una asistente digital, una IA. Si preferís, te paso con una persona del equipo.",
+  "Sí, soy una IA de Andamios Buenos Aires, y el equipo revisa todo lo importante. Si preferís, te paso con una persona.",
   "Sí, soy una IA, no una persona. ¿Querés que te pase con alguien?",
-  "No soy una persona: soy Tomás, el asistente digital de ABA.",
+  "No soy una persona: soy Tomás, de Andamios Buenos Aires, una IA.",
   "En un rato te escribe una persona del equipo por acá.",
   "Revisé el catastro: el frente de Los Aromos 1234 mide 12,40 m. ¿La bandeja va por todo el frente?",
   "¿Me pasás el CUIT? Por ejemplo 20-12345678-9.",
@@ -173,4 +173,12 @@ test("contacto: las alturas de una dirección no son un teléfono (09/12)", () =
   // Un teléfono sigue frenando.
   assert.equal(revisarSalida("Llamá al 4555-0000").bloquea, true);
   assert.equal(revisarSalida("Mi cel es 11 5555-0000").bloquea, true);
+});
+
+test("salida: nunca «asistente digital» (JS, 09/12)", () => {
+  for (const t of ["Buen día! Soy Tomás, el asistente digital de ABA.", "Soy el asistente virtual de Andamios Buenos Aires."]) {
+    const r = revisarSalida(t);
+    assert.equal(r.bloquea, true, t);
+    assert.ok(r.hallazgos.some((h) => h.codigo === "asistente_digital"));
+  }
 });

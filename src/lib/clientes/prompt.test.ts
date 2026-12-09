@@ -8,7 +8,8 @@ import { detectarPlata } from "./filtro-salida.ts";
 
 test("el prompt tiene las reglas de §3, §6 y las decisiones de JS", () => {
   for (const regla of [
-    /Sos Tomás, el asistente digital de Andamios Buenos Aires/,
+    /Sos Tomás, de Andamios Buenos Aires/,
+    /Nunca digas «asistente digital»/,
     /Nunca lo niegues ni lo esquives/,
     /Ningún precio, asignación de técnico ni traspaso sale sin que una persona lo apruebe/,
     /Ya tengo todo\. El presupuesto lo prepara el equipo y te llega por este mismo chat/,
@@ -156,7 +157,7 @@ test("las frases fijas nuevas del prompt pasan el filtro de salida", () => {
 });
 
 test("el bloque del alquiler simple: §3, §6 y §7, sin montos ni porcentajes, adentro del bloque fijo", () => {
-  assert.equal(VERSION_PROMPT, "tomas-2026-12-09-fecha-y-duracion");
+  assert.equal(VERSION_PROMPT, "tomas-2026-12-09-sin-asistente-digital");
   assert.ok(INSTRUCCIONES.includes(ALQUILER_SIMPLE), "va en el bloque con caché, igual para todas las charlas");
   for (const regla of [
     /Qué trabajo van a hacer y hasta qué altura/,

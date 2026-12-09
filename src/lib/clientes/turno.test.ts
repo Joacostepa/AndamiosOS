@@ -156,12 +156,12 @@ test("el pedido al modelo: prompt de Tomás con caché de 1 h, sus 14 herramient
 
 test("guion «¿sos un bot?»: el prompt lo exige y la respuesta honesta sale tal cual", async () => {
   assert.match(INSTRUCCIONES, /Nunca lo niegues/);
-  assert.match(INSTRUCCIONES, /sos Tomás, el asistente digital de ABA \(una IA\)/);
+  assert.match(INSTRUCCIONES, /que sos una IA de ABA/);
   const m = crearMundo();
   m.escribe("Hola");
   await atenderCharla(m.deps(guion()), m.charla.id);
   m.escribe("¿Sos un bot o una persona?");
-  const honesta = "Sí, soy Tomás, el asistente digital de ABA: una IA. Si preferís, te paso con una persona del equipo.";
+  const honesta = "Sí, soy una IA de Andamios Buenos Aires, y el equipo revisa todo lo importante. Si preferís, te paso con una persona.";
   await atenderCharla(m.deps(guion(respuestaTexto(honesta))), m.charla.id);
   assert.equal(m.salidas.at(-1)!.texto, honesta);
   assert.equal(m.charla.estado, "bot");
@@ -298,7 +298,7 @@ test("la propuesta con la plantilla (tarjeta u Odoo): Tomás la ve como algo del
   assert.match(aviso, /quiere avanzar, derivá a una persona/);
   // No salió ningún saludo: Tomás se presenta al contestar, y no le dicen que ya saludó (revisión del 08/12).
   assert.doesNotMatch(aviso, /ya le mandó este saludo/);
-  assert.match(aviso, /presentate en pocas palabras \(sos Tomás, el asistente de ABA\)/);
+  assert.match(aviso, /presentate en pocas palabras \(«Soy Tomás, de Andamios Buenos Aires», nunca «asistente digital»\)/);
   const cliente = m.historia.filter((h) => h.tipo === "cliente").at(-1)!;
   assert.doesNotMatch(String(cliente.texto), /te comparto la propuesta/);
 });

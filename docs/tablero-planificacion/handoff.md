@@ -1,4 +1,4 @@
-# Handoff — Tablero de planificación (actualizado 2026-11-26)
+# Handoff — Tablero de planificación (actualizado 2026-12-09)
 
 Para retomar en una sesión nueva: "Leé docs/tablero-planificacion/handoff.md y seguimos con las
 mejoras del tablero". Acá van el estado, lo pendiente y las mejoras pedidas, la más nueva arriba.
@@ -38,9 +38,49 @@ cosas, así que ante la duda manda el código y los comentarios largos que tiene
    abra en modo PM, que tome una obra y que Operaciones la vea. Ver la entrada del 19/11.
 7. **El candado en la bandeja (26/11):** mirarlo en producción en una obra de la bandeja con
    «esperar permiso». Ver la entrada del 26/11.
+8. **Los vencimientos borrados (09/12):** las OTs 1495, 1497, 1500 y 1511 quedaron sin
+   vencimiento de habilitación. Si la documentación vence, que Habilitaciones cargue la fecha
+   de verdad. Ver la entrada del 09/12.
 
 **Cerrado el 17/10 (JS lo dio por terminado):** la ficha nueva de la OT y la bandeja nueva
 (09/10), la tarjeta y el encabezado nuevos de la grilla (09/10) y el casco de SyH (13–14/10).
+
+---
+
+## 09/12 — la ficha se caía con un vencimiento del año 1
+
+**Qué pasó (JS, con captura):** al hacer clic en la OT de Vuelta de Obligado 1184 (OT 1495,
+S03157, jueves 10/12) la página entera mostraba «This page couldn't load». En la consola:
+`RangeError: Invalid time value`, dentro del `fecha()` de `panel-ot.tsx` que arma «vence el …».
+
+**Causa:** el vencimiento de la habilitación (`x_hab_vencimiento`) estaba en `0001-01-01` (Odoo
+lo devuelve como `"1-01-01"`) y `format(parseISO(…))` tira excepción con una fecha ilegible. Lo
+había guardado el campo «La documentación vence el» de la ficha de Habilitaciones
+(`habilitaciones/[otId]/page.tsx`, `Vencimiento`): guarda en el `onBlur` lo que tenga el
+`<input type="date">`, y si se sale con el año a medio escribir el navegador entrega
+`0001-01-01`. La API (`PATCH /api/habilitaciones/[otId]`) lo aceptaba porque sólo pedía
+`\d{4}-\d{2}-\d{2}`. Así quedaron cuatro OTs, todas el 09/12 entre las 12:21 y las 12:22 y todas
+habilitadas: 1495 (Vuelta de Obligado 1184), 1497 (Escalada de San Martín 2138), 1500 (Av.
+Cerviño 4502) y 1511 (Uriburu 1544). Además, por esa fecha el semáforo las daba **«vencida»**.
+
+**Arreglo (`9fbbe52`, en producción):**
+- `fecha()` de `panel-ot.tsx` y el vencimiento de `ordenes-trabajo/[id]/page.tsx` muestran la
+  fecha tal cual si `isValid` da falso, en vez de tumbar la página.
+- El campo de vencimiento no guarda un año que no sea 20xx: vuelve al valor anterior.
+- La API exige `20\d{2}-MM-DD` con mes y día posibles.
+- **Datos:** se borró el vencimiento de las cuatro con el mismo `PATCH` de la app
+  (`vencimiento: null`), que sincroniza con Odoo. Verificado: en `hab_ots` quedaron en NULL y
+  «sincronizado», y el tablero las muestra en verde. Falta que Habilitaciones cargue la fecha
+  real si la hay (punto 8 de «Pendiente ahora»).
+
+**Ojo:** las otras fechas que formatea la ficha (`fechaProgramada`, `fechaComprometida`) pasan
+por el mismo `fecha()`, así que también quedan cubiertas; `diaPlan` y `rangoDeFechas` reciben
+fechas del plan, que arma el tablero. **Sin cubrir:** la ventana del cliente (`fechaDesde`,
+`fechaAntesDe`, de Odoo) se formatea con `dia()` de `src/lib/tablero/ventana.ts` (`piso`,
+`techo`, la bandeja y la ficha) sin `isValid`: una fecha ilegible ahí tumbaría lo mismo. La
+carga Comercial en Odoo, no este campo. Para revisar `tsc`, filtrar
+`.next/types/routes.d 2.ts`: es una copia duplicada (como los otros «… 2» del repo) y da
+errores que no son del código.
 
 ---
 

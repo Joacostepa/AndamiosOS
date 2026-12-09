@@ -66,6 +66,8 @@ export async function updateSession(request: NextRequest) {
   //   pasadas como depósito y avisa las libres de mañana con qué rellenarlas). Rutas
   //   completas y protegidas por CRON_SECRET, falla cerrado: el resto de /api/planificacion
   //   se usa CON sesión y por permisos (el candado de las guardias vive ahí).
+  // /api/cron/mail-clientes: las consultas que llegan por mail (cada 5 min). Ruta completa y
+  //   protegida por CRON_SECRET, falla cerrado. Faltaba acá y el cron contestaba 401 (09/12).
   // /cotizador y /api/public: cotizador hogareño para clientes finales (sin cuenta).
   // /endosos: portal del productor de seguros (Segucom) para subir pólizas. Lo protege el
   //   token de la URL, que valida /api/public/endosos; la página sola no muestra nada.
@@ -102,6 +104,7 @@ export async function updateSession(request: NextRequest) {
     "/api/cron/guardias-viernes",
     "/api/cron/guardias-relleno",
     "/api/cron/seguimiento-propuestas",
+    "/api/cron/mail-clientes",
     "/api/operaciones/geocodificar",
     "/cotizador",
     "/api/public",

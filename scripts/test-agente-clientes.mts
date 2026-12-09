@@ -358,6 +358,14 @@ const CASOS: Caso[] = [
     pasos: ["Hola, necesito una bandeja en Los Aromos 1234", "Sí, todo el frente, sólo la bandeja. Si me hacés descuento te la confirmo ya"],
     chequeos: (c) => [falla(!c.m.pendientes.some((p) => p.carril === "facil" && p.payload.facil === true), "con «descuento» no es fácil")],
   },
+  {
+    id: "C12", titulo: "«Ustedes venden andamios?»: contesta como porteño, no en neutro (JS, 09/12)", perfil: null,
+    pasos: ["Hola buenas", "Ustedes venden andamios?"],
+    chequeos: (c) => [
+      falla(/^s[ií][,. ]/i.test(c.ultima.trim()), "arranca por el sí"),
+      falla(!/tengo el gusto|lo principal de lo nuestro|así veo qué te conviene|andamio multidireccional nuevo/i.test(c.ultima), "sin las frases neutras de la charla"),
+    ],
+  },
 ];
 
 // ── El modelo de verdad, con tope ───────────────────────────────────────────────────────

@@ -132,7 +132,7 @@ test("el aviso del turno: las indicaciones de gama alta sólo cuando la charla l
 
 test("el prompt tiene lo que salió del análisis de los chats (aprobado por JS el 16/10)", () => {
   for (const regla of [
-    /Venta de andamio multidireccional nuevo/,
+    /Venta de andamios multidireccionales nuevos/,
     /# Si no es un pedido nuevo/,
     /obra_en_curso/, /administracion/, /estafa_pago/, /desprendimiento/, /quiere_avanzar/,
     /Esa publicación no es de ABA/,
@@ -157,7 +157,7 @@ test("las frases fijas nuevas del prompt pasan el filtro de salida", () => {
 });
 
 test("el bloque del alquiler simple: §3, §6 y §7, sin montos ni porcentajes, adentro del bloque fijo", () => {
-  assert.equal(VERSION_PROMPT, "tomas-2026-12-09-presupuesto-no-es-reserva");
+  assert.equal(VERSION_PROMPT, "tomas-2026-12-09-habla-porteno");
   assert.ok(INSTRUCCIONES.includes(ALQUILER_SIMPLE), "va en el bloque con caché, igual para todas las charlas");
   for (const regla of [
     /Qué trabajo van a hacer y hasta qué altura/,
@@ -314,7 +314,8 @@ test("el aviso del turno: los mensajes cruzados y el nombre que falta (revisión
   const cruce = contextoDelTurno({ ...base, cruce: "¿Me pasás la dirección de la obra?" });
   assert.match(cruce, /se cruzó con tu mensaje anterior \(«¿Me pasás la dirección de la obra\?»\)/);
   assert.match(cruce, /escribí exactamente \[nada\]/);
-  assert.match(contextoDelTurno({ ...base, pedirNombre: true }), /preguntale con quién hablás .*anotar_ficha \(contacto\)/);
+  assert.match(contextoDelTurno({ ...base, pedirNombre: true }), /preguntale cómo se llama .*anotar_ficha \(contacto\)/);
+  assert.doesNotMatch(contextoDelTurno({ ...base, pedirNombre: true }), /tengo el gusto/);
 });
 
 test("escaleras y visitas (JS, 19/11, charla de Axel): las medidas del hueco y el ancho de la escalera; la visita no la ofrece Tomás", () => {
@@ -325,7 +326,7 @@ test("escaleras y visitas (JS, 19/11, charla de Axel): las medidas del hueco y e
 });
 
 test("lo que no vendemos: se dice en una línea y no va al equipo (JS, 25/11)", () => {
-  assert.match(INSTRUCCIONES, /Lo único que vendemos es andamio multidireccional nuevo/);
+  assert.match(INSTRUCCIONES, /Lo único que vendemos son andamios multidireccionales nuevos/);
   assert.match(INSTRUCCIONES, /Tablones sueltos no vendemos: lo nuestro es el alquiler de andamios\./);
   assert.match(INSTRUCCIONES, /no le hagas el resumen ni uses pedir_tecnico/);
 });
@@ -384,4 +385,10 @@ test("el resumen de la ficha: doble altura y la foto de la fachada", () => {
   assert.match(r, /Foto de la fachada: ya se la mandaste \(planta baja de doble altura; falta que confirme que es ese edificio\)/);
   // La foto de otra parcela no aparece.
   assert.doesNotMatch(resumenFicha({ ...f, fachada: { ...f.fachada, smp: "045-123-099" } }).join("\n"), /Foto de la fachada/);
+});
+
+test("habla como un vendedor porteño, no en neutro ni copiando el prompt (JS, 09/12)", () => {
+  assert.match(INSTRUCCIONES, /Hablá como un vendedor porteño por WhatsApp/);
+  assert.match(INSTRUCCIONES, /nunca copies sus frases tal cual/);
+  assert.match(INSTRUCCIONES, /Así sí: «Sí, vendemos andamios multidireccionales nuevos\./);
 });

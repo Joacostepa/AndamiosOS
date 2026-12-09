@@ -13,9 +13,12 @@ export const ETIQUETA_GMAIL = "Tomás";
 /**
  * Lo que se lee de la casilla: lo que llega a info@ (de afuera: lo que manda el equipo con copia
  * a info@ no) y el formulario de la web. `desde` en segundos (el momento en que se prendió).
+ *
+ * Lo enviado se descarta (las respuestas de JS), SALVO el formulario: sale de js@ a js@ y Gmail
+ * también lo marca como enviado (09/12: con un `-in:sent` a secas no se leía ninguno).
  */
 export function busquedaGmail(desde: number): string {
-  return `{deliveredto:${CASILLA_INFO} to:${CASILLA_INFO} cc:${CASILLA_INFO} subject:"${ASUNTO_FORMULARIO}"} after:${Math.floor(desde)} -in:sent -in:drafts -in:spam -in:trash`;
+  return `{deliveredto:${CASILLA_INFO} to:${CASILLA_INFO} cc:${CASILLA_INFO} subject:"${ASUNTO_FORMULARIO}"} after:${Math.floor(desde)} {-in:sent subject:"${ASUNTO_FORMULARIO}"} -in:drafts -in:spam -in:trash`;
 }
 
 export type AdjuntoMail = { nombre: string; mime: string; adjuntoId: string; bytes: number };
@@ -129,8 +132,9 @@ export function separarDireccion(v: string | null): { nombre: string | null; mai
   return { nombre: null, mail: v.trim().toLowerCase() };
 }
 
+/** El asunto exacto del formulario: «Re: …» o «Fwd: …» es una respuesta o un reenvío, no un formulario. */
 export function esFormulario(asunto: string | null | undefined): boolean {
-  return sinTildes(asunto ?? "").includes(sinTildes(ASUNTO_FORMULARIO));
+  return sinTildes(asunto ?? "").trim().toLowerCase() === sinTildes(ASUNTO_FORMULARIO).toLowerCase();
 }
 
 export function leerMail(m: MensajeGmail): MailLeido {

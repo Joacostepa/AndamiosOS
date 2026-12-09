@@ -27,6 +27,8 @@ test("mail: el formulario de la web se lee por campos", () => {
   assert.equal(camposFormulario("<p>hola</p>"), null);
   assert.ok(esFormulario("Nuevo E-mail Andamios Cotizacion"));
   assert.ok(!esFormulario("Presupuesto"));
+  assert.ok(!esFormulario("Re: Nuevo E-mail Andamios Cotización"));
+  assert.ok(!esFormulario("Fwd: Nuevo E-mail Andamios Cotización"));
 });
 
 test("mail: leerMail arma el texto, el remitente y los adjuntos", () => {
@@ -121,4 +123,7 @@ test("mail: la búsqueda de Gmail", () => {
   assert.match(q, /deliveredto:info@andamiosbuenosaires\.com\.ar/);
   assert.match(q, /subject:"Nuevo E-mail Andamios Cotización"/);
   assert.match(q, /after:1796485162/);
+  // El formulario sale de js@ a js@ (Gmail lo marca como enviado): no se descarta.
+  assert.match(q, /\{-in:sent subject:"Nuevo E-mail Andamios Cotización"\}/);
+  assert.doesNotMatch(q, / -in:sent /);
 });

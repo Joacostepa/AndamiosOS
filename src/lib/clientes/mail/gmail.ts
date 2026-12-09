@@ -96,6 +96,11 @@ export async function etiquetar(mensajeId: string, nombre: string): Promise<void
   await gmail(`/messages/${mensajeId}/modify`, { method: "POST", body: JSON.stringify({ addLabelIds: [id] }) });
 }
 
+/** Lo saca de Recibidos (archivar): el mail y sus etiquetas quedan. */
+export async function archivarGmail(mensajeId: string): Promise<void> {
+  await gmail(`/messages/${mensajeId}/modify`, { method: "POST", body: JSON.stringify({ removeLabelIds: ["INBOX"] }) });
+}
+
 /** Las direcciones desde las que puede mandar la casilla (la principal y los alias, como info@). */
 export async function direccionesPropias(): Promise<string[]> {
   const j = await gmail<{ sendAs?: { sendAsEmail: string; verificationStatus?: string; isPrimary?: boolean }[] }>("/settings/sendAs");

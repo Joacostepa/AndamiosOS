@@ -28,7 +28,7 @@ import { puedeTextoLibre } from "../ventana";
 import { telefonoLegible } from "../vista";
 import { anotarEvento, BUCKET, charlaPara } from "../webhook";
 import { clasificarMail, consultaParaPlantilla, type ClasificacionMail } from "./clasificar";
-import { bajarAdjuntoGmail, buscarMensajes, direccionesPropias, etiquetar, leerMensajeGmail, mandarMail, messageIdDe } from "./gmail";
+import { archivarGmail, bajarAdjuntoGmail, buscarMensajes, direccionesPropias, etiquetar, leerMensajeGmail, mandarMail, messageIdDe } from "./gmail";
 import {
   aCelular, armarMail, busquedaGmail, CASILLA_INFO, celularConfirmado, celularesDelTexto, DOMINIO_ABA, esDeNoche, esFormulario, ETIQUETA_GMAIL, leerMail,
   PLANTILLA_CONSULTA, sinCitas, textoPidiendoCelular, type MailLeido,
@@ -473,6 +473,9 @@ async function sumarMails(
   canal: "web" | "mail",
   o: { mailCliente?: string | null; nombre?: string | null; origen?: boolean } = {},
 ): Promise<void> {
+  // Ya en la bandeja: se archivan en Gmail (JS, 09/12: «así ya sé que se están continuando desde
+  // la app»). Sólo sale de Recibidos; la etiqueta «Tomás» y el mail quedan. Si falla, no importa.
+  const archivar = () => Promise.all(mails.map((l) => archivarGmail(l.gmailId).catch((e) => console.error("[mail] archivar", l.gmailId, e))));
   let sumados = 0;
   for (const l of mails) {
     const { count } = await db.from("cli_hilo").select("id", { count: "exact", head: true }).eq("conversacion_id", conversacionId).eq("tipo", "email").eq("adjunto->>gmail", l.gmailId);
@@ -515,7 +518,11 @@ async function sumarMails(
       }
     }
   }
-  if (!sumados) return;
+  if (!sumados) {
+    await archivar();
+    return;
+  }
+  await archivar();
   const ultimo = mails.at(-1)!;
   // La ficha y sin_leer se leen recién ahora (lo más cerca posible de escribirlos).
   const { data: actual } = await db.from("cli_conversaciones").select("sin_leer, origen, ficha").eq("id", conversacionId).maybeSingle();

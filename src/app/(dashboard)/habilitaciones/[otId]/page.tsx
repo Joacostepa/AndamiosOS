@@ -228,7 +228,14 @@ function Vencimiento({ ficha, otId }: { ficha: FichaHabilitacion; otId: number }
         value={fecha}
         onChange={(e) => setFecha(e.target.value)}
         onBlur={() => {
-          if (fecha !== (ficha.vencimiento ?? "")) vencimiento.mutate(fecha || null);
+          if (fecha === (ficha.vencimiento ?? "")) return;
+          // Con el año a medio escribir el navegador entrega "0001-01-01" o "0202-…": no se
+          // guarda y vuelve lo que había (la API también lo rechaza).
+          if (fecha && !/^20\d{2}-/.test(fecha)) {
+            setFecha(ficha.vencimiento ?? "");
+            return;
+          }
+          vencimiento.mutate(fecha || null);
         }}
         className="h-7 w-40 text-[12px]"
       />

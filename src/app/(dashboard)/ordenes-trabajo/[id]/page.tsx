@@ -2,7 +2,7 @@
 
 import { use } from "react";
 import Link from "next/link";
-import { format, parseISO } from "date-fns";
+import { format, isValid, parseISO } from "date-fns";
 import { es } from "date-fns/locale";
 import { ArrowDown, ArrowLeft, ArrowUp, Check, ExternalLink, FileBarChart, MoreHorizontal, Square } from "lucide-react";
 import { useOrdenOdoo } from "@/hooks/use-ordenes-odoo";
@@ -225,7 +225,11 @@ export default function FichaOrdenPage({ params }: { params: Promise<{ id: strin
           <Dato label="Etapa" valor={ot.habEtapa ?? "—"} />
           <Dato
             label="Vence"
-            valor={ot.habVencimiento ? format(parseISO(ot.habVencimiento), "d MMM yyyy", { locale: es }) : "—"}
+            valor={
+              !ot.habVencimiento ? "—"
+              : isValid(parseISO(ot.habVencimiento)) ? format(parseISO(ot.habVencimiento), "d MMM yyyy", { locale: es })
+              : ot.habVencimiento
+            }
           />
           <Dato label="Documentos" valor={ot.cantDocs || "—"} />
         </div>

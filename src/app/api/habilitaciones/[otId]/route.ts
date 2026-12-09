@@ -28,8 +28,10 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ otId: stri
   }
 }
 
+// Año 20xx: el <input type="date"> entrega "0001-01-01" si se sale del campo con el año a
+// medio escribir, y el 09/12 cuatro OTs quedaron así (vencidas, y la ficha del tablero se caía).
 const schema = z.object({
-  vencimiento: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+  vencimiento: z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/).nullable(),
 });
 
 const plataformaSchema = z.object({

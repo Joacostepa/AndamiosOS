@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { differenceInCalendarDays, format, parseISO } from "date-fns";
+import { differenceInCalendarDays, format, isValid, parseISO } from "date-fns";
 import { es } from "date-fns/locale";
 import {
   AlertTriangle, CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck,
@@ -894,7 +894,13 @@ export function PanelOt({
   const [planificando, setPlanificando] = useState<number | null>(null);
   const encabezadoRef = useRef<HTMLElement>(null);
   const etapa = detalle?.habEtapa ? ETAPA_LABEL[detalle.habEtapa as HabEtapa] : null;
-  const fecha = (f: string) => format(parseISO(f), "d MMM yyyy", { locale: es });
+  // Una fecha que no se puede leer se muestra tal cual: `format` tira RangeError y tumbaba
+  // la página entera ("This page couldn't load"). Pasó el 09/12 con vencimientos de
+  // habilitación guardados como "0001-01-01" (Odoo los devuelve "1-01-01").
+  const fecha = (f: string) => {
+    const d = parseISO(f);
+    return isValid(d) ? format(d, "d MMM yyyy", { locale: es }) : f;
+  };
   const conPlan = !!planObra?.primerDia;
 
   if (!ot) {

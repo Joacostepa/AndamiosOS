@@ -4,6 +4,7 @@ import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import { Header } from "@/components/layout/header";
 import { QueryProvider } from "@/components/providers/query-provider";
+import { CajonAsistenteProvider } from "@/components/asistente/cajon";
 import { Toaster } from "@/components/ui/sonner";
 import { RecorridoObligatorio } from "@/components/recorridos/recorrido-obligatorio";
 import { leerRecorridosVistos, usuarioDe } from "@/lib/recorridos/servidor";
@@ -26,13 +27,17 @@ export default async function DashboardLayout({
   return (
     <QueryProvider>
       <AccesoProvider acceso={sesion?.acceso ?? null}>
-        <SidebarProvider defaultOpen={false}>
-          <AppSidebar />
-          <SidebarInset>
-            <Header />
-            <main className="flex-1 overflow-auto p-6">{children}</main>
-          </SidebarInset>
-        </SidebarProvider>
+        {/* El cajón «Preguntale al asistente» (rediseño de Comercial, etapa 5): se abre desde el
+            menú, la bandeja, Presupuestos y el cotizador, sobre cualquier pantalla. */}
+        <CajonAsistenteProvider>
+          <SidebarProvider defaultOpen={false}>
+            <AppSidebar />
+            <SidebarInset>
+              <Header />
+              <main className="flex-1 overflow-auto p-6">{children}</main>
+            </SidebarInset>
+          </SidebarProvider>
+        </CajonAsistenteProvider>
         <Toaster />
         <RecorridoObligatorio pendiente={pendiente} />
       </AccesoProvider>

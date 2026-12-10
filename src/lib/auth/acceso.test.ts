@@ -93,6 +93,7 @@ test("WhatsApp de clientes: página y APIs del módulo clientes-whatsapp, aparte
 
 test("Cotizador (decisión 11 del 10/12): lo abre quien tiene el asistente y quien atiende la bandeja, sin el chat", () => {
   assert.equal(moduloDeRuta("/comercial/asistente/cotizar")?.id, "cotizador");
+  assert.equal(moduloDeRuta("/comercial/presupuestos")?.id, "cotizador");
   assert.equal(moduloDeRuta("/comercial/asistente")?.id, "asistente-comercial");
   const bandeja = persona("comercial", { "clientes-whatsapp": "editar" });
   const asistente = persona("comercial", { "asistente-comercial": "editar" });
@@ -101,7 +102,12 @@ test("Cotizador (decisión 11 del 10/12): lo abre quien tiene el asistente y qui
   assert.equal(nivelEn(asistente, "cotizador"), "editar");
   assert.equal(nivelEn(mira, "cotizador"), "ver");
   assert.equal(nivelEn(persona("comercial"), "cotizador"), null);
-  assert.equal(puedeAbrir(bandeja, "/comercial/asistente/cotizar"), true);
+  assert.equal(puedeAbrir(bandeja, "/comercial/asistente/cotizar"), true, "la dirección vieja llega a la redirección");
+  assert.equal(puedeAbrir(bandeja, "/comercial/presupuestos"), true);
+  assert.equal(puedeAbrir(persona("comercial"), "/comercial/presupuestos"), false);
+  assert.equal(motivoDeRechazoApi(bandeja, "/api/comercial/presupuestos", "GET"), null);
+  assert.equal(motivoDeRechazoApi(mira, "/api/comercial/presupuestos", "GET"), null);
+  assert.match(motivoDeRechazoApi(persona("comercial"), "/api/comercial/presupuestos", "GET") ?? "", /No tenés acceso/);
   assert.equal(puedeAbrir(bandeja, "/comercial/asistente"), false, "el chat sigue siendo del asistente");
   assert.equal(motivoDeRechazoApi(bandeja, "/api/comercial/asistente/cotizador/x", "PUT"), null);
   assert.equal(motivoDeRechazoApi(bandeja, "/api/comercial/asistente/adjuntos", "POST"), null);

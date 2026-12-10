@@ -7,9 +7,9 @@ import { toast } from "sonner";
 import { ArrowLeft, Bot, Check, ExternalLink, FileText, Loader2, MessageCircle, Paperclip, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { Hilo, useSeguirAbajo } from "@/components/asistente/hilo";
-import { Compositor } from "@/components/asistente/compositor";
-import { TarjetaAccion, TarjetaPdf } from "@/components/asistente/tarjetas";
+import type { CompositorApi } from "@/components/asistente/compositor";
+import { CuerpoChat, PanelCajon, useCajonAsistente } from "@/components/asistente/cajon";
+import { TarjetaPdf } from "@/components/asistente/tarjetas";
 import { subirAdjunto, useChat, useConversacion, type Adjunto } from "@/hooks/use-asistente";
 import {
   decidirAccion, ErrorConBorrador, guardarFormulario, interpretar, llamarHerramienta, mandarConTomas, mejorarAlcance, tomarPropuesta, useContextoCotizador,
@@ -20,6 +20,7 @@ import {
   aQuienSale, comoReintentar, errorDeGuardado, loQueSeCrea, loQueSeCreaCorto, nombreCorto, ocupado as panelOcupado, textosBotones, vuelveAListo, type PasoPanel,
 } from "@/lib/cotizador-rapido/guardar";
 import { avisoRecorte } from "@/lib/cotizador-rapido/pegado";
+import { destinoDeLaCaja } from "@/lib/cotizador-rapido/caja";
 import type { ClienteResumen } from "@/lib/odoo/comercial";
 import type { Vecina } from "@/lib/catastro/caba";
 import { agregarRender, aplicarFormulario, formularioDesdeBorrador, seccionDeFaltante, type Formulario } from "@/lib/cotizador-rapido/formulario";
@@ -62,6 +63,24 @@ export function Editor({ id }: { id: string }) {
   const precarga = detalle.data?.precarga ?? null;
   const puedeChat = detalle.data?.conversacion.chat !== false;
   const [paraIa, setParaIa] = useState<ReadonlySet<string>>(new Set());
+
+  // ── El cajón «Preguntale al asistente» (etapa 5): la misma conversación del presupuesto ────
+  // Trabaja sobre este presupuesto («armá un plan de pagos en 3 cuotas»). Va al costado sin tapar
+  // el formulario; en el celular ocupa la pantalla. «Asistente» en el menú abre éste y no el
+  // general mientras el presupuesto está a la vista.
+  const [verChat, setVerChat] = useState(false);
+  const compositorChat = useRef<CompositorApi>(null);
+  const cajon = useCajonAsistente();
+  const abrirChat = useCallback((texto?: string) => {
+    setVerChat(true);
+    if (texto) setTimeout(() => compositorChat.current?.poner(texto), 0);
+  }, []);
+  const { registrar } = cajon;
+  useEffect(() => {
+    if (!puedeChat) return;
+    registrar(abrirChat);
+    return () => registrar(null);
+  }, [puedeChat, registrar, abrirChat]);
 
   const [servidor, setServidor] = useState<BorradorVista | null>(null);
   const [form, setForm] = useState<Formulario | null>(null);
@@ -326,20 +345,32 @@ export function Editor({ id }: { id: string }) {
   const [cambiosIa, setCambiosIa] = useState<Cambio[] | null>(null);
   const [subiendo, setSubiendo] = useState(false);
 
-  const usarPropuesta = useCallback((p: PropuestaIA) => {
+  /**
+   * Lo que leyó la IA. `escrito`: el texto de la caja «Pegá, adjuntá o pedí un cambio» (sin él,
+   * la propuesta que se leyó en la entrada de Presupuestos). Lo que es un dato llena los campos;
+   * lo que no entra en ningún campo (una tribuna, un plan de cuotas) va escrito al cajón del
+   * asistente, que no lo manda solo (caja.ts).
+   */
+  const usarPropuesta = useCallback((p: PropuestaIA, escrito?: string) => {
     const f = formRef.current;
     if (!f) return;
     const r = aplicarPropuesta(f, p, Date.now().toString(36));
     if (r.completados) cambiar(() => r.formulario);
     if (r.cambios.length) setCambiosIa(r.cambios);
-    if (p.nota) toast.info(p.nota);
-    if (!r.completados && !r.cambios.length && !p.s0) toast.info("No encontré datos nuevos en lo que pegaste.");
-    else if (r.completados) toast.success(`La IA completó ${r.completados} dato${r.completados === 1 ? "" : "s"}.`);
+    if (r.completados) toast.success(`La IA completó ${r.completados} dato${r.completados === 1 ? "" : "s"}.`);
+    const destino = destinoDeLaCaja(
+      { completados: r.completados, cambios: r.cambios.length, s0: !!p.s0, nota: p.nota },
+      { texto: escrito ?? "", puedeChat: puedeChat && escrito !== undefined },
+    );
+    if (destino.a === "asistente") {
+      abrirChat(destino.texto);
+      toast.info(destino.aviso, { duration: 8000 });
+    } else if (destino.aviso) toast.info(destino.aviso);
     // Con la dirección nueva, al catastro.
     if (r.formulario.obra.direccion && r.formulario.obra.direccion !== f.obra.direccion) setTimeout(() => void verificarDireccion(true), 50);
     if (p.s0) void abrirS0(p.s0, "editar");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cambiar, verificarDireccion]);
+  }, [cambiar, verificarDireccion, puedeChat, abrirChat]);
 
   // La propuesta que se leyó en la pantalla de inicio, una vez.
   const propuestaInicial = useRef(false);
@@ -369,12 +400,13 @@ export function Editor({ id }: { id: string }) {
     setLeyendo(true);
     try {
       const todos = [...adjuntos.map(({ path, tipo, nombre }) => ({ path, tipo, nombre })), ...deLaTira.filter((a) => !adjuntos.some((x) => x.path === a.path))].slice(0, 6);
+      const escrito = pegado;
       const r = await interpretar(id, pegado, todos);
       if (r.recortado) toast.info(avisoRecorte(r.original), { duration: 10_000 });
       setPegado("");
       setAdjuntos([]);
       setParaIa(new Set());
-      usarPropuesta(r.propuesta);
+      usarPropuesta(r.propuesta, escrito);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "No se pudo leer");
     } finally {
@@ -496,6 +528,7 @@ export function Editor({ id }: { id: string }) {
       accionRef.current = null;
       setFinal({ pdf: r.pdf, whatsapp: r.whatsapp });
       void qc.invalidateQueries({ queryKey: ["asistente-conversaciones"] });
+      void qc.invalidateQueries({ queryKey: ["presupuestos"] });
       const numero = r.borrador?.odooVentaNombre ?? null;
       if (!mandar) return ponerPaso({ paso: "guardado", numero });
       await mandarAhora(numero);
@@ -511,6 +544,7 @@ export function Editor({ id }: { id: string }) {
       const r = await mandarConTomas(id);
       if (r.ok) {
         void qc.invalidateQueries({ queryKey: ["asistente-conversacion", id] });
+        void qc.invalidateQueries({ queryKey: ["presupuestos"] });
         ponerPaso({ paso: "enviado", numero, detalle: [r.etapa, r.extra].filter(Boolean).join(" ") || null, charlaId: r.conversacionId ?? null });
       } else {
         ponerPaso({ paso: "no_salio", numero, mensaje: r.texto });
@@ -527,8 +561,6 @@ export function Editor({ id }: { id: string }) {
     void guardarEnOdoo(p.mandar, como === "de_nuevo" ? "proponer" : como);
   };
 
-  // ── El chat al costado ─────────────────────────────────────────────────────────────────
-  const [verChat, setVerChat] = useState(false);
   const [verResumen, setVerResumen] = useState(false);
 
   if (detalle.error) {
@@ -582,7 +614,7 @@ export function Editor({ id }: { id: string }) {
     },
     onReintentar: reintentar,
     onCharla: (c) => router.push(`/comercial/clientes?c=${c}`),
-    onOtro: () => router.push("/comercial/asistente/cotizar"),
+    onOtro: () => router.push("/comercial/presupuestos"),
     onFaltan: () => void guardarEnOdoo(true),
   };
 
@@ -597,7 +629,7 @@ export function Editor({ id }: { id: string }) {
         {vinculo ? (
           <BandaCharla charla={vinculo} onVolver={async () => { await alDia(); router.push(`/comercial/clientes?c=${vinculo.id}`); }} />
         ) : (
-          <Button variant="ghost" size="icon" className="size-11" onClick={async () => { await alDia(); router.push("/comercial/asistente/cotizar"); }} aria-label="Volver al cotizador">
+          <Button variant="ghost" size="icon" className="size-11" onClick={async () => { await alDia(); router.push("/comercial/presupuestos"); }} aria-label="Volver a Presupuestos">
             <ArrowLeft />
           </Button>
         )}
@@ -618,8 +650,8 @@ export function Editor({ id }: { id: string }) {
           </Button>
         )}
         {puedeChat && (
-          <Button variant={verChat ? "default" : "outline"} className="h-11 gap-2" onClick={() => setVerChat(true)}>
-            <Bot className="size-4" /> Asistente
+          <Button variant={verChat ? "default" : "outline"} className="h-11 gap-2" onClick={() => (verChat ? setVerChat(false) : abrirChat())} title="Preguntale al asistente: trabaja sobre este presupuesto">
+            <Bot className="size-4" /> <span className="hidden sm:inline">Preguntale al asistente</span><span className="sm:hidden">Asistente</span>
           </Button>
         )}
       </header>
@@ -639,9 +671,10 @@ export function Editor({ id }: { id: string }) {
         <div className={cn("flex min-w-0 flex-col gap-4", congelado && "pointer-events-none opacity-60")}>
           {precarga && <AvisosCharla precarga={precarga} f={form} cambiar={cambiar} />}
 
-          {/* Pegar más datos o escribir un cambio */}
+          {/* La única caja de IA del presupuesto (etapa 5): un dato o una corrección llena los
+              campos; lo que es más que un dato va escrito al cajón del asistente (caja.ts). */}
           <section className="rounded-xl border border-border bg-card p-4">
-            <label htmlFor="pegar" className="mb-2 flex items-center gap-2 text-[15px] font-semibold"><Sparkles className="size-4 text-primary" /> Pegá datos o escribí un cambio</label>
+            <label htmlFor="pegar" className="mb-2 flex items-center gap-2 text-[15px] font-semibold"><Sparkles className="size-4 text-primary" /> Pegá, adjuntá o pedí un cambio</label>
             <textarea id="pegar" value={pegado} onChange={(e) => setPegado(e.target.value)}
               onPaste={(e) => { const fs = Array.from(e.clipboardData.files ?? []); if (fs.length) { e.preventDefault(); void adjuntar(fs); } }}
               placeholder="El formulario de alta, el WhatsApp del cliente, tu lista de precios, o «finalmente quiere sólo 20 m y sin técnico»…"
@@ -728,7 +761,7 @@ export function Editor({ id }: { id: string }) {
           )}
           <SeccionJornadas f={form} cambiar={cambiar} renders={contexto.data?.renders ?? []} alertaJornadas={intento && seccionesConFalta.has("s-jornadas")}
             alertaRender={intento && seccionesConFalta.has("s-render")} onSubir={subirRender} subiendo={subiendoRender > 0} vistas={vistasConCharla}
-            onDespues={async () => { await alDia(); toast.success("Quedó en «Para seguir»."); router.push("/comercial/asistente/cotizar"); }} />
+            onDespues={async () => { await alDia(); toast.success("Quedó en Presupuestos, en curso."); router.push("/comercial/presupuestos"); }} />
           <SeccionCondiciones f={form} cambiar={cambiar} tarifas={tarifas} alerta={intento && seccionesConFalta.has("s-condiciones")} />
           <SeccionTextos f={form} cambiar={cambiar} borrador={vista.b} alerta={intento && seccionesConFalta.has("s-textos")} />
           </FaltasContext.Provider>
@@ -755,12 +788,12 @@ export function Editor({ id }: { id: string }) {
         </SheetContent>
       </Sheet>
 
-      <Sheet open={verChat} onOpenChange={setVerChat}>
-        <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 pt-[env(safe-area-inset-top)] sm:max-w-md">
-          <SheetTitle className="border-b border-border px-4 py-3 text-[15px]">Asistente</SheetTitle>
-          <ChatLateral id={id} chat={chat} detalle={detalle.data ?? null} antes={alDia} />
-        </SheetContent>
-      </Sheet>
+      {puedeChat && (
+        <PanelCajon abierto={verChat} onCerrar={() => setVerChat(false)} contexto={servidor.odooVentaNombre ? `${servidor.odooVentaNombre}${form.cliente.razonSocial ? ` · ${form.cliente.razonSocial}` : ""}` : titulo}>
+          <CuerpoChat id={id} chat={chat} detalle={detalle.data ?? null} antes={alDia} compositor={compositorChat}
+            vacio={<p className="text-[14px] text-muted-foreground">Trabaja sobre este mismo presupuesto: pedile una torre por piezas, etapas, un plan de cuotas, o consultas de Odoo y del tablero. Lo que cambie se ve en el formulario cuando termina.</p>} />
+        </PanelCajon>
+      )}
 
     </div>
   );
@@ -815,44 +848,5 @@ function Resumen({ r, faltantes, intento, onIr, panel, onPdf, haciendoPdf, pdf }
       </Button>
       {pdf && <TarjetaPdf key={pdf.id} pdf={pdf} />}
     </div>
-  );
-}
-
-type Chat = ReturnType<typeof useChat>;
-type Detalle = NonNullable<ReturnType<typeof useConversacion>["data"]>;
-
-function ChatLateral({ id, chat, detalle, antes }: { id: string; chat: Chat; detalle: Detalle | null; antes: () => Promise<void> }) {
-  const ocupado = chat.respondiendo || !!detalle?.conversacion.trabajando;
-  const [cajaRef, contenidoRef] = useSeguirAbajo(id, ocupado);
-  const acciones = useMemo(() => {
-    const porId = new Map(chat.acciones.map((a) => [a.id, a]));
-    for (const a of detalle?.acciones ?? []) porId.set(a.id, a);
-    return [...porId.values()].filter((a) => ["propuesta", "presentada", "ejecutando"].includes(a.estado)).sort((a, b) => b.numero - a.numero).slice(0, 2);
-  }, [chat.acciones, detalle?.acciones]);
-  useEffect(() => {
-    if (chat.error) toast.error(chat.error);
-  }, [chat.error]);
-  return (
-    <>
-      <div ref={cajaRef} className="min-h-0 flex-1 overflow-y-auto px-3 py-4">
-        <div ref={contenidoRef} className="space-y-4">
-          {(detalle?.items.length ?? 0) === 0 && !ocupado && (
-            <p className="text-[14px] text-muted-foreground">
-              Trabaja sobre este mismo presupuesto: pedile una torre por piezas, etapas, un plan de cuotas, o consultas de Odoo y del tablero. Lo que cambie se ve en el formulario cuando termina.
-            </p>
-          )}
-          <Hilo items={detalle?.items ?? []} enVivo={chat.enVivo} respondiendo={ocupado} />
-          {!ocupado && acciones.map((a) => <TarjetaAccion key={a.id} accion={a} onDecidir={(aid, d) => void chat.decidir(aid, d)} ocupado={chat.respondiendo} />)}
-        </div>
-      </div>
-      <Compositor
-        key={id}
-        conversacionId={id}
-        respondiendo={ocupado}
-        onEnviar={async (texto, adjuntos) => { await antes(); return chat.enviar(texto, adjuntos); }}
-        onParar={chat.parar}
-        transcripcionDisponible
-      />
-    </>
   );
 }

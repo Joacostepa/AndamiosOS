@@ -3,18 +3,28 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { formatDistanceToNowStrict, parseISO } from "date-fns";
+import { differenceInDays, format, formatDistanceToNowStrict, parseISO } from "date-fns";
 import { es } from "date-fns/locale";
 import { toast } from "sonner";
-import { Bot, Loader2, Paperclip, Sparkles, X } from "lucide-react";
+import { Bot, Loader2, MessageCircle, Paperclip, Search, Sparkles, User, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { subirAdjunto, useConversaciones } from "@/hooks/use-asistente";
-import { borrarSiVacio, crearCotizacion, dejarPropuesta, interpretar, llamarHerramienta } from "@/hooks/use-cotizador";
+import { BotonAsistente, useCajonAsistente } from "@/components/asistente/cajon";
+import { subirAdjunto } from "@/hooks/use-asistente";
+import { borrarSiVacio, crearCotizacion, dejarPropuesta, interpretar, llamarHerramienta, usePresupuestos } from "@/hooks/use-cotizador";
 import { avisoRecorte } from "@/lib/cotizador-rapido/pegado";
 import type { Formulario } from "@/lib/cotizador-rapido/formulario";
+import {
+  cuentasPorPestana, ETIQUETA_ORIGEN, filtrarPresupuestos, leerPestana, PESTANAS, tituloFila, type FilaPresupuesto, type Origen, type Pestana,
+} from "@/lib/cotizador-rapido/presupuestos";
+import { cn } from "@/lib/utils";
+import { pesos } from "./campos";
 
-// La entrada del cotizador: pegar lo que se tenga (y la IA arma el presupuesto) o elegir el tipo.
-// Abajo, los presupuestos sin terminar para seguir.
+// Presupuestos (rediseño de Comercial, etapa 5; propuesta §2.3). Arriba, la entrada de siempre:
+// pegar lo que se tenga (y la IA arma el presupuesto), elegir el tipo o abrir un S0. Abajo, UNA
+// sola lista con las pestañas En curso · Guardados · Enviados, con buscador por S0, cliente o
+// dirección. Abrir un presupuesto siempre lleva al formulario. Reemplaza a «Para seguir» de acá
+// y a «Seguir con una reciente» del chat. Lo que no es un presupuesto («Otra cosa») va al cajón
+// «Preguntale al asistente».
 
 const TIPOS: { tipo: Formulario["tipo"]; titulo: string; detalle: string }[] = [
   { tipo: "bandeja", titulo: "Bandeja", detalle: "Por metro lineal · 3, 4 o 6 m" },
@@ -22,16 +32,16 @@ const TIPOS: { tipo: Formulario["tipo"]; titulo: string; detalle: string }[] = [
   { tipo: "fachada", titulo: "Fachada", detalle: "Por m² · frentes del catastro" },
 ];
 
-export function Inicio() {
+export function Inicio({ pestana }: { pestana?: string | null }) {
   const router = useRouter();
-  const lista = useConversaciones();
+  const cajon = useCajonAsistente();
   const [texto, setTexto] = useState("");
   const [archivos, setArchivos] = useState<File[]>([]);
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [s0, setS0] = useState("");
   const [verS0, setVerS0] = useState(false);
 
-  const abrir = (id: string) => router.push(`/comercial/asistente/cotizar?c=${id}`);
+  const abrir = (id: string) => router.push(`/comercial/presupuestos?c=${id}`);
 
   const nuevo = async (tipo?: Formulario["tipo"]) => {
     setOcupado(tipo ?? "nuevo");
@@ -92,16 +102,14 @@ export function Inicio() {
     }
   };
 
-  const seguir = (lista.data ?? []).filter((c) => c.estadoBorrador === "en_curso" && (c.cliente || c.obra)).slice(0, 8);
-
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6 pb-10">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-[20px] font-semibold">Cotizador</h1>
+          <h1 className="text-[20px] font-semibold">Presupuestos</h1>
           <p className="text-[14px] text-muted-foreground">Pegá lo que tengas o elegí qué vas a cotizar. El precio sale del motor, como siempre.</p>
         </div>
-        <Link href="/comercial/asistente" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-3 text-[14px] hover:bg-muted"><Bot className="size-4" /> Ir al chat</Link>
+        <BotonAsistente className="border border-border" />
       </header>
 
       <section className="rounded-xl border border-border bg-card p-4">
@@ -149,10 +157,19 @@ export function Inicio() {
             <span className="text-[16px] font-semibold">Abrir un S0</span>
             <span className="text-[13px] text-muted-foreground">Editar con el mismo número o re-emitir</span>
           </button>
-          <Link href="/comercial/asistente" className="flex min-h-24 flex-col items-start gap-1 rounded-xl border border-border bg-card p-4 text-left hover:border-primary">
-            <span className="text-[16px] font-semibold">Otra cosa</span>
-            <span className="text-[13px] text-muted-foreground">Tribunas, etapas, consultas: por el chat</span>
-          </Link>
+          {cajon.disponible && (
+            <>
+              {/* En la compu abre el cajón; en el celular, el asistente en pantalla completa (decisión 9). */}
+              <Link href="/comercial/asistente" className="flex min-h-24 flex-col items-start gap-1 rounded-xl border border-border bg-card p-4 text-left hover:border-primary md:hidden">
+                <span className="flex items-center gap-2 text-[16px] font-semibold"><Bot className="size-4" /> Otra cosa</span>
+                <span className="text-[13px] text-muted-foreground">Tribunas, etapas, consultas: preguntale al asistente</span>
+              </Link>
+              <button type="button" onClick={() => cajon.abrir()} className="hidden min-h-24 flex-col items-start gap-1 rounded-xl border border-border bg-card p-4 text-left hover:border-primary md:flex">
+                <span className="flex items-center gap-2 text-[16px] font-semibold"><Bot className="size-4" /> Otra cosa</span>
+                <span className="text-[13px] text-muted-foreground">Tribunas, etapas, consultas: preguntale al asistente</span>
+              </button>
+            </>
+          )}
         </div>
         {verS0 && (
           <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-3">
@@ -168,21 +185,138 @@ export function Inicio() {
         )}
       </div>
 
-      {seguir.length > 0 && (
-        <section className="overflow-hidden rounded-xl border border-border bg-card">
-          <div className="border-b border-border bg-muted/40 px-4 py-2.5 text-[14px] font-semibold">Para seguir</div>
-          <ul className="divide-y divide-border">
-            {seguir.map((c) => (
-              <li key={c.id}>
-                <button type="button" onClick={() => abrir(c.id)} className="flex min-h-12 w-full flex-col justify-center px-4 py-2 text-left hover:bg-muted/60">
-                  <span className="truncate text-[15px]">{[c.obra, c.cliente].filter(Boolean).join(" · ")}</span>
-                  <span className="truncate text-[13px] text-muted-foreground">{c.actividad ? `hace ${formatDistanceToNowStrict(parseISO(c.actividad), { locale: es })}` : ""}</span>
-                </button>
+      <ListaPresupuestos inicial={leerPestana(pestana)} onAbrir={abrir} />
+    </div>
+  );
+}
+
+const ICONO_ORIGEN: Record<Origen, typeof Bot> = { charla: MessageCircle, chat: Bot, mano: User };
+const POR_TANDA = 30;
+
+function cuando(iso: string): string {
+  const d = parseISO(iso);
+  return differenceInDays(new Date(), d) >= 7 ? format(d, "dd/MM") : `hace ${formatDistanceToNowStrict(d, { locale: es })}`;
+}
+
+function PastillaOrigen({ origen }: { origen: Origen }) {
+  const Icono = ICONO_ORIGEN[origen];
+  return <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[12px] text-muted-foreground"><Icono className="size-3" /> {ETIQUETA_ORIGEN[origen]}</span>;
+}
+
+/**
+ * La lista única. Las filas propias abren el formulario; las del equipo (salieron de una charla
+ * y las tiene otra persona, decisión 12) no se abren acá: llevan a la charla, donde se toman
+ * con «Seguir yo».
+ */
+function ListaPresupuestos({ inicial, onAbrir }: { inicial: Pestana; onAbrir: (id: string) => void }) {
+  const router = useRouter();
+  const lista = usePresupuestos();
+  const [pestana, setPestana] = useState<Pestana>(inicial);
+  const [q, setQ] = useState("");
+  const [cuantas, setCuantas] = useState(POR_TANDA);
+  const filas = lista.data?.presupuestos ?? [];
+  const bandeja = !!lista.data?.bandeja;
+  const n = cuentasPorPestana(filas);
+  const todas = filtrarPresupuestos(filas, { pestana, q });
+  const visibles = todas.slice(0, cuantas);
+
+  const elegir = (p: Pestana) => {
+    setPestana(p);
+    setQ("");
+    setCuantas(POR_TANDA);
+    // La pestaña queda en la dirección (para volver con «atrás»), sin pedirle la página al servidor.
+    window.history.replaceState(null, "", p === "curso" ? "/comercial/presupuestos" : `/comercial/presupuestos?tab=${p}`);
+  };
+  const abrirFila = (f: FilaPresupuesto) => {
+    if (!f.dueno) return onAbrir(f.id);
+    if (bandeja && f.charlaId) router.push(`/comercial/clientes?c=${f.charlaId}`);
+  };
+  const charla = (f: FilaPresupuesto) =>
+    f.charlaId && bandeja ? (
+      <Link href={`/comercial/clientes?c=${f.charlaId}`} onClick={(e) => e.stopPropagation()} className="text-[13px] text-primary underline-offset-2 hover:underline">ver charla</Link>
+    ) : null;
+  const quien = (f: FilaPresupuesto) => f.dueno ?? "Vos";
+  const tituloOtro = (f: FilaPresupuesto) => `Lo tiene ${f.dueno}. Se sigue desde la charla con «Seguir yo».`;
+
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border">
+        <div className="flex gap-1" role="tablist" aria-label="Presupuestos">
+          {PESTANAS.map((p) => (
+            <button key={p.id} type="button" role="tab" aria-selected={pestana === p.id && !q.trim()} onClick={() => elegir(p.id)}
+              className={cn("-mb-px min-h-11 border-b-2 px-3 text-[14px]", pestana === p.id && !q.trim() ? "border-primary font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>
+              {p.titulo} <span className="tabular-nums">({n[p.id]})</span>
+            </button>
+          ))}
+        </div>
+        <label className="ml-auto flex min-h-10 w-full items-center gap-2 rounded-lg border border-input bg-background px-2.5 sm:mb-1 sm:w-72">
+          <Search className="size-4 shrink-0 text-muted-foreground" />
+          <input value={q} onChange={(e) => { setQ(e.target.value); setCuantas(POR_TANDA); }} placeholder="Buscar por S0, cliente o dirección" aria-label="Buscar presupuestos"
+            className="h-9 min-w-0 flex-1 bg-transparent text-[16px] outline-none sm:text-[14px]" />
+          {q && <button type="button" onClick={() => setQ("")} aria-label="Borrar la búsqueda"><X className="size-4 text-muted-foreground" /></button>}
+        </label>
+      </div>
+
+      {lista.isLoading ? (
+        <div className="flex justify-center py-8"><Loader2 className="size-5 animate-spin text-muted-foreground" /></div>
+      ) : lista.error ? (
+        <p className="py-4 text-[14px] text-destructive">{lista.error.message}</p>
+      ) : !visibles.length ? (
+        <p className="py-6 text-center text-[14px] text-muted-foreground">
+          {q.trim() ? "Nada coincide con lo que buscás." : pestana === "curso" ? "No tenés presupuestos en curso." : pestana === "guardados" ? "No hay presupuestos guardados sin mandar." : "Todavía no salió ninguno."}
+        </p>
+      ) : (
+        <>
+          {/* Compu: tabla. */}
+          <div className="hidden overflow-hidden rounded-xl border border-border md:block">
+            <table className="w-full text-[14px]">
+              <thead className="bg-muted/40 text-left text-[12px] font-semibold tracking-wide text-muted-foreground uppercase">
+                <tr><th className="px-3 py-2">Cliente y obra</th><th className="px-3 py-2 text-right">Total</th><th className="px-3 py-2">Origen</th><th className="px-3 py-2">Quién</th><th className="px-3 py-2">Hace cuánto</th><th className="px-3 py-2" /></tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {visibles.map((f) => (
+                  <tr key={f.id} onClick={() => abrirFila(f)} title={f.dueno ? tituloOtro(f) : undefined}
+                    className={cn(f.dueno ? (bandeja && f.charlaId ? "cursor-pointer text-muted-foreground hover:bg-muted/40" : "text-muted-foreground") : "cursor-pointer hover:bg-muted/60")}>
+                    <td className="max-w-0 px-3 py-2">
+                      <button type="button" onClick={(e) => { e.stopPropagation(); abrirFila(f); }} disabled={!!f.dueno && !(bandeja && f.charlaId)} className="block w-full truncate text-left font-medium text-foreground disabled:text-muted-foreground">{tituloFila(f)}</button>
+                      {f.obra && f.cliente && <span className="block truncate text-[13px] text-muted-foreground">{f.obra}</span>}
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">{f.total ? pesos(f.total) : "—"}</td>
+                    <td className="px-3 py-2"><PastillaOrigen origen={f.origen} /></td>
+                    <td className="px-3 py-2 whitespace-nowrap">{quien(f)}</td>
+                    <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">{cuando(f.actividad)}</td>
+                    <td className="px-3 py-2 text-right whitespace-nowrap">{charla(f)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {/* Celular: tarjetas. */}
+          <ul className="flex flex-col gap-2 md:hidden">
+            {visibles.map((f) => (
+              <li key={f.id}>
+                <div role="button" tabIndex={0} onClick={() => abrirFila(f)} onKeyDown={(e) => { if (e.key === "Enter") abrirFila(f); }}
+                  className={cn("flex min-h-12 flex-col gap-1 rounded-xl border border-border bg-card p-3", f.dueno && "opacity-80")}>
+                  <span className="truncate text-[15px] font-medium">{tituloFila(f)}</span>
+                  {f.obra && f.cliente && <span className="truncate text-[13px] text-muted-foreground">{f.obra}</span>}
+                  <span className="flex flex-wrap items-center gap-2 text-[13px]">
+                    <b className="font-mono tabular-nums">{f.total ? pesos(f.total) : "—"}</b>
+                    <PastillaOrigen origen={f.origen} />
+                    <span className="text-muted-foreground">{quien(f)} · {cuando(f.actividad)}</span>
+                    {charla(f)}
+                  </span>
+                  {f.dueno && <span className="text-[12.5px] text-muted-foreground">{tituloOtro(f)}</span>}
+                </div>
               </li>
             ))}
           </ul>
-        </section>
+          {todas.length > visibles.length && (
+            <p className="text-[13px] text-muted-foreground">
+              y {todas.length - visibles.length} más · <button type="button" onClick={() => setCuantas((x) => x + POR_TANDA)} className="text-primary underline-offset-2 hover:underline">Ver más</button>
+            </p>
+          )}
+        </>
       )}
-    </div>
+    </section>
   );
 }

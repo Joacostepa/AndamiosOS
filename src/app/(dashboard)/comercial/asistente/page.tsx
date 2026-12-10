@@ -4,8 +4,6 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Bot, Calculator, Loader2, MessagesSquare, Plus, TriangleAlert } from "lucide-react";
-import { formatDistanceToNowStrict, parseISO } from "date-fns";
-import { es } from "date-fns/locale";
 import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -26,6 +24,12 @@ import {
 // EN EL CELULAR es donde más se va a usar (Gabriel y Jorge trabajan por teléfono): el chat
 // ocupa toda la pantalla; las conversaciones se abren en una hoja desde la izquierda y el
 // presupuesto desde la barra de abajo (la zona del pulgar, encima del cuadro de escribir).
+//
+// Desde el rediseño de Comercial (etapa 5, decisión 9 de JS) en la compu el asistente es el cajón
+// «Preguntale al asistente» (components/asistente/cajon.tsx), que abre «Asistente» en el menú.
+// Esta pantalla sigue entera para el celular y para los links viejos (?c=). Los presupuestos
+// tienen su lista en Presupuestos: «Seguir con una reciente» se fue de acá, y un presupuesto se
+// abre en el formulario con «Abrir en Presupuestos».
 
 /** Lo que se ve y con qué llena el cuadro (no se manda sola: casi todas necesitan un dato). */
 const SUGERENCIAS: { ver: string; poner: string }[] = [
@@ -116,6 +120,7 @@ function Asistente() {
   const pdf = chat.pdfs[0] ?? detalle.data?.pdfs[0] ?? null;
   const whatsapp = chat.whatsapp ?? detalle.data?.whatsapp ?? null;
   const propia = detalle.data?.conversacion.propia ?? true;
+  const conPresupuesto = !!(borrador && (borrador.odooVentaNombre || borrador.datos.cliente.razonSocial || borrador.datos.obra.direccion));
 
   const salirSiEsLaActual = (id: string) => {
     if (id === actual) router.replace("/comercial/asistente");
@@ -162,8 +167,10 @@ function Asistente() {
               <p className="truncate text-[13px] text-muted-foreground xl:hidden">Editando {borrador.odooVentaNombre} en Odoo</p>
             )}
           </div>
-          <Link href="/comercial/asistente/cotizar" className="inline-flex h-11 items-center gap-1.5 rounded-lg bg-hd-boton px-3 text-[15px] font-medium text-white hover:bg-hd-boton-hover">
-            <Calculator className="size-4" /> Cotizar
+          {/* Con un presupuesto armado, lo abre en el formulario (siempre se abre ahí); sin él, la
+              entrada de Presupuestos para cotizar. */}
+          <Link href={actual && conPresupuesto ? `/comercial/presupuestos?c=${actual}` : "/comercial/presupuestos"} className="inline-flex h-11 items-center gap-1.5 rounded-lg bg-hd-boton px-3 text-[15px] font-medium text-white hover:bg-hd-boton-hover">
+            <Calculator className="size-4" /> {actual && conPresupuesto ? <><span className="hidden sm:inline">Abrir en</span> Presupuestos</> : "Cotizar"}
           </Link>
           {/* "+ Nueva" a mano en el celular (antes había que abrir la lista). */}
           <Button variant="outline" className="h-11 px-3 text-[15px] lg:hidden" onClick={() => nueva()} disabled={crear.isPending} aria-label="Nueva conversación">
@@ -185,23 +192,11 @@ function Asistente() {
                 {crear.isPending ? <Loader2 className="animate-spin" /> : <Plus />} Empezar una conversación
               </Button>
               <Sugerencias onElegir={sugerir} deshabilitado={crear.isPending} />
-              {(lista.data?.length ?? 0) > 0 && (
-                <div>
-                  <p className="mb-1.5 text-[13px] font-medium text-muted-foreground">Seguir con una reciente</p>
-                  <ul className="divide-y divide-border rounded-xl border border-border">
-                    {lista.data!.slice(0, 5).map((c) => (
-                      <li key={c.id}>
-                        <button type="button" onClick={() => elegir(c.id)} className="flex min-h-12 w-full flex-col justify-center px-3.5 py-2 text-left hover:bg-muted/60">
-                          <span className="truncate text-[15px]">{[c.cliente, c.obra].filter(Boolean).join(" · ") || c.titulo || "Conversación nueva"}</span>
-                          <span className="truncate text-[13px] text-muted-foreground">
-                            {[c.venta, c.ultimo_mensaje_at ? `hace ${formatDistanceToNowStrict(parseISO(c.ultimo_mensaje_at), { locale: es })}` : "sin mensajes"].filter(Boolean).join(" · ")}
-                          </span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
+              <p className="text-center text-[13px] text-muted-foreground">
+                Tus presupuestos están en <Link href="/comercial/presupuestos" className="text-primary underline-offset-2 hover:underline">Presupuestos</Link>; las conversaciones, en {""}
+                <button type="button" className="text-primary underline-offset-2 hover:underline lg:hidden" onClick={() => setVerConversaciones(true)}>la lista</button>
+                <span className="hidden lg:inline">la lista de la izquierda</span>.
+              </p>
             </div>
           </div>
         ) : detalle.isLoading ? (

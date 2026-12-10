@@ -7,6 +7,7 @@ import type { AccionVista, BorradorVista, Evento, PdfVista } from "@/lib/asisten
 import type { Formulario } from "@/lib/cotizador-rapido/formulario";
 import type { PropuestaIA } from "@/lib/cotizador-rapido/interpretar";
 import { recortarPegado } from "@/lib/cotizador-rapido/pegado";
+import type { FilaPresupuesto } from "@/lib/cotizador-rapido/presupuestos";
 
 // El cotizador rápido del lado de la pantalla: tarifas para calcular al instante, y las llamadas
 // a /api/comercial/asistente/cotizador (guardar el formulario, herramientas, interpretar, confirmar).
@@ -31,6 +32,16 @@ export function useContextoCotizador() {
     queryKey: ["cotizador-contexto"],
     queryFn: () => pedir<{ tarifas: Tarifas; renders: Render[] }>(BASE),
     staleTime: 30 * 60_000,
+  });
+}
+
+/** La lista única de Presupuestos (etapa 5). `bandeja`: puede abrir las charlas. */
+export function usePresupuestos() {
+  return useQuery({
+    queryKey: ["presupuestos"],
+    queryFn: () => pedir<{ presupuestos: FilaPresupuesto[]; bandeja: boolean }>("/api/comercial/presupuestos"),
+    staleTime: 20_000,
+    refetchInterval: 60_000,
   });
 }
 

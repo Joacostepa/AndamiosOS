@@ -8,6 +8,8 @@ import { navegacionPara } from "@/lib/constants/navigation";
 import { puedeAbrir } from "@/lib/auth/acceso";
 import { useAcceso } from "@/components/providers/acceso-provider";
 import { usePendientesDeParte } from "@/hooks/use-jornadas";
+import { useCuentaBandeja } from "@/hooks/use-clientes-whatsapp";
+import { useCajonAsistente } from "@/components/asistente/cajon";
 import { CORAL } from "@/lib/tablero/colores";
 import {
   Sidebar,
@@ -34,6 +36,11 @@ export function AppSidebar() {
   const pathname = usePathname();
   // El contador sólo para quien ve Partes: para el resto sería un 403 cada cinco minutos.
   const { data: pendientesPartes } = usePendientesDeParte(puedeAbrir(acceso, "/partes"));
+  // «Bandeja» con el número de «Te necesitan» (rediseño de Comercial, etapa 5), sólo para quien
+  // la atiende.
+  const necesitan = useCuentaBandeja(puedeAbrir(acceso, "/comercial/clientes"));
+  // «Asistente» abre el cajón en la compu; en el celular, la pantalla completa (decisión 9).
+  const cajon = useCajonAsistente();
   const { setOpen, isMobile } = useSidebar();
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -84,7 +91,12 @@ export function AppSidebar() {
                   return (
                     <SidebarMenuItem key={item.href}>
                       <SidebarMenuButton
-                        render={<Link href={item.subItems ? item.subItems[0].href : item.href} />}
+                        render={
+                          <Link
+                            href={item.subItems ? item.subItems[0].href : item.href}
+                            onClick={item.href === "/comercial/asistente" && !isMobile && cajon.disponible ? (e) => { e.preventDefault(); cajon.abrir(); } : undefined}
+                          />
+                        }
                         isActive={isActive}
                         tooltip={item.title}
                         className={cn(
@@ -96,6 +108,15 @@ export function AppSidebar() {
                         {/* Cuenta lo que FALTA, no lo que hay, así llega a cero al
                             terminar la mañana. Hoy nadie carga partes a diario: la app
                             tiene que ser la que avise, o el hábito no se forma. */}
+                        {item.href === "/comercial/clientes" && !!necesitan && (
+                          <span
+                            className="ml-auto rounded-full px-1.5 text-[11px] font-semibold text-white"
+                            style={{ backgroundColor: CORAL }}
+                            title={`${necesitan} charla(s) te necesitan`}
+                          >
+                            {necesitan}
+                          </span>
+                        )}
                         {item.href === "/partes" && !!pendientesPartes && (
                           <span
                             className="ml-auto rounded-full px-1.5 text-[11px] font-semibold text-white"

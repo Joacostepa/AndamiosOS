@@ -1,8 +1,8 @@
 import {
-  Building2, Users, Wrench, Package, Truck, UserCheck, Bell,
+  Building2, Users, Wrench, Package, UserCheck, Bell,
   Settings, FileText, ClipboardList, Calculator, Calendar, HardHat,
-  PackagePlus, AlertTriangle, Search, Car, Hammer, MessageSquare,
-  MapPin, Fingerprint, Bot, MessageCircle, Building, ListOrdered, ShieldCheck, FileBarChart, Landmark, SlidersHorizontal, Network, Boxes, Gauge, LifeBuoy,
+  PackagePlus, AlertTriangle, Search, Car, Hammer,
+  MapPin, Fingerprint, Bot, Inbox, ListOrdered, ShieldCheck, FileBarChart, Landmark, SlidersHorizontal, Network, Boxes, Gauge, LifeBuoy,
   type LucideIcon,
 } from "lucide-react";
 
@@ -20,13 +20,20 @@ export const navigation: NavGroup[] = [
     items: [{ title: "Dirección", href: "/direccion", icon: Gauge }],
   },
   {
+    // Comercial por trabajo (rediseño de Comercial, etapa 5; docs/comercial/rediseno/propuesta.md
+    // §2.3, decisión 10): Bandeja · Presupuestos · Clientes · Parámetros, más un acceso fijo al
+    // Asistente. Cada ítem sale sólo con su módulo (el menú filtra con puedeAbrir): la Bandeja
+    // con clientes-whatsapp, Presupuestos con el cotizador (que heredan el asistente y la
+    // bandeja) y el Asistente con asistente-comercial. En la compu el Asistente abre el cajón
+    // «Preguntale al asistente» (app-sidebar.tsx); en el celular, la pantalla completa
+    // (decisión 9: Gabriel y Jorge lo usan así).
     label: "Comercial",
     items: [
-      { title: "Asistente comercial", href: "/comercial/asistente", icon: Bot },
-      // Sólo con el módulo clientes-whatsapp (el menú filtra con puedeAbrir).
-      { title: "WhatsApp de clientes", href: "/comercial/clientes", icon: MessageCircle },
+      { title: "Bandeja", href: "/comercial/clientes", icon: Inbox },
+      { title: "Presupuestos", href: "/comercial/presupuestos", icon: Calculator },
       { title: "Clientes", href: "/clientes", icon: Users },
-      { title: "Parámetros de cotización", href: "/comercial/parametros", icon: SlidersHorizontal },
+      { title: "Parámetros", href: "/comercial/parametros", icon: SlidersHorizontal },
+      { title: "Asistente", href: "/comercial/asistente", icon: Bot },
     ],
   },
   {

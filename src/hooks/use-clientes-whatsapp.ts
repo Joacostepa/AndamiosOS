@@ -1,9 +1,12 @@
 "use client";
 
+import { useMemo } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
 import type { CharlaListada, DetalleCharla, ListaCharlas } from "@/lib/clientes/vista";
 import type { FranjaCharla } from "@/lib/cotizador-rapido/charla";
+import { cuantasNecesitan, unirSeguimientos } from "@/lib/clientes/vistas-bandeja";
+import { enPestanaSeguimientos } from "@/lib/clientes/seguimiento/en-bandeja";
 import type { Auditoria, CorreccionAlquilerPedida, CorreccionPedida, ResultadoDecision, TarjetasCharla, VistaCorreccion } from "@/lib/clientes/vista-aprobacion";
 
 // La bandeja de WhatsApp de clientes del lado de la pantalla.
@@ -40,6 +43,38 @@ export function useCharlas(cerradas = 60) {
     // Al pedir más cerradas, la lista de antes queda a la vista hasta que llegan.
     placeholderData: keepPreviousData,
   });
+}
+
+/**
+ * El número de «Te necesitan» para el menú (rediseño de Comercial, etapa 5: «Bandeja» con su
+ * número). Es la misma lista que la bandeja (la misma clave: en la bandeja se consulta cada 8 s y
+ * esto no suma nada), pero fuera de ella se consulta cada minuto. Cuenta con el selector con que
+ * arranca la bandeja («Mías» las vendedoras, «Todo el equipo» los socios), no con el que se haya
+ * elegido adentro.
+ */
+export function useCuentaBandeja(activo: boolean): number | null {
+  const lista = useQuery({
+    queryKey: ["clientes-charlas", 60],
+    queryFn: () => pedir<ListaCharlas>(`${BASE}/conversaciones`),
+    enabled: activo,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+  });
+  const equipo = useEquipoBandeja(activo && !!lista.data);
+  const datos = lista.data;
+  const personas = equipo.data?.personas;
+  const cuando = lista.dataUpdatedAt;
+  return useMemo(() => {
+    if (!datos) return null;
+    const unidas = unirSeguimientos(datos.charlas, datos.seguimientos ?? [], (c) => enPestanaSeguimientos(c.seguimiento));
+    return cuantasNecesitan(unidas.todas, {
+      quien: datos.quienInicial ?? "mias",
+      yo: { id: datos.yo, nombre: datos.yoNombre ?? "" },
+      personas: personas ?? [],
+      enSeguimiento: unidas.enSeguimiento,
+      ahora: cuando,
+    });
+  }, [datos, personas, cuando]);
 }
 
 /** La búsqueda en todas las charlas (JS, 02/12). Con menos de 2 letras no busca. */

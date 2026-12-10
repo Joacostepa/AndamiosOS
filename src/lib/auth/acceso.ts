@@ -64,16 +64,17 @@ const DEFINICION = [
   },
   { id: "clientes", titulo: "Clientes", grupo: "Comercial", rutas: ["/clientes"] },
   { id: "asistente-comercial", titulo: "Asistente comercial", grupo: "Comercial", rutas: ["/comercial/asistente"] },
-  // El cotizador rápido (docs/asistente-comercial/cotizador-rapido.md). Vive adentro del asistente
-  // pero desde el rediseño de Comercial (JS, 10/12, decisión 11) también lo abre todo el que
-  // atiende la bandeja: «Cotizar con estos datos» lleva acá. Gana la ruta más larga, así
-  // /comercial/asistente/cotizar es de este módulo. El chat del asistente sigue siendo sólo de
-  // quien tiene el asistente.
+  // El cotizador rápido (docs/asistente-comercial/cotizador-rapido.md): «Presupuestos» en el menú
+  // desde el rediseño de Comercial (etapa 5, decisión 10), con la lista única de presupuestos. Lo
+  // abre también todo el que atiende la bandeja (JS, 10/12, decisión 11): «Cotizar con estos
+  // datos» lleva acá. /comercial/asistente/cotizar es la dirección vieja (redirige a
+  // Presupuestos) y sigue siendo de este módulo: gana la ruta más larga. El chat del asistente
+  // sigue siendo sólo de quien tiene el asistente.
   {
     id: "cotizador",
-    titulo: "Cotizador",
+    titulo: "Presupuestos",
     grupo: "Comercial",
-    rutas: ["/comercial/asistente/cotizar"],
+    rutas: ["/comercial/presupuestos", "/comercial/asistente/cotizar"],
     heredaDe: ["asistente-comercial", "clientes-whatsapp"],
   },
   // La bandeja del número de WhatsApp de clientes (docs/sofia/crm-propuesta.md §7 y §12,
@@ -224,6 +225,8 @@ const APIS: Record<string, readonly ModuloId[]> = {
   "/api/comercial/asistente/adjuntos": ["asistente-comercial", "cotizador"],
   "/api/comercial/asistente/pdfs": ["asistente-comercial", "cotizador"],
   "/api/comercial/asistente/conversaciones": ["asistente-comercial", "cotizador"],
+  // La lista única de Presupuestos (etapa 5). La ruta suma los del equipo sólo para la bandeja.
+  "/api/comercial/presupuestos": ["cotizador"],
   "/api/comercial/parametros": ["parametros-cotizacion"],
   "/api/comercial/clientes": ["clientes-whatsapp"],
   "/api/ai/computo": ["computos"],

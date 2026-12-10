@@ -13,6 +13,7 @@ import { CajaRespuesta } from "@/components/clientes/caja-respuesta";
 import { BarraDecision, useModoPanel } from "@/components/clientes/tarjeta-aprobacion";
 import { AsignarCharla, textoPareja } from "@/components/clientes/asignar-charla";
 import { BotonNotificaciones } from "@/components/clientes/notificaciones";
+import { BotonAsistente } from "@/components/asistente/cajon";
 import { CompartirLink } from "@/components/clientes/compartir-link";
 import { FranjaPresupuesto, useAbrirCotizador } from "@/components/clientes/franja-presupuesto";
 import { FranjaSeguimiento } from "@/components/clientes/franja-seguimiento";
@@ -23,7 +24,7 @@ import { PLAZOS_INICIO, diaDe, telefonoLegible, type ItemHilo } from "@/lib/clie
 import { cuantasNecesitan, leerVista, unirSeguimientos, type Persona, type Quien, type Vista } from "@/lib/clientes/vistas-bandeja";
 import { enPestanaSeguimientos, type SeguimientoEnBandeja } from "@/lib/clientes/seguimiento/en-bandeja";
 
-// Comercial → WhatsApp de clientes (docs/sofia/crm-propuesta.md §7, etapa 0).
+// Comercial → Bandeja (antes «WhatsApp de clientes»; docs/sofia/crm-propuesta.md §7, etapa 0).
 //
 // La bandeja del número de clientes: el número no está en ningún celular (sólo la Cloud API
 // de Meta), así que ésta es LA forma de contestarlo, y tiene que andar bien en el teléfono.
@@ -92,7 +93,7 @@ function Bandeja() {
   const necesitan = lista.data ? cuantasNecesitan(unidas.todas, { quien, yo: yoPersona, personas, enSeguimiento: unidas.enSeguimiento, ahora }) : 0;
   useEffect(() => {
     const antes = document.title;
-    document.title = necesitan ? `(${necesitan}) WhatsApp de clientes` : "WhatsApp de clientes";
+    document.title = necesitan ? `(${necesitan}) Bandeja` : "Bandeja";
     return () => {
       document.title = antes;
     };
@@ -136,8 +137,10 @@ function Bandeja() {
       <aside className={`${actual ? "hidden lg:flex" : "flex"} relative w-full shrink-0 flex-col border-r border-border lg:w-96`}>
         <header className="flex h-14 items-center gap-2 border-b border-border px-3">
           <MessageCircle className="size-5 text-hd-boton" />
-          <h1 className="flex-1 text-[15px] font-semibold">WhatsApp de clientes</h1>
+          <h1 className="flex-1 text-[15px] font-semibold">Bandeja</h1>
           {lista.isFetching && !lista.isLoading && <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="Actualizando" />}
+          {/* «Preguntale al asistente» (etapa 5): el cajón en la compu, la pantalla completa en el celular. */}
+          <BotonAsistente corto />
           <BotonNotificaciones />
           {lista.data?.esAdmin && (
             <Link href="/comercial/clientes/revisar" className={buttonVariants({ variant: "ghost", className: "h-10 gap-1.5 px-2.5 text-[13.5px]" })} title="Revisar charlas: el auditor">

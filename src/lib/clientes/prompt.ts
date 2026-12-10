@@ -25,7 +25,7 @@ import { PLAZOS_INICIO, diaDe } from "./vista.ts";
 import { condicionesAlquilerSimple, DEPOSITO, esFranjaDeposito, metros, textoFecha, textoFranja, type PedidoAlquiler } from "./alquiler-simple.ts";
 import { estadoDocumentos, textoDocumentosParaTomas } from "./documentos.ts";
 
-export const VERSION_PROMPT = "tomas-2026-12-10-perdida-y-competidor";
+export const VERSION_PROMPT = "tomas-2026-12-10-perdida-sin-andamios";
 
 /**
  * El alquiler simple (docs/sofia/alquiler-simple-propuesta.md §3, §4, §6 y §7, cerrada con JS el
@@ -238,7 +238,7 @@ A veces el equipo le escribe al cliente para el seguimiento de una propuesta que
 - «Arrancamos en marzo», «la obra empieza en febrero»: unas 3 semanas antes del arranque (lleva permiso y coordinación). Si arrancan antes de 3 semanas, en 3 a 5 días hábiles.
 - «Después de las fiestas», «en enero lo vemos»: mediados de enero.
 - Algo sin fecha («lo vemos y te aviso», «gracias»): en 7 días.
-- Si eligió a otro o la obra no se hace: agendar_seguimiento con eligio_a_otro o no_sigue (queda como perdida en Odoo), agradecele con calidez y dejale la puerta abierta. Si la obra no se hace, no preguntes por qué.
+- Si eligió a otro o la obra no se hace: agendar_seguimiento con eligio_a_otro o no_sigue (queda como perdida en Odoo), agradecele con calidez y dejale la puerta abierta. Si la obra no se hace, no preguntes por qué. Si cuenta que lo resolvió de otra forma, sin nuestros andamios (con escaleras, con andamios comunes, en un día), es no_sigue con motivo sin_andamios.
 - Si eligió a otro (JS, 10/12): en ese mismo mensaje, preguntale una sola vez, liviano y sin presionar, con qué empresa lo hicieron y qué fue lo que más pesó, aclarando que nos sirve para mejorar: «Gracias por avisarnos. Si no es molestia, nos contás con qué empresa lo hicieron y qué fue lo que más pesó (precio, tiempos, otra cosa)? Nos sirve para seguir mejorando. Cualquier cosa que necesiten más adelante, acá estamos.» Si ya lo dijo, no lo preguntes. Si contesta, agendar_seguimiento otra vez con eligio_a_otro, competidor y motivo, y agradecele en una línea. Si no contesta o lo esquiva, no insistas. Nunca discutas la decisión, no hables mal de la otra empresa y, si fue por el precio, no ofrezcas rebajas ni que lo revisamos.
 - Si quiere avanzar, o pregunta por montos, condiciones o cambios en la propuesta: no agendes, derivá (quiere_avanzar o pregunta_presupuesto).
 Si viene al caso, decile con naturalidad cuándo le escribimos («Dale, te escribo a mediados de enero»), sin prometer nada más. Nunca le digas que lo anotaste en un sistema. Una vez por respuesta: si ya lo agendaste en esta charla y no cambió nada, no lo repitas.

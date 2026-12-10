@@ -304,15 +304,15 @@ export function primerSeguimiento(hoy: string, feriados: Feriados): string {
 
 /**
  * El motivo de pérdida de Odoo (crm.lost.reason) según lo que contestó el cliente al seguimiento
- * (JS, 10/12): la obra no se hace → 13 «Obra no se ejecutó / postergada»; eligió a otro por el
- * precio → 12 «El precio no cerró»; por los tiempos → 8 «Timing – llegamos tarde»; si no → 11
- * «Ganó la competencia».
+ * (JS, 10/12): la obra no se hace → 13 «Obra no se ejecutó / postergada», o 14 «Resolvió sin
+ * andamios / cambió alcance» si lo resolvió de otra forma; eligió a otro por el precio → 12 «El
+ * precio no cerró»; por los tiempos → 8 «Timing – llegamos tarde»; si no → 11 «Ganó la competencia».
  */
-export const MOTIVOS_PERDIDA = ["precio", "tiempos", "otro", "no_dijo"] as const;
+export const MOTIVOS_PERDIDA = ["precio", "tiempos", "otro", "no_dijo", "sin_andamios"] as const;
 export type MotivoPerdida = (typeof MOTIVOS_PERDIDA)[number];
 
 export function motivoPerdidaOdoo(resultado: "eligio_a_otro" | "no_sigue", motivo: MotivoPerdida | null | undefined): number {
-  if (resultado === "no_sigue") return 13;
+  if (resultado === "no_sigue") return motivo === "sin_andamios" ? 14 : 13;
   if (motivo === "precio") return 12;
   if (motivo === "tiempos") return 8;
   return 11;

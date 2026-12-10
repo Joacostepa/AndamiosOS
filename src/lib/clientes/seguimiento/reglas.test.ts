@@ -190,6 +190,7 @@ test("el primer seguimiento: después del freno de «le escribimos hace poco», 
 
 test("el motivo de pérdida de Odoo según lo que contestó (JS, 10/12)", () => {
   assert.equal(motivoPerdidaOdoo("no_sigue", "precio"), 13);
+  assert.equal(motivoPerdidaOdoo("no_sigue", "sin_andamios"), 14);
   assert.equal(motivoPerdidaOdoo("eligio_a_otro", "precio"), 12);
   assert.equal(motivoPerdidaOdoo("eligio_a_otro", "tiempos"), 8);
   assert.equal(motivoPerdidaOdoo("eligio_a_otro", "otro"), 11);

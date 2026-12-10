@@ -379,6 +379,17 @@ test("agendar_seguimiento: la obra no se hace queda perdida sin preguntar por qu
   assert.deepEqual(m.agendados.map((a) => [a.competidor, a.motivo]), [[null, null]]);
 });
 
+test("agendar_seguimiento: lo resolvió sin nuestros andamios (JS, 10/12)", async () => {
+  const m = crearMundo();
+  m.escribe("Al final lo hicimos en un día con unos andamios comunes, gracias");
+  await atenderCharla(m.deps(guion(
+    respuestaHerramientas(["agendar_seguimiento", { resultado: "no_sigue", cuando: null, lo_que_dijo: "Lo hicieron en un día con andamios comunes", competidor: null, motivo: "sin_andamios" }]),
+    respuestaTexto("Gracias por avisarnos. Cualquier cosa, acá estamos."),
+  )), m.charla.id);
+  assert.match(resultadosDeHerramientas(m).join("\n"), /quedó como perdida en Odoo \(lo resolvió sin nuestros andamios\)/);
+  assert.deepEqual(m.agendados.map((a) => [a.resultado, a.motivo]), [["no_sigue", "sin_andamios"]]);
+});
+
 test("el primer seguimiento desde el número de Tomás: Tomás sabe que venía hablando con Joaquín y tiene el contexto (JS, 08/12)", async () => {
   const m = crearMundo();
   m.charla.iaSaludoAt = new Date(Date.now() - 60_000).toISOString();

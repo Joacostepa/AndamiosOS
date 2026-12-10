@@ -36,9 +36,9 @@ import { motivoPerdidaOdoo, PLANTILLAS_SEGUIMIENTO, propuestaDelTitulo, proximoC
 
 /** Lo que ya se registró de cada oportunidad en la fila del seguimiento (cli_hilo.adjunto.agendado). */
 type Agendado = { resultado: string; fecha: string | null; competidor?: string | null; motivo?: MotivoPerdida | null };
-const TEXTO_MOTIVO: Record<MotivoPerdida, string> = { precio: "el precio", tiempos: "los tiempos", otro: "otra razón", no_dijo: "no lo dijo" };
+const TEXTO_MOTIVO: Record<MotivoPerdida, string> = { precio: "el precio", tiempos: "los tiempos", otro: "otra razón", no_dijo: "no lo dijo", sin_andamios: "lo resolvió sin andamios" };
 /** Los motivos de pérdida de Odoo que usa motivoPerdidaOdoo (crm.lost.reason). */
-const NOMBRE_MOTIVO_ODOO: Record<number, string> = { 8: "Timing – llegamos tarde", 11: "Ganó la competencia", 12: "El precio no cerró", 13: "Obra no se ejecutó / postergada" };
+const NOMBRE_MOTIVO_ODOO: Record<number, string> = { 8: "Timing – llegamos tarde", 11: "Ganó la competencia", 12: "El precio no cerró", 13: "Obra no se ejecutó / postergada", 14: "Resolvió sin andamios / cambió alcance" };
 import { mandarNotaDeVoz, mandarTexto } from "./envio";
 import { audioSaludo } from "./voz";
 import { anotarEvento, BUCKET } from "./webhook";
@@ -543,7 +543,7 @@ export function serviciosSofia(db: SupabaseClient, charla: CharlaSofia): Servici
       const fecha = p.fecha ?? proximoContacto(hoy, 10, new Set(await feriados()));
       const competidor = p.competidor?.trim() || null;
       const motivo = p.motivo ?? null;
-      const conQuien = [competidor && `eligió a ${competidor}`, motivo && motivo !== "no_dijo" && `pesó: ${TEXTO_MOTIVO[motivo]}`].filter(Boolean).join("; ");
+      const conQuien = [competidor && `eligió a ${competidor}`, motivo === "sin_andamios" ? TEXTO_MOTIVO[motivo] : motivo && motivo !== "no_dijo" && `pesó: ${TEXTO_MOTIVO[motivo]}`].filter(Boolean).join("; ");
       const nota = `Respondió por WhatsApp (Tomás): ${p.loQueDijo}${conQuien ? ` (${conQuien})` : ""}`;
       const agendado = { ...(adj?.agendado ?? {}) };
       const propuestas: string[] = [];

@@ -1498,7 +1498,7 @@ const esquemaAgendar = z.object({
   cuando: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().describe("YYYY-MM-DD del próximo seguimiento, según lo que dijo (ver «Seguimiento de propuestas»). null si eligió a otro o no sigue."),
   lo_que_dijo: texto(300).describe("Lo que dijo el cliente, en una frase, con sus palabras si se puede: va a la nota de Odoo."),
   competidor: z.string().max(120).nullable().optional().describe("Sólo con eligio_a_otro: la empresa que eligió, como la dijo el cliente. null si no la dijo."),
-  motivo: z.enum(MOTIVOS_PERDIDA).nullable().optional().describe("Sólo con eligio_a_otro: qué pesó. precio: le salió más barato o no le cerró el precio. tiempos: el otro podía antes o llegamos tarde. otro: otra razón que dijo (ponela en lo_que_dijo). no_dijo: no lo dijo."),
+  motivo: z.enum(MOTIVOS_PERDIDA).nullable().optional().describe("Con eligio_a_otro, qué pesó: precio (le salió más barato o no le cerró el precio), tiempos (el otro podía antes o llegamos tarde), otro (otra razón que dijo; ponela en lo_que_dijo) o no_dijo. Con no_sigue, sólo sin_andamios: lo resolvió de otra forma, sin nuestros andamios o con algo más chico (escaleras, andamios comunes, en un día); si la obra no se hace o se posterga, null."),
 }).strict();
 
 async function agendarSeguimiento(i: z.infer<typeof esquemaAgendar>, { servicios }: ContextoHerramienta): Promise<ResultadoHerramienta> {
@@ -1510,7 +1510,7 @@ async function agendarSeguimiento(i: z.infer<typeof esquemaAgendar>, { servicios
     if (!fecha) return { contenido: `La fecha tiene que ser entre pasado mañana y dentro de seis meses (hoy es ${servicios.hoy}). Elegí otra según lo que dijo el cliente.`, esError: true };
   }
   const competidor = i.resultado === "eligio_a_otro" ? i.competidor?.trim() || null : null;
-  const motivo = i.resultado === "eligio_a_otro" ? i.motivo ?? null : null;
+  const motivo = i.resultado === "eligio_a_otro" ? (i.motivo === "sin_andamios" ? "otro" : i.motivo ?? null) : i.resultado === "no_sigue" && i.motivo === "sin_andamios" ? "sin_andamios" : null;
   const r = await servicios.agendarSeguimiento({ resultado: i.resultado, fecha, loQueDijo: i.lo_que_dijo, competidor, motivo });
   if (!r.ok) return { contenido: r.motivo };
   const cuales = r.propuestas.length ? ` (${r.propuestas.join(", ")})` : "";
@@ -1518,7 +1518,7 @@ async function agendarSeguimiento(i: z.infer<typeof esquemaAgendar>, { servicios
     return { contenido: `Listo${cuales}: quedó anotado con quién lo hicieron y por qué. Agradecele en una línea y no preguntes nada más.` };
   }
   if (i.resultado === "no_sigue") {
-    return { contenido: `Listo${cuales}: quedó como perdida en Odoo (la obra no se hace). Agradecele con calidez y dejale la puerta abierta. No preguntes por qué ni insistas.` };
+    return { contenido: `Listo${cuales}: quedó como perdida en Odoo (${motivo === "sin_andamios" ? "lo resolvió sin nuestros andamios" : "la obra no se hace"}). Agradecele con calidez y dejale la puerta abierta. No preguntes por qué ni insistas.` };
   }
   if (cierra && competidor && motivo && motivo !== "no_dijo") {
     return { contenido: `Listo${cuales}: quedó como perdida en Odoo, con la empresa y el motivo. Agradecele con calidez, dejale la puerta abierta y no preguntes nada más.` };

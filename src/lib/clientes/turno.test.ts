@@ -284,6 +284,19 @@ test("devuelta a Tomás: ve lo que escribió el equipo (como aviso, no como clie
   assert.doesNotMatch(String(cliente.texto), /soy Sandra de ABA/);
 });
 
+test("devuelta sin nada nuevo del cliente: el aviso de sistema va después de un mensaje del usuario (10/12)", async () => {
+  const m = crearMundo();
+  m.escribe("Hola, necesito 2 cuerpos para levantar una pared");
+  await atenderCharla(m.deps(guion(respuestaTexto("Es adentro o afuera?"))), m.charla.id);
+  m.charla.estado = "humano";
+  m.escribe("Sandra devolvió la charla a Tomás.", { direccion: "evento", autor: "persona", autorNombre: "Sandra", tipo: "evento" });
+  m.charla.estado = "bot";
+  await atenderCharla(m.deps(guion(respuestaTexto("Te escribo de nuevo: era adentro o afuera?"))), m.charla.id, { devuelta: true });
+  const roles = (m.pedidos.at(-1)!.messages as { role: string }[]).map((x) => x.role);
+  for (let i = 1; i < roles.length; i++) if (roles[i] === "system") assert.equal(roles[i - 1], "user", `mensaje ${i}: ${roles.join(",")}`);
+  assert.equal(m.salidas.at(-1)!.texto, "Te escribo de nuevo: era adentro o afuera?");
+});
+
 test("una charla que alguien cerró y el cliente reabrió: Tomás sigue atendiendo (10/12)", async () => {
   const m = crearMundo();
   m.escribe("Hola, necesito 2 cuerpos para levantar una pared");

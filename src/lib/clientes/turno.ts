@@ -299,6 +299,9 @@ export function textoDelCliente(it: ItemNuevo): string {
   }
 }
 
+/** El «mensaje del cliente» cuando no escribió nada nuevo (el aviso de sistema necesita uno antes). */
+export const SIN_NADA_NUEVO = "[Aviso del sistema: el cliente no escribió nada nuevo desde tu último mensaje]";
+
 /** Lo que hizo el equipo, para el aviso: lo que le escribió al cliente y sus eventos. */
 function notaDelEquipo(it: ItemNuevo): string | null {
   // La propuesta con la plantilla de Meta (desde la tarjeta o el botón de Odoo, JS 08/12).
@@ -654,6 +657,10 @@ async function unaTanda(
   if (textoCliente || reparacion.length) {
     const contenido: Anthropic.Beta.BetaContentBlockParam[] = [...reparacion, ...cliente.bloques];
     filas.push({ ...base, rol: "user", tipo: "cliente", contenido, texto: textoCliente || null });
+  } else if ((filas.at(-1)?.rol ?? historia.at(-1)?.rol) !== "user") {
+    // Sin nada nuevo del cliente (la devolvieron a Tomás): el aviso de sistema tiene que ir después
+    // de un mensaje del usuario, no del asistente (10/12: la API lo rechazó con un 400).
+    filas.push({ ...base, rol: "user", tipo: "cliente", contenido: [{ type: "text", text: SIN_NADA_NUEVO }], texto: null });
   }
   // Un solo aviso de sistema por turno, justo después del cliente (así lo pide la API).
   filas.push({ ...base, rol: "system", tipo: "contexto", contenido: contexto, texto: null });

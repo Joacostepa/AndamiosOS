@@ -3,6 +3,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
 import type { CharlaListada, DetalleCharla, ListaCharlas } from "@/lib/clientes/vista";
+import type { FranjaCharla } from "@/lib/cotizador-rapido/charla";
 import type { Auditoria, CorreccionAlquilerPedida, CorreccionPedida, ResultadoDecision, TarjetasCharla, VistaCorreccion } from "@/lib/clientes/vista-aprobacion";
 
 // La bandeja de WhatsApp de clientes del lado de la pantalla.
@@ -237,5 +238,55 @@ export function useAuditoria(habilitado: boolean) {
     enabled: habilitado,
     refetchInterval: 60_000,
     staleTime: 20_000,
+  });
+}
+
+// ── La franja «Presupuesto» (rediseño de Comercial, etapa 1) ────────────────────────────
+
+/** Qué muestra la franja: el presupuesto atado a la charla, la tarjeta de Tomás, el seguimiento… */
+export function useFranjaPresupuesto(id: string | null) {
+  return useQuery({
+    queryKey: ["clientes-presupuesto", id],
+    queryFn: () => pedir<FranjaCharla>(`${BASE}/conversaciones/${id}/presupuesto`),
+    enabled: !!id,
+    refetchInterval: 10_000,
+    staleTime: 4000,
+  });
+}
+
+export type PedidoPresupuesto =
+  | { accion: "cotizar"; aprobacionId?: string | null; s0?: string | null; nuevo?: boolean }
+  | { accion: "seguir"; presupuesto: string };
+
+/**
+ * «Cotizar con estos datos», «Abrir en el cotizador», «Editar el S0» y «Seguir yo»: devuelve el
+ * presupuesto del cotizador a abrir (la pantalla va ahí, en la misma pestaña: decisión 20).
+ */
+export function usePresupuestoCharla(id: string) {
+  const qc = useQueryClient();
+  return useMutation<{ conversacionId: string; yaEstaba?: boolean }, ErrorPedido, PedidoPresupuesto>({
+    mutationFn: (b) => pedir(`${BASE}/conversaciones/${id}/presupuesto`, { method: "POST", body: JSON.stringify(b) }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ["clientes-presupuesto", id] });
+      void qc.invalidateQueries({ queryKey: ["clientes-charla", id] });
+    },
+  });
+}
+
+/** «Mandar con Tomás» desde la franja: el mismo del cotizador (sale por esta charla). */
+export function useMandarDesdeFranja(charlaId: string) {
+  const qc = useQueryClient();
+  return useMutation<{ ok: boolean; texto: string }, ErrorPedido, string>({
+    mutationFn: async (presupuesto) => {
+      const r = await fetch(`/api/comercial/asistente/cotizador/${presupuesto}/whatsapp`, { method: "POST" });
+      const body = (await r.json().catch(() => ({}))) as { ok?: boolean; texto?: string; error?: string };
+      if (!body.ok) throw new ErrorPedido(body.texto ?? body.error ?? "No se pudo mandar por WhatsApp.", r.status);
+      return { ok: true, texto: body.texto ?? "" };
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ["clientes-presupuesto", charlaId] });
+      void qc.invalidateQueries({ queryKey: ["clientes-aprobaciones", charlaId] });
+      refrescar(qc, charlaId);
+    },
   });
 }

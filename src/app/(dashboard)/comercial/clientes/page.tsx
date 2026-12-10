@@ -14,6 +14,7 @@ import { TarjetasAprobacion } from "@/components/clientes/tarjeta-aprobacion";
 import { AsignarCharla, textoPareja } from "@/components/clientes/asignar-charla";
 import { BotonNotificaciones } from "@/components/clientes/notificaciones";
 import { CompartirLink } from "@/components/clientes/compartir-link";
+import { FranjaPresupuesto } from "@/components/clientes/franja-presupuesto";
 import { PastillaCanal, PastillaEstado, PastillaGamaAlta, PastillaInicio, PastillaVentana, useAhora } from "@/components/clientes/pastillas";
 import { useAprobaciones, useBorrarCharla, useCambiarEstado, useCharla, useCharlas, usePrefetchCharla } from "@/hooks/use-clientes-whatsapp";
 import { PLAZOS_INICIO, diaDe, telefonoLegible, type Filtro, type ItemHilo } from "@/lib/clientes/vista";
@@ -396,6 +397,7 @@ const Charla = memo(function Charla({ id, ahora, onVolver }: { id: string; ahora
           </form>
         )}
       </header>
+      <FranjaPresupuesto charlaId={c.id} puedeEditar={d.puedeEditar} />
 
       <div ref={cajaRef} className="min-h-0 flex-1 overflow-y-auto bg-muted/30 px-3 py-4 sm:px-6">
         <div ref={contenidoRef} className="mx-auto max-w-3xl">

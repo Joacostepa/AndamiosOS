@@ -129,7 +129,9 @@ export function formularioDesdeBorrador(d: DatosBorrador): Formulario {
     id: l.id, concepto: l.descripcion, cantidad: l.cantidad, precio: l.precioUnitario, porPeriodo: !l.unicaVez,
     seccion: l.seccion === "base" ? "base" : "opcional", producto: l.producto, ...(l.productoOdoo ? { productoOdoo: l.productoOdoo } : {}),
   }));
-  const sinMonto: FilaDesglose[] = (cz?.filasSinMonto ?? []).map((x) => ({ ...x, cantidad: 1, precio: null, producto: productoParaConcepto(x.concepto, x.porPeriodo) }));
+  // La cantidad de un renglón sin monto se guarda desde el 10/12 (las piezas de un pedido simple
+  // que vienen de la charla); los de antes son de a uno.
+  const sinMonto: FilaDesglose[] = (cz?.filasSinMonto ?? []).map((x) => ({ ...x, cantidad: x.cantidad && x.cantidad > 0 ? x.cantidad : 1, precio: null, producto: productoParaConcepto(x.concepto, x.porPeriodo) }));
   const esc = f?.escalonado;
   return {
     tipo: tipoDelBorrador(d),
@@ -347,7 +349,7 @@ export function aplicarFormulario(datos: DatosBorrador, f: Formulario, ctx: Cont
     fachada: { bandejaA3: f.fachada.bandejaA3, filasTablones: f.fachada.filasTablones, mediaSombra: f.fachada.mediaSombra },
     trabajo: oNull(f.desglose.trabajo),
     filasSinMonto: f.tipo === "desglosado"
-      ? f.desglose.filas.filter((r) => r.precio === null).map((r) => ({ id: r.id, concepto: r.concepto, porPeriodo: r.porPeriodo, seccion: r.seccion }))
+      ? f.desglose.filas.filter((r) => r.precio === null).map((r) => ({ id: r.id, concepto: r.concepto, porPeriodo: r.porPeriodo, seccion: r.seccion, ...(r.cantidad > 0 && r.cantidad !== 1 ? { cantidad: r.cantidad } : {}) }))
       : [],
     ia: f.ia,
   };

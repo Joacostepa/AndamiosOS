@@ -4,6 +4,7 @@ import { createContext, useContext, useState, type ReactNode } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Estado3 } from "@/lib/cotizador-rapido/formulario";
+import { ETIQUETA_ORIGEN, type OrigenCampo } from "@/lib/cotizador-rapido/origenes";
 
 // Piezas chicas del cotizador rápido: secciones, chips, campos con la marca de la IA.
 // Todo lo que se toca mide 40 a 48 px (se usa en el celular, en la vereda).
@@ -120,6 +121,26 @@ export function Tri({ valor, onCambiar, bloqueado }: { valor: Estado3; onCambiar
   );
 }
 
+/**
+ * De dónde salió cada campo cuando el presupuesto vino de una charla (rediseño de Comercial,
+ * etapa 1): id (o etiqueta) del campo → origen. <Campo> lo lee solo.
+ */
+export const OrigenesContext = createContext<ReadonlyMap<string, OrigenCampo>>(new Map());
+
+const CLASE_ORIGEN: Record<OrigenCampo, string> = {
+  charla: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
+  catastro: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+  cliente: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
+  tarifa: "bg-violet-500/15 text-violet-700 dark:text-violet-300",
+  tomas: "bg-orange-500/15 text-orange-700 dark:text-orange-300",
+  falta: "bg-red-500/15 text-red-700 dark:text-red-300",
+};
+
+export function EtiquetaOrigen({ origen }: { origen: OrigenCampo | undefined }) {
+  if (!origen) return null;
+  return <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold tracking-wide", CLASE_ORIGEN[origen])}>{ETIQUETA_ORIGEN[origen]}</span>;
+}
+
 export type MarcaIA = { cita: string; deducido: boolean } | undefined;
 
 export function EtiquetaIA({ marca, onConfirmar }: { marca: MarcaIA; onConfirmar?: () => void }) {
@@ -142,11 +163,13 @@ export function EtiquetaIA({ marca, onConfirmar }: { marca: MarcaIA; onConfirmar
 const claseInput = "h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-[16px] outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60";
 
 export function Campo({ id, etiqueta, children, marca, onConfirmar, extra }: { id?: string; etiqueta: string; children: ReactNode; marca?: MarcaIA; onConfirmar?: () => void; extra?: ReactNode }) {
+  const origen = useContext(OrigenesContext).get(id ?? etiqueta);
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       <div className="flex min-h-5 flex-wrap items-center gap-2">
         <label htmlFor={id} className="text-[13px] font-medium text-muted-foreground">{etiqueta}</label>
         <EtiquetaIA marca={marca} onConfirmar={onConfirmar} />
+        {!marca && <EtiquetaOrigen origen={origen} />}
         {extra}
       </div>
       {children}

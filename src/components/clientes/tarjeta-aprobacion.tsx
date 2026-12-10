@@ -10,6 +10,7 @@ import type { CharlaListada } from "@/lib/clientes/vista";
 import type { CorreccionAlquilerPedida, CorreccionPedida, TarjetaAprobacion, TarjetasCharla, VistaCorreccion } from "@/lib/clientes/vista-aprobacion";
 import { ErrorPedido, urlPdfVistaPrevia, useAprobaciones, useDecidir, useVistaCorreccion, useVistaCorreccionAlquiler, type PedidoTarjeta } from "@/hooks/use-clientes-whatsapp";
 import { Pastilla, PastillaGamaAlta } from "./pastillas";
+import { AbrirEnCotizador } from "./franja-presupuesto";
 
 // La tarjeta de aprobación (paso 6, docs/sofia/crm-propuesta.md §7 y la maqueta
 // docs/sofia/crm-maqueta.html): lo que Sofía dejó esperando el botón de una persona.
@@ -259,6 +260,7 @@ function TarjetaPrecio({ t, charla, ahora, puedeEditar, datos }: { t: TarjetaApr
             <Button variant="ghost" className="h-11 text-hd-rojo" onClick={() => setTomando((x) => !x)} disabled={!habilitado}>
               <Hand /> No mandar · Lo tomo yo
             </Button>
+            <AbrirEnCotizador charlaId={charla.id} aprobacionId={t.id} />
           </>
         ) : undefined
       }
@@ -668,6 +670,7 @@ function TarjetaAlquilerSimple({ t, charla, ahora, puedeEditar, datos }: { t: Ta
             <Button variant="ghost" className="h-11 text-hd-rojo" onClick={() => setTomando((x) => !x)} disabled={!habilitado}>
               <Hand /> No mandar · Lo tomo yo
             </Button>
+            <AbrirEnCotizador charlaId={charla.id} aprobacionId={t.id} />
           </>
         ) : undefined
       }
@@ -897,9 +900,12 @@ function TarjetaSimple({ t, charla, puedeEditar }: { t: TarjetaAprobacion; charl
       charla={charla}
       pie={
         pendiente && puedeEditar ? (
-          <Button variant="outline" className="h-11" onClick={() => decidir.mutate({ aprobacionId: t.id, pedido: { accion: "tomar" } }, { onSuccess: () => toast.success("La charla queda con vos"), onError: (e) => toast.error(errorDe(e)) })} disabled={decidir.isPending}>
-            <Hand /> Lo tomo yo
-          </Button>
+          <>
+            <Button variant="outline" className="h-11" onClick={() => decidir.mutate({ aprobacionId: t.id, pedido: { accion: "tomar" } }, { onSuccess: () => toast.success("La charla queda con vos"), onError: (e) => toast.error(errorDe(e)) })} disabled={decidir.isPending}>
+              <Hand /> Lo tomo yo
+            </Button>
+            <AbrirEnCotizador charlaId={charla.id} aprobacionId={t.id} />
+          </>
         ) : undefined
       }
     >

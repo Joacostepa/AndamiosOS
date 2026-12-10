@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   if (!z.string().uuid().safeParse(id).success) return invalido("Id inválido");
-  const quien = await exigirModulo("asistente-comercial", "ver");
+  const quien = await exigirModulo("cotizador", "ver");
   if (quien instanceof NextResponse) return quien;
   try {
     const db = createAdminClient();

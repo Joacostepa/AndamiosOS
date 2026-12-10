@@ -91,6 +91,26 @@ test("WhatsApp de clientes: página y APIs del módulo clientes-whatsapp, aparte
   assert.equal(puedeAbrir(persona("admin"), "/comercial/clientes"), true);
 });
 
+test("Cotizador (decisión 11 del 10/12): lo abre quien tiene el asistente y quien atiende la bandeja, sin el chat", () => {
+  assert.equal(moduloDeRuta("/comercial/asistente/cotizar")?.id, "cotizador");
+  assert.equal(moduloDeRuta("/comercial/asistente")?.id, "asistente-comercial");
+  const bandeja = persona("comercial", { "clientes-whatsapp": "editar" });
+  const asistente = persona("comercial", { "asistente-comercial": "editar" });
+  const mira = persona("comercial", { "clientes-whatsapp": "ver" });
+  assert.equal(nivelEn(bandeja, "cotizador"), "editar");
+  assert.equal(nivelEn(asistente, "cotizador"), "editar");
+  assert.equal(nivelEn(mira, "cotizador"), "ver");
+  assert.equal(nivelEn(persona("comercial"), "cotizador"), null);
+  assert.equal(puedeAbrir(bandeja, "/comercial/asistente/cotizar"), true);
+  assert.equal(puedeAbrir(bandeja, "/comercial/asistente"), false, "el chat sigue siendo del asistente");
+  assert.equal(motivoDeRechazoApi(bandeja, "/api/comercial/asistente/cotizador/x", "PUT"), null);
+  assert.equal(motivoDeRechazoApi(bandeja, "/api/comercial/asistente/adjuntos", "POST"), null);
+  assert.equal(motivoDeRechazoApi(bandeja, "/api/comercial/asistente/conversaciones/x", "GET"), null);
+  assert.match(motivoDeRechazoApi(bandeja, "/api/comercial/asistente/chat", "POST") ?? "", /No tenés acceso/);
+  assert.match(motivoDeRechazoApi(mira, "/api/comercial/asistente/cotizador/x", "PUT") ?? "", /sólo lectura/);
+  assert.equal(motivoDeRechazoApi(asistente, "/api/comercial/asistente/chat", "POST"), null);
+});
+
 test("Sistemas: cualquiera abre Mis reportes y /sistemas, y reporta por /api/sistemas/reportes", () => {
   const campo = persona("campo", { planificacion: "editar", partes: "editar" });
   const sinNada = persona("comercial");

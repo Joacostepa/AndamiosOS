@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) return invalido(parsed.error);
   const ext = EXT[parsed.data.tipo.split(";")[0]];
   if (!ext) return invalido("Sólo fotos (JPG, PNG, WEBP), PDF o audios.");
-  const quien = await exigirModulo("asistente-comercial", "editar");
+  const quien = await exigirModulo("cotizador", "editar");
   if (quien instanceof NextResponse) return quien;
   try {
     const db = createAdminClient();

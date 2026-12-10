@@ -43,7 +43,7 @@ function fechaCorta(ymd: string): string {
 
 const siNo = (b: boolean | null | undefined) => (b === true ? "sí" : b === false ? "no" : null);
 
-const TRABAJO: Record<string, string> = {
+export const TRABAJO: Record<string, string> = {
   bandeja: "Bandeja de protección",
   alquiler_simple: "Alquiler de material (andamio simple)",
   fachada: "Andamio de fachada",
@@ -52,7 +52,7 @@ const TRABAJO: Record<string, string> = {
 
 const TIPO_CLIENTE: Record<string, string> = { particular: "Particular", consorcio: "Consorcio", empresa: "Empresa o constructora" };
 
-const BANDERA: Record<BanderaIA, string> = {
+export const BANDERA: Record<BanderaIA, string> = {
   descuento: "pide descuento o regatea",
   fecha: "pide una fecha puntual",
   nocturno: "trabajo de noche",

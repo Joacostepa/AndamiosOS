@@ -1,0 +1,361 @@
+// El vínculo charla ↔ presupuesto (rediseño de Comercial, etapa 1; JS, 10/12). SOLO server-side,
+// con service role, detrás de exigirModulo en cada ruta. docs/comercial/rediseno/propuesta.md §2.4.
+//
+//   · crearDesdeCharla: «Cotizar con estos datos» (la ficha de Tomás), «Abrir en el cotizador»
+//     (la tarjeta de Tomás) o «Editar el S0» (la última propuesta de la charla). Crea un
+//     presupuesto del cotizador rápido atado a la charla (asistente_conversaciones.cli_conversacion_id),
+//     ya completo, con las fotos y los planos copiados. Si ya hay uno en curso, abre ése.
+//   · franjaParaCharla: lo que muestra la franja «Presupuesto» de la charla (lo ve todo el equipo,
+//     decisión 12).
+//   · seguirYo: otro sigue el presupuesto que empezó alguien (decisión 12): queda registrado en
+//     la charla.
+//   · alMandarDesdeCotizador: después de que la propuesta salió por la charla (decisión 13), la
+//     tarjeta pendiente se cierra como «tomada» y la charla vuelve a Tomás.
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { recalcular, normalizarBorrador } from "@/lib/asistente/borrador";
+import { guardarBorrador, leerBorrador, type Conversacion } from "@/lib/asistente/datos";
+import { abrirConversacion } from "@/lib/asistente/nueva-conversacion";
+import { leerFicha, type FichaSofia } from "@/lib/clientes/herramientas";
+import { leerPayloadAlquiler } from "@/lib/clientes/aprobacion-alquiler";
+import { leerCharla, nombresDe } from "@/lib/clientes/bandeja";
+import { anotarEvento } from "@/lib/clientes/webhook";
+import { pastilla, telefonoLegible, type CharlaListada } from "@/lib/clientes/vista";
+import {
+  armarDesdeCharla, elegirArchivosCharla, extensionDe, franjaDeCharla, ultimaPropuestaDelHilo,
+  type ArchivoCharla, type ArchivoHilo, type EntradaCharla, type Franja, type Precarga, type PresupuestoDeCharla, type TarjetaDeCharla,
+} from "./desde-charla";
+import { hoyBA, leerTarifas } from "./servidor";
+
+type Db = SupabaseClient;
+export type Quien = { id: string; nombre: string };
+
+const BUCKET = "comercial";
+
+function falla(que: string, e: { message: string } | null): never {
+  throw new Error(`${que}: ${e?.message ?? "sin detalle"}`);
+}
+
+/** Un error para la pantalla, con el código HTTP. */
+export class ErrorCharla extends Error {
+  constructor(mensaje: string, readonly status: number, readonly datos?: Record<string, unknown>) {
+    super(mensaje);
+  }
+}
+
+type FilaCharla = { id: string; telefono: string; ficha: FichaSofia };
+
+async function leerFichaCharla(db: Db, charlaId: string): Promise<FilaCharla> {
+  const { data, error } = await db.from("cli_conversaciones").select("id, telefono, ficha").eq("id", charlaId).maybeSingle();
+  if (error) falla("No se pudo leer la charla", error);
+  if (!data) throw new ErrorCharla("No existe esa charla.", 404);
+  return { id: data.id as string, telefono: data.telefono as string, ficha: leerFicha(data.ficha, data.telefono as string) };
+}
+
+// ── Los presupuestos atados a la charla ─────────────────────────────────────────────────
+
+export type PresupuestoAtado = PresupuestoDeCharla & { borradorId: string | null; precarga: Precarga | null };
+
+export async function presupuestosDeCharla(db: Db, charlaId: string): Promise<PresupuestoAtado[]> {
+  const { data, error } = await db
+    .from("asistente_conversaciones")
+    .select("id, usuario_id, borrador_id, created_at, precarga")
+    .eq("cli_conversacion_id", charlaId)
+    .eq("estado", "activa")
+    .order("created_at", { ascending: false })
+    .limit(10);
+  if (error) falla("No se pudieron leer los presupuestos de la charla", error);
+  const convs = (data ?? []) as { id: string; usuario_id: string; borrador_id: string | null; created_at: string; precarga: Precarga | null }[];
+  if (!convs.length) return [];
+  const ids = convs.map((c) => c.borrador_id).filter((x): x is string => !!x);
+  const [{ data: bs }, nombres] = await Promise.all([
+    ids.length
+      ? db.from("cotizacion_borradores").select("id, estado, odoo_venta_nombre, updated_at, neto:resultado->totales->subtotal").in("id", ids)
+      : Promise.resolve({ data: [] }),
+    nombresDe(db, convs.map((c) => c.usuario_id)),
+  ]);
+  type B = { id: string; estado: PresupuestoDeCharla["estado"]; odoo_venta_nombre: string | null; updated_at: string; neto: number | string | null };
+  const porId = new Map(((bs ?? []) as B[]).map((b) => [b.id, b]));
+  return convs.map((c) => {
+    const b = c.borrador_id ? porId.get(c.borrador_id) : undefined;
+    const neto = b?.neto === null || b?.neto === undefined ? null : Number(b.neto);
+    return {
+      id: c.id, borradorId: c.borrador_id, precarga: c.precarga ?? null,
+      duenoId: c.usuario_id, duenoNombre: nombres.get(c.usuario_id) ?? "otra persona",
+      estado: b?.estado ?? "en_curso", venta: b?.odoo_venta_nombre ?? null,
+      neto: neto !== null && Number.isFinite(neto) ? neto : null,
+      actualizado: b?.updated_at ?? c.created_at,
+    };
+  });
+}
+
+/** La tarjeta de Tomás con precio que espera un OK (la más nueva). */
+async function tarjetaPendiente(db: Db, charlaId: string): Promise<TarjetaDeCharla | null> {
+  const { data } = await db
+    .from("cli_aprobaciones")
+    .select("id, numero, carril, monto_propuesto")
+    .eq("conversacion_id", charlaId)
+    .eq("tipo", "precio")
+    .eq("estado", "pendiente")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (!data) return null;
+  const monto = data.monto_propuesto === null ? null : Number(data.monto_propuesto);
+  return { id: data.id as string, numero: Number(data.numero), monto: monto !== null && Number.isFinite(monto) ? monto : null, sinPrecio: data.carril === "simple" };
+}
+
+/** La última propuesta (S0) que salió por la charla: plantillas, avisos y tarjetas aprobadas. */
+async function ultimaPropuesta(db: Db, charlaId: string): Promise<string | null> {
+  const [{ data: hilo }, { data: tarjetas }] = await Promise.all([
+    db.from("cli_hilo")
+      .select("texto, nombre:adjunto->>nombre, momento")
+      .eq("conversacion_id", charlaId)
+      .or("autor.eq.plantilla,direccion.eq.evento")
+      .order("momento", { ascending: false })
+      .limit(60),
+    db.from("cli_aprobaciones")
+      .select("odoo_venta_nombre, decidido_at")
+      .eq("conversacion_id", charlaId)
+      .not("odoo_venta_nombre", "is", null)
+      .in("estado", ["aprobada", "corregida", "falta_plantilla"])
+      .order("decidido_at", { ascending: false })
+      .limit(5),
+  ]);
+  const filas = [
+    ...((hilo ?? []) as { texto: string | null; nombre: string | null; momento: string }[]).filter((h) => /propuesta/i.test(`${h.texto ?? ""} ${h.nombre ?? ""}`)),
+    ...((tarjetas ?? []) as { odoo_venta_nombre: string; decidido_at: string | null }[]).map((t) => ({ texto: t.odoo_venta_nombre, nombre: null, momento: t.decidido_at ?? "" })),
+  ];
+  return ultimaPropuestaDelHilo(filas);
+}
+
+export type FranjaCharla = { franja: Franja; puedeCotizar: boolean };
+
+export async function franjaParaCharla(db: Db, charlaId: string, yo: string, puedeCotizar: boolean): Promise<FranjaCharla> {
+  const [charla, presupuestos, tarjeta, s0] = await Promise.all([
+    leerFichaCharla(db, charlaId), presupuestosDeCharla(db, charlaId), tarjetaPendiente(db, charlaId), ultimaPropuesta(db, charlaId),
+  ]);
+  return { franja: franjaDeCharla({ puedeCotizar, yo, presupuestos, tarjeta, ultimaPropuesta: s0, ficha: charla.ficha }), puedeCotizar };
+}
+
+// ── Crear el presupuesto desde la charla ────────────────────────────────────────────────
+
+/** Copia las fotos y los planos de la charla a los adjuntos del presupuesto (decisión 19). */
+async function copiarArchivos(db: Db, charlaId: string, convId: string, smp: string | null): Promise<ArchivoCharla[]> {
+  const { data, error } = await db
+    .from("cli_hilo")
+    .select("id, direccion, tipo, adjunto, momento")
+    .eq("conversacion_id", charlaId)
+    .not("adjunto->>path", "is", null)
+    .order("momento", { ascending: false })
+    .limit(200);
+  if (error) return [];
+  const filas: ArchivoHilo[] = ((data ?? []) as { id: string; direccion: ArchivoHilo["direccion"]; tipo: string; adjunto: Record<string, unknown> | null; momento: string }[]).map((f) => ({
+    id: f.id, direccion: f.direccion, tipo: f.tipo, momento: f.momento,
+    path: typeof f.adjunto?.path === "string" ? f.adjunto.path : null,
+    mime: typeof f.adjunto?.mime === "string" ? f.adjunto.mime : null,
+    nombre: typeof f.adjunto?.nombre === "string" ? f.adjunto.nombre : null,
+  }));
+  const elegidos = elegirArchivosCharla(filas, smp);
+  const fachada = elegidos[0] && elegidos[0].direccion === "saliente" ? elegidos[0].id : null;
+  const copias = await Promise.all(elegidos.map(async (x, i): Promise<ArchivoCharla | null> => {
+    const destino = `adjuntos/${convId}/charla-${i + 1}-${x.id.slice(0, 8)}.${extensionDe(x.mime!)}`;
+    const { error: e } = await db.storage.from(BUCKET).copy(x.path!, destino);
+    if (e) {
+      console.error("[cotizador] copiar archivo de la charla", x.id, e.message);
+      return null;
+    }
+    return { path: destino, nombre: x.nombre ?? `archivo-${i + 1}`, mime: x.mime!, fachada: x.id === fachada, hiloId: x.id, momento: x.momento };
+  }));
+  return copias.filter((c): c is ArchivoCharla => c !== null);
+}
+
+/** Lo que dejó Tomás en una tarjeta, para la precarga (según el carril). */
+function entradaDeTarjeta(fila: { numero: number; carril: string | null; payload: Record<string, unknown> | null }): Partial<EntradaCharla> {
+  const numero = Number(fila.numero);
+  const payload = fila.payload ?? {};
+  if (fila.carril === "alquiler") {
+    try {
+      const lineas = leerPayloadAlquiler(payload).resultado.precio?.lineas ?? [];
+      return lineas.length ? { alquiler: { numero, lineas } } : {};
+    } catch {
+      return {};
+    }
+  }
+  if (fila.carril === "simple") {
+    const piezas = ((payload.alquiler as { piezas?: { descripcion: string; cantidad: number }[] } | undefined)?.piezas ?? []).filter((p) => p && typeof p.descripcion === "string");
+    return { simple: { numero, piezas } };
+  }
+  if (payload.datos && typeof payload.datos === "object") return { tarjeta: { numero, datos: normalizarBorrador(payload.datos) } };
+  return {};
+}
+
+export type PedidoCotizar = {
+  charlaId: string;
+  quien: Quien;
+  /** «Abrir en el cotizador» desde esta tarjeta de Tomás. */
+  aprobacionId?: string | null;
+  /** «Editar el S0»: el presupuesto de Odoo a abrir. */
+  s0?: string | null;
+  /** «Empezar otro» aunque haya uno en curso de otra persona. */
+  nuevo?: boolean;
+};
+
+/**
+ * El presupuesto del cotizador para la charla. Si ya hay uno en curso (y no se pidió otro), ése:
+ * el propio se abre; el de otra persona devuelve 409 con quién lo tiene (la franja ofrece «Seguir
+ * yo» o «Empezar otro»).
+ */
+export async function crearDesdeCharla(db: Db, p: PedidoCotizar): Promise<{ conversacionId: string; yaEstaba: boolean }> {
+  const charla = await leerFichaCharla(db, p.charlaId);
+  const atados = await presupuestosDeCharla(db, p.charlaId);
+
+  if (!p.nuevo) {
+    const vivos = atados.filter((x) => x.estado !== "descartado");
+    let mismo: PresupuestoAtado | undefined;
+    if (p.s0) mismo = vivos.find((x) => x.venta === p.s0);
+    else if (p.aprobacionId) {
+      const { data: t } = await db.from("cli_aprobaciones").select("numero").eq("id", p.aprobacionId).maybeSingle();
+      mismo = t ? vivos.find((x) => x.precarga?.tarjetaNumero === Number(t.numero) && x.estado !== "enviado") : undefined;
+    } else mismo = vivos.find((x) => x.estado === "en_curso" || x.estado === "en_odoo");
+    if (mismo) {
+      if (mismo.duenoId === p.quien.id) return { conversacionId: mismo.id, yaEstaba: true };
+      throw new ErrorCharla(`${mismo.duenoNombre} ya está cotizando esta charla.`, 409, { presupuesto: mismo.id, dueno: mismo.duenoNombre });
+    }
+  }
+
+  let entradaTarjeta: Partial<EntradaCharla> = {};
+  if (p.aprobacionId) {
+    const { data: t, error } = await db.from("cli_aprobaciones").select("id, numero, conversacion_id, tipo, carril, payload").eq("id", p.aprobacionId).maybeSingle();
+    if (error) falla("No se pudo leer la tarjeta", error);
+    if (!t || t.conversacion_id !== p.charlaId) throw new ErrorCharla("Esa tarjeta no es de esta charla.", 404);
+    if (t.tipo !== "precio") throw new ErrorCharla("Esa tarjeta no tiene un presupuesto para abrir.", 400);
+    entradaTarjeta = entradaDeTarjeta(t as { numero: number; carril: string | null; payload: Record<string, unknown> | null });
+  } else if (!p.s0) {
+    // Lo último que armó Tomás para un alquiler simple o un pedido simple (aunque ya se haya decidido).
+    const { data: t } = await db
+      .from("cli_aprobaciones")
+      .select("numero, carril, payload")
+      .eq("conversacion_id", p.charlaId)
+      .eq("tipo", "precio")
+      .in("carril", ["alquiler", "simple"])
+      .neq("estado", "vencida")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (t && (charla.ficha.trabajo === "alquiler_simple" || charla.ficha.trabajo === "otro" || charla.ficha.trabajo === null)) {
+      entradaTarjeta = entradaDeTarjeta(t as { numero: number; carril: string | null; payload: Record<string, unknown> | null });
+      delete entradaTarjeta.tarjeta;
+    }
+  }
+
+  const [conv, tarifas] = await Promise.all([abrirConversacion(db, p.quien.id), leerTarifas(db)]);
+  const { error: eConv } = await db.from("asistente_conversaciones").update({ titulo: "Cotizador", cli_conversacion_id: p.charlaId }).eq("id", conv.id);
+  if (eConv) falla("No se pudo atar el presupuesto a la charla", eConv);
+  const b = await leerBorrador(db, conv.borrador_id!);
+  if (!b) throw new Error("No se pudo crear el presupuesto.");
+
+  const archivos = await copiarArchivos(db, p.charlaId, conv.id, charla.ficha.fachada?.smp ?? charla.ficha.lote?.smp ?? null);
+  const armado = armarDesdeCharla(b.datos, { charlaId: p.charlaId, telefono: charla.telefono, ficha: charla.ficha, archivos, ...entradaTarjeta }, { tarifas });
+  const precarga: Precarga = p.s0 ? { ...armado.precarga, desde: "s0", s0: p.s0 } : armado.precarga;
+  const resultado = recalcular(armado.datos, { tarifas, lista: null, hoy: hoyBA() });
+  await guardarBorrador(db, b, { datos: armado.datos, resultado, origen: "panel", patch: { desdeCharla: { charla: p.charlaId, desde: precarga.desde } }, autorId: p.quien.id });
+  const { error: ePre } = await db.from("asistente_conversaciones").update({ precarga }).eq("id", conv.id);
+  if (ePre) falla("No se pudo guardar la precarga", ePre);
+
+  const que = p.s0 ? `abrió ${p.s0} en el cotizador para editarla` : precarga.desde === "tarjeta" ? `abrió la cotización #${precarga.tarjetaNumero} de Tomás en el cotizador` : "empezó a cotizar esta charla en el cotizador";
+  await anotarEvento(db, p.charlaId, `${p.quien.nombre} ${que}.`, p.quien.id);
+  return { conversacionId: conv.id, yaEstaba: false };
+}
+
+// ── Seguir yo ───────────────────────────────────────────────────────────────────────────
+
+/** Otro sigue el presupuesto que empezó alguien (decisión 12): pasa a ser suyo y queda en la charla. */
+export async function seguirYo(db: Db, charlaId: string, conversacionId: string, quien: Quien): Promise<void> {
+  const { data, error } = await db.from("asistente_conversaciones").select("id, usuario_id, borrador_id, cli_conversacion_id").eq("id", conversacionId).maybeSingle();
+  if (error) falla("No se pudo leer el presupuesto", error);
+  if (!data || data.cli_conversacion_id !== charlaId) throw new ErrorCharla("Ese presupuesto no es de esta charla.", 404);
+  if (data.usuario_id === quien.id) return;
+  const anterior = (await nombresDe(db, [data.usuario_id as string])).get(data.usuario_id as string) ?? "otra persona";
+  const { data: movida, error: e1 } = await db
+    .from("asistente_conversaciones")
+    .update({ usuario_id: quien.id, updated_at: new Date().toISOString() })
+    .eq("id", conversacionId)
+    .eq("usuario_id", data.usuario_id)
+    .select("id");
+  if (e1) falla("No se pudo pasar el presupuesto", e1);
+  if (!movida?.length) throw new ErrorCharla("Alguien lo cambió recién. Volvé a mirar.", 409);
+  // El borrador también (de él salen los PDF y el guardado en Odoo).
+  if (data.borrador_id) {
+    const { error: e2 } = await db.from("cotizacion_borradores").update({ usuario_id: quien.id }).eq("id", data.borrador_id);
+    if (e2) falla("No se pudo pasar el presupuesto", e2);
+  }
+  await anotarEvento(db, charlaId, `${quien.nombre} siguió el presupuesto que había empezado ${anterior}.`, quien.id);
+}
+
+// ── Después de mandar la propuesta por la charla ────────────────────────────────────────
+
+/**
+ * La propuesta salió desde el cotizador por la charla (decisión 13 de JS): las tarjetas de Tomás
+ * que esperaban un OK se cierran como «tomada» (las de texto bloqueado no: son otra cosa) y la
+ * charla vuelve a Tomás, que sigue la propuesta (el seguimiento lo arrancó marcarPropuestaEnviada).
+ * El borrador queda «enviado». Devuelve lo que pasó, para el aviso.
+ */
+export async function alMandarDesdeCotizador(
+  db: Db,
+  p: { charlaId: string; quien: Quien; venta: string; borradorId: string | null; iaActiva: boolean },
+): Promise<string> {
+  const ahora = new Date().toISOString();
+  const partes: string[] = [];
+  const { data: cerradas } = await db
+    .from("cli_aprobaciones")
+    .update({ estado: "tomada", decidido_por: p.quien.id, decidido_at: ahora, motivo_correccion: `Se mandó ${p.venta} desde el cotizador.`, updated_at: ahora })
+    .eq("conversacion_id", p.charlaId)
+    .eq("estado", "pendiente")
+    .in("tipo", ["precio", "tecnico", "traspaso"])
+    .select("numero");
+  const numeros = ((cerradas ?? []) as { numero: number }[]).map((x) => `#${x.numero}`);
+  if (numeros.length) partes.push(`${numeros.length === 1 ? "La tarjeta" : "Las tarjetas"} ${numeros.join(", ")} ${numeros.length === 1 ? "quedó" : "quedaron"} como tomada${numeros.length === 1 ? "" : "s"}.`);
+  if (p.borradorId) await db.from("cotizacion_borradores").update({ estado: "enviado", updated_at: ahora }).eq("id", p.borradorId);
+
+  if (p.iaActiva) {
+    const charla: CharlaListada | null = await leerCharla(db, p.charlaId);
+    if (charla && charla.estado !== "bot" && charla.estado !== "cerrada" && !charla.optOut) {
+      let q = db.from("cli_conversaciones").update({ estado: "bot", asistente_id: null, tomada_at: null, motivo: null, updated_at: ahora }).eq("id", p.charlaId).eq("estado", charla.estado);
+      q = charla.asistente ? q.eq("asistente_id", charla.asistente.id) : q.is("asistente_id", null);
+      const { data: movida } = await q.select("id");
+      if (movida?.length) partes.push("La charla vuelve a Tomás.");
+    } else if (charla?.estado === "bot") partes.push("La charla sigue con Tomás.");
+  }
+  const texto = partes.join(" ");
+  await anotarEvento(db, p.charlaId, `${p.quien.nombre} mandó la propuesta ${p.venta} desde el cotizador.${texto ? ` ${texto}` : ""}`, p.quien.id);
+  return texto;
+}
+
+// ── Para el editor del cotizador ────────────────────────────────────────────────────────
+
+export type VinculoCharla = {
+  charla: { id: string; nombre: string; estado: CharlaListada["estado"]; pastilla: string; telefono: string } | null;
+  precarga: (Omit<Precarga, "archivos"> & { archivos: (ArchivoCharla & { url: string | null })[] }) | null;
+};
+
+/** La charla de la que salió el presupuesto (para «← Charla») y la precarga con los links de los archivos. */
+export async function vinculoParaEditor(db: Db, conv: Conversacion, yo: string): Promise<VinculoCharla> {
+  if (!conv.cli_conversacion_id) return { charla: null, precarga: null };
+  const charla = await leerCharla(db, conv.cli_conversacion_id).catch(() => null);
+  const pre = conv.precarga ?? null;
+  let precarga: VinculoCharla["precarga"] = null;
+  if (pre) {
+    const paths = (pre.archivos ?? []).map((a) => a.path);
+    let urls: Record<string, string> = {};
+    if (paths.length) {
+      const { data } = await db.storage.from(BUCKET).createSignedUrls(paths, 3600);
+      urls = Object.fromEntries((data ?? []).filter((x) => x.signedUrl && x.path).map((x) => [x.path!, x.signedUrl]));
+    }
+    precarga = { ...pre, archivos: (pre.archivos ?? []).map((a) => ({ ...a, url: urls[a.path] ?? null })) };
+  }
+  return {
+    charla: charla ? { id: charla.id, nombre: charla.nombre || charla.perfil || telefonoLegible(charla.telefono), estado: charla.estado, pastilla: pastilla(charla, yo).texto, telefono: charla.telefono } : null,
+    precarga,
+  };
+}

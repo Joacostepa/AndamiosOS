@@ -31,6 +31,13 @@ type DefModulo = {
    */
   incluidoEn?: string;
   /**
+   * Otros módulos que también lo abren, cada uno con SU nivel (gana el mejor). A diferencia de
+   * `incluidoEn`, alcanza con «ver» en el otro para tenerlo en «ver». Lo usa el Cotizador
+   * (rediseño de Comercial, JS 10/12, decisión 11): lo abre quien tiene el asistente y quien
+   * atiende la bandeja de clientes.
+   */
+  heredaDe?: readonly string[];
+  /**
    * El atajo de admin NO lo abre: sólo quien lo tiene tildado en su perfil. Ser
    * administrador de la app (gestionar usuarios) no es ser socio. Lo usa Dirección › Socios
    * (retiros, dividendos, política): ver docs/direccion/diseno.md §10.1.
@@ -57,6 +64,18 @@ const DEFINICION = [
   },
   { id: "clientes", titulo: "Clientes", grupo: "Comercial", rutas: ["/clientes"] },
   { id: "asistente-comercial", titulo: "Asistente comercial", grupo: "Comercial", rutas: ["/comercial/asistente"] },
+  // El cotizador rápido (docs/asistente-comercial/cotizador-rapido.md). Vive adentro del asistente
+  // pero desde el rediseño de Comercial (JS, 10/12, decisión 11) también lo abre todo el que
+  // atiende la bandeja: «Cotizar con estos datos» lleva acá. Gana la ruta más larga, así
+  // /comercial/asistente/cotizar es de este módulo. El chat del asistente sigue siendo sólo de
+  // quien tiene el asistente.
+  {
+    id: "cotizador",
+    titulo: "Cotizador",
+    grupo: "Comercial",
+    rutas: ["/comercial/asistente/cotizar"],
+    heredaDe: ["asistente-comercial", "clientes-whatsapp"],
+  },
   // La bandeja del número de WhatsApp de clientes (docs/sofia/crm-propuesta.md §7 y §12,
   // decisión 16: al principio entra sólo JS). "ver" = lee las charlas; "editar" = contesta,
   // toma y cierra.
@@ -199,6 +218,12 @@ const APIS: Record<string, readonly ModuloId[]> = {
   "/api/informes-obra": ["informes-obra"],
   "/api/fichadas": ["fichadas"],
   "/api/comercial/asistente": ["asistente-comercial"],
+  // Lo que usa la pantalla del cotizador (también quien atiende la bandeja, decisión 11 del
+  // 10/12). Las rutas repiten el chequeo y sólo dejan tocar los presupuestos propios.
+  "/api/comercial/asistente/cotizador": ["cotizador"],
+  "/api/comercial/asistente/adjuntos": ["asistente-comercial", "cotizador"],
+  "/api/comercial/asistente/pdfs": ["asistente-comercial", "cotizador"],
+  "/api/comercial/asistente/conversaciones": ["asistente-comercial", "cotizador"],
   "/api/comercial/parametros": ["parametros-cotizacion"],
   "/api/comercial/clientes": ["clientes-whatsapp"],
   "/api/ai/computo": ["computos"],
@@ -311,6 +336,11 @@ export function nivelEn(acceso: Acceso | null | undefined, modulo: ModuloId): Ni
   if (!acceso?.activo) return null;
   if (acceso.rol === "admin" && !esExplicito(modulo)) return "editar";
   const propio = acceso.permisos[modulo] ?? null;
+  const hereda = (MODULOS.find((m) => m.id === modulo)?.heredaDe ?? []) as readonly ModuloId[];
+  if (hereda.length) {
+    const niveles = [propio, ...hereda.map((h) => nivelEn(acceso, h))];
+    return niveles.includes("editar") ? "editar" : niveles.includes("ver") ? "ver" : null;
+  }
   const padre = (MODULOS.find((m) => m.id === modulo)?.incluidoEn ?? null) as ModuloId | null;
   if (propio === "editar" || !padre) return propio;
   return acceso.permisos[padre] === "editar" ? "editar" : propio;

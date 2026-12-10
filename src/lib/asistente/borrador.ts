@@ -127,7 +127,7 @@ export type DatosCotizador = {
   /** Trabajo a ejecutar en el desglosado («plataforma en hueco de escalera»), para los textos. */
   trabajo: string | null;
   /** Renglones del desglosado que todavía no tienen monto (no van a la oferta). */
-  filasSinMonto: { id: string; concepto: string; porPeriodo: boolean; seccion: "base" | "opcional" }[];
+  filasSinMonto: { id: string; concepto: string; porPeriodo: boolean; seccion: "base" | "opcional"; cantidad?: number }[];
   /** Lo que completó la IA al interpretar: campo → de dónde lo sacó y si hay que confirmarlo. */
   ia: Record<string, { cita: string; deducido: boolean }>;
 };

@@ -23,7 +23,9 @@ import { agregarRender, aplicarFormulario, formularioDesdeBorrador, seccionDeFal
 import { aplicarPropuesta, ETIQUETAS, type Cambio } from "@/lib/cotizador-rapido/propuesta";
 import type { PropuestaIA } from "@/lib/cotizador-rapido/interpretar";
 import { cn } from "@/lib/utils";
-import { FaltasContext, pesos } from "./campos";
+import { FaltasContext, OrigenesContext, pesos } from "./campos";
+import { AvisosCharla, BandaCharla, TiraCharla } from "./de-la-charla";
+import { etiquetasVigentes } from "@/lib/cotizador-rapido/origenes";
 import {
   loteVigente, SeccionCliente, SeccionCondiciones, SeccionJornadas, SeccionObra, SeccionTextos, SeccionTipo, setTarifasPlantillas, type EstadoCatastro,
 } from "./secciones";
@@ -48,8 +50,9 @@ function etiquetaIa(clave: string): string {
  * Meta y el PDF adjunto a la orden, como «Enviar propuesta por WhatsApp» de Odoo. La oportunidad
  * pasa a Propuesta Enviada y, si el cliente contesta, lo atiende Tomás.
  */
-function MandarConTomas({ id, numero, compacto = false }: { id: string; numero: string | null; compacto?: boolean }) {
+function MandarConTomas({ id, numero, compacto = false, charla = null }: { id: string; numero: string | null; compacto?: boolean; charla?: { id: string; nombre: string } | null }) {
   const router = useRouter();
+  const qc = useQueryClient();
   const [mandando, setMandando] = useState(false);
   const mandar = async () => {
     setMandando(true);
@@ -57,6 +60,7 @@ function MandarConTomas({ id, numero, compacto = false }: { id: string; numero: 
       const res = await fetch(`/api/comercial/asistente/cotizador/${id}/whatsapp`, { method: "POST" });
       const r = (await res.json().catch(() => ({}))) as { ok?: boolean; texto?: string; conversacionId?: string; error?: string };
       if (r.ok) {
+        void qc.invalidateQueries({ queryKey: ["asistente-conversacion", id] });
         toast.success(`${numero ?? "La propuesta"} salió por WhatsApp con Tomás`, {
           description: r.texto,
           action: r.conversacionId ? { label: "Ver la charla", onClick: () => router.push(`/comercial/clientes?c=${r.conversacionId}`) } : undefined,
@@ -81,7 +85,9 @@ function MandarConTomas({ id, numero, compacto = false }: { id: string; numero: 
     <div className="rounded-xl border border-border p-3.5 text-[14px]">
       <p className="mb-1 flex items-center gap-2 font-semibold"><MessageCircle className="size-4 text-primary" /> O mandarla con Tomás</p>
       <p className="mb-3 text-[13px] text-muted-foreground">
-        Sale desde el WhatsApp de clientes con la plantilla de Meta y el PDF, aunque el cliente no haya escrito. La oportunidad pasa a Propuesta Enviada, arranca el seguimiento y, si contesta, lo atiende Tomás.
+        {charla
+          ? `Sale por la charla de ${charla.nombre}, con la plantilla de Meta y el PDF, aunque no haya escrito. La oportunidad pasa a Propuesta Enviada, la tarjeta de Tomás (si había) queda tomada y la charla vuelve a Tomás, que la sigue.`
+          : "Sale desde el WhatsApp de clientes con la plantilla de Meta y el PDF, aunque el cliente no haya escrito. La oportunidad pasa a Propuesta Enviada, arranca el seguimiento y, si contesta, lo atiende Tomás."}
       </p>
       <Button variant="outline" className="h-11 w-full gap-2" onClick={() => void mandar()} disabled={mandando}>
         {mandando ? <Loader2 className="size-4 animate-spin" /> : <MessageCircle className="size-4" />} {mandando ? "Mandando…" : "Mandar con Tomás"}
@@ -98,6 +104,11 @@ export function Editor({ id }: { id: string }) {
   const chat = useChat(id);
   const detalle = useConversacion(id, { seguirTurno: !chat.respondiendo });
   const chatOcupado = chat.respondiendo || !!detalle.data?.conversacion.trabajando;
+  // La charla de la que salió (rediseño de Comercial, etapa 1) y lo que se precargó de ella.
+  const vinculo = detalle.data?.charla ?? null;
+  const precarga = detalle.data?.precarga ?? null;
+  const puedeChat = detalle.data?.conversacion.chat !== false;
+  const [paraIa, setParaIa] = useState<ReadonlySet<string>>(new Set());
 
   const [servidor, setServidor] = useState<BorradorVista | null>(null);
   const [form, setForm] = useState<Formulario | null>(null);
@@ -371,13 +382,16 @@ export function Editor({ id }: { id: string }) {
     }
   };
 
+  const deLaTira = (precarga?.archivos ?? []).filter((a) => paraIa.has(a.path)).map((a) => ({ path: a.path, tipo: a.mime, nombre: a.nombre }));
   const leer = async () => {
-    if (!pegado.trim() && !adjuntos.length) return;
+    if (!pegado.trim() && !adjuntos.length && !deLaTira.length) return;
     setLeyendo(true);
     try {
-      const r = await interpretar(id, pegado, adjuntos.map(({ path, tipo, nombre }) => ({ path, tipo, nombre })));
+      const todos = [...adjuntos.map(({ path, tipo, nombre }) => ({ path, tipo, nombre })), ...deLaTira.filter((a) => !adjuntos.some((x) => x.path === a.path))].slice(0, 6);
+      const r = await interpretar(id, pegado, todos);
       setPegado("");
       setAdjuntos([]);
+      setParaIa(new Set());
       usarPropuesta(r.propuesta);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "No se pudo leer");
@@ -402,6 +416,15 @@ export function Editor({ id }: { id: string }) {
       toast.error(e instanceof Error ? e.message : "No se pudo abrir.");
     }
   };
+
+  // «Editar el S0» desde la charla: el presupuesto se abre en Odoo apenas carga, una vez.
+  const s0Abierto = useRef(false);
+  useEffect(() => {
+    if (!form || !servidor || s0Abierto.current || precarga?.desde !== "s0" || !precarga.s0) return;
+    s0Abierto.current = true;
+    if (servidor.odooVentaNombre !== precarga.s0) void abrirS0(precarga.s0, "editar");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form, servidor, precarga]);
 
   // ── Render propio ──────────────────────────────────────────────────────────────────────
   // Varias (JS, 19/11): cada foto subida o pegada se suma al final de las elegidas.
@@ -521,6 +544,11 @@ export function Editor({ id }: { id: string }) {
   const confirmarDeducidos = (clave: string | null) =>
     cambiar((x) => ({ ...x, ia: Object.fromEntries(Object.entries(x.ia).map(([k, v]) => [k, clave === null || k === clave ? { ...v, deducido: false } : v])) }));
   const bloqueado = chatOcupado;
+  const origenes = precarga ? etiquetasVigentes(form, precarga.origenes) : new Map();
+  // Las fotos de la charla elegidas para el PDF se ven en la sección del render como las subidas.
+  const vistasConCharla = precarga?.archivos.length
+    ? { ...Object.fromEntries(precarga.archivos.filter((a) => a.url).map((a) => [a.path, a.url!])), ...vistasPropias }
+    : vistasPropias;
 
   const resumen = (
     <Resumen r={r} faltantes={faltantes} intento={intento} onIr={(s) => { setVerResumen(false); irA(s); }} servidor={servidor}
@@ -530,9 +558,13 @@ export function Editor({ id }: { id: string }) {
   return (
     <div className="mx-auto flex max-w-[1400px] flex-col gap-4 pb-28 xl:pb-6">
       <header className="flex flex-wrap items-center gap-2">
-        <Button variant="ghost" size="icon" className="size-11" onClick={async () => { await alDia(); router.push("/comercial/asistente/cotizar"); }} aria-label="Volver al cotizador">
-          <ArrowLeft />
-        </Button>
+        {vinculo ? (
+          <BandaCharla charla={vinculo} onVolver={async () => { await alDia(); router.push(`/comercial/clientes?c=${vinculo.id}`); }} />
+        ) : (
+          <Button variant="ghost" size="icon" className="size-11" onClick={async () => { await alDia(); router.push("/comercial/asistente/cotizar"); }} aria-label="Volver al cotizador">
+            <ArrowLeft />
+          </Button>
+        )}
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-[17px] font-semibold">{titulo}</h1>
           <p className="truncate text-[13px] text-muted-foreground">
@@ -543,10 +575,12 @@ export function Editor({ id }: { id: string }) {
         {servidor.odooVentaUrl && (
           <a href={servidor.odooVentaUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1 px-2 text-[14px] text-primary hover:underline">Ver en Odoo <ExternalLink className="size-3.5" /></a>
         )}
-        {servidor.odooVentaNombre && <MandarConTomas id={id} numero={servidor.odooVentaNombre} compacto />}
-        <Button variant={verChat ? "default" : "outline"} className="h-11 gap-2" onClick={() => setVerChat(true)}>
-          <Bot className="size-4" /> Asistente
-        </Button>
+        {servidor.odooVentaNombre && <MandarConTomas id={id} numero={servidor.odooVentaNombre} compacto charla={vinculo} />}
+        {puedeChat && (
+          <Button variant={verChat ? "default" : "outline"} className="h-11 gap-2" onClick={() => setVerChat(true)}>
+            <Bot className="size-4" /> Asistente
+          </Button>
+        )}
       </header>
 
       {bloqueado && (
@@ -557,6 +591,8 @@ export function Editor({ id }: { id: string }) {
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start">
         <div className={cn("flex min-w-0 flex-col gap-4", bloqueado && "pointer-events-none opacity-60")}>
+          {precarga && <AvisosCharla precarga={precarga} f={form} cambiar={cambiar} />}
+
           {/* Pegar más datos o escribir un cambio */}
           <section className="rounded-xl border border-border bg-card p-4">
             <label htmlFor="pegar" className="mb-2 flex items-center gap-2 text-[15px] font-semibold"><Sparkles className="size-4 text-primary" /> Pegá datos o escribí un cambio</label>
@@ -579,7 +615,7 @@ export function Editor({ id }: { id: string }) {
                 {subiendo ? <Loader2 className="size-4 animate-spin" /> : <Paperclip className="size-4" />} Adjuntar
                 <input type="file" accept="image/*,application/pdf" multiple hidden onChange={(e) => { void adjuntar(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
               </label>
-              <Button className="h-11 bg-hd-boton px-5 text-white hover:bg-hd-boton-hover" disabled={leyendo || subiendo || (!pegado.trim() && !adjuntos.length)} onClick={leer}>
+              <Button className="h-11 bg-hd-boton px-5 text-white hover:bg-hd-boton-hover" disabled={leyendo || subiendo || (!pegado.trim() && !adjuntos.length && !deLaTira.length)} onClick={leer}>
                 {leyendo ? <><Loader2 className="animate-spin" /> Leyendo…</> : "Completar"}
               </Button>
             </div>
@@ -633,18 +669,24 @@ export function Editor({ id }: { id: string }) {
             </div>
           )}
 
+          <OrigenesContext.Provider value={origenes}>
           <FaltasContext.Provider value={faltasPorSeccion}>
           <SeccionCliente f={form} cambiar={cambiar} buscar={buscarClientes} alerta={intento && seccionesConFalta.has("s-cliente")} />
           <SeccionObra f={form} cambiar={cambiar} borrador={vista.b} catastro={catastro} verificando={verificando} alerta={intento && seccionesConFalta.has("s-obra")}
             onDireccion={() => void verificarDireccion(true)} onVecina={elegirVecina} onFrente={declararFrente} />
           <SeccionTipo f={form} cambiar={cambiar} tarifas={tarifas} borrador={vista.b} alerta={intento && seccionesConFalta.has("s-tipo")}
             onMejorarAlcance={async (texto) => { await alDia(); return (await mejorarAlcance(id, texto)).texto; }} />
+          {precarga && (
+            <TiraCharla precarga={precarga} f={form} cambiar={cambiar} paraIa={paraIa}
+              onIa={(path, si) => setParaIa((xs) => { const n = new Set(xs); if (si) n.add(path); else n.delete(path); return n; })} />
+          )}
           <SeccionJornadas f={form} cambiar={cambiar} renders={contexto.data?.renders ?? []} alertaJornadas={intento && seccionesConFalta.has("s-jornadas")}
-            alertaRender={intento && seccionesConFalta.has("s-render")} onSubir={subirRender} subiendo={subiendoRender > 0} vistas={vistasPropias}
+            alertaRender={intento && seccionesConFalta.has("s-render")} onSubir={subirRender} subiendo={subiendoRender > 0} vistas={vistasConCharla}
             onDespues={async () => { await alDia(); toast.success("Quedó en «Para seguir»."); router.push("/comercial/asistente/cotizar"); }} />
           <SeccionCondiciones f={form} cambiar={cambiar} tarifas={tarifas} alerta={intento && seccionesConFalta.has("s-condiciones")} />
           <SeccionTextos f={form} cambiar={cambiar} borrador={vista.b} alerta={intento && seccionesConFalta.has("s-textos")} />
           </FaltasContext.Provider>
+          </OrigenesContext.Provider>
         </div>
 
         <aside className="hidden xl:sticky xl:top-4 xl:block">{resumen}</aside>
@@ -687,7 +729,7 @@ export function Editor({ id }: { id: string }) {
               {listo.pdf && listo.whatsapp ? (
                 <TarjetaMandar pdf={listo.pdf} texto={listo.whatsapp} telefono={servidor.datos.cliente.celular} nombre={servidor.datos.cliente.contacto} />
               ) : listo.pdf ? <TarjetaPdf pdf={listo.pdf} /> : null}
-              {listo.numero && <MandarConTomas id={id} numero={listo.numero} />}
+              {listo.numero && <MandarConTomas id={id} numero={listo.numero} charla={vinculo} />}
               <DialogFooter>
                 <Button variant="outline" className="h-11" onClick={() => setListo(null)}>Seguir acá</Button>
                 <Button className="h-11 bg-hd-boton text-white hover:bg-hd-boton-hover" onClick={() => router.push("/comercial/asistente/cotizar")}>Cotizar otro</Button>

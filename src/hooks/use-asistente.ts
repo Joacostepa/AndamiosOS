@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import type { AccionVista, BorradorVista, Evento, PdfVista } from "@/lib/asistente/eventos";
 import type { ItemChat } from "@/lib/asistente/vista";
 import type { ConversacionListada } from "@/lib/asistente/datos";
+import type { VinculoCharla } from "@/lib/cotizador-rapido/charla";
 
 // El asistente comercial del lado de la pantalla.
 //
@@ -26,7 +27,11 @@ const BASE = "/api/comercial/asistente";
 
 export type DetalleConversacion = {
   /** trabajando: hay un turno corriendo en el servidor (puede no ser el de esta pantalla). */
-  conversacion: { id: string; titulo: string | null; modelo: string; propia: boolean; trabajando: boolean };
+  /** chat: puede usar el chat del asistente (el cotizador lo abre también quien sólo tiene la bandeja). */
+  conversacion: { id: string; titulo: string | null; modelo: string; propia: boolean; trabajando: boolean; chat?: boolean };
+  /** La charla de la que salió el presupuesto y lo que se precargó de ella (rediseño de Comercial, etapa 1). */
+  charla?: VinculoCharla["charla"];
+  precarga?: VinculoCharla["precarga"];
   items: ItemChat[];
   borrador: BorradorVista | null;
   acciones: AccionVista[];

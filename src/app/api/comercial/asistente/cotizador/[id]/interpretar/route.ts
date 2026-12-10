@@ -25,7 +25,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return invalido(parsed.error);
   if (!parsed.data.texto.trim() && !parsed.data.adjuntos.length) return invalido("Pegá algo o adjuntá un archivo.");
-  const quien = await exigirModulo("asistente-comercial", "editar");
+  const quien = await exigirModulo("cotizador", "editar");
   if (quien instanceof NextResponse) return quien;
   try {
     const db = createAdminClient();

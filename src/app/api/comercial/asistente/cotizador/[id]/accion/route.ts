@@ -26,7 +26,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return invalido(parsed.error);
   if (!HERRAMIENTAS_PANTALLA.has(parsed.data.nombre)) return invalido("Esa acción no se puede hacer desde la pantalla.");
-  const quien = await exigirModulo("asistente-comercial", "editar");
+  const quien = await exigirModulo("cotizador", "editar");
   if (quien instanceof NextResponse) return quien;
 
   const db = createAdminClient();

@@ -10,6 +10,7 @@ import { normalizarBorrador, type DatosBorrador, type ResultadoBorrador } from "
 import { recortarFragmento, type Tramo } from "./busqueda";
 import { prolijo } from "./mensaje-cliente";
 import { costoUsd } from "./costo";
+import type { Precarga } from "@/lib/cotizador-rapido/desde-charla";
 
 type Db = SupabaseClient;
 
@@ -29,6 +30,13 @@ export type Conversacion = {
   turno_en_curso: string | null;
   ultimo_mensaje_at: string | null;
   created_at: string;
+  /**
+   * La charla del WhatsApp de clientes de la que salió este presupuesto (rediseño de Comercial,
+   * etapa 1, JS 10/12) y lo que se precargó de ella (src/lib/cotizador-rapido/desde-charla.ts).
+   * Opcionales: sin la migración 20261210000001 no vienen.
+   */
+  cli_conversacion_id?: string | null;
+  precarga?: Precarga | null;
 };
 
 export type FilaMensaje = {

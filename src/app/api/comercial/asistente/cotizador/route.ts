@@ -18,7 +18,7 @@ import { errorResponse, exigirModulo, invalido } from "../../_comun";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const quien = await exigirModulo("asistente-comercial", "ver");
+  const quien = await exigirModulo("cotizador", "ver");
   if (quien instanceof NextResponse) return quien;
   try {
     const db = createAdminClient();
@@ -43,7 +43,7 @@ const schema = z.object({ tipo: z.enum(["bandeja", "fachada", "desglosado"]).opt
 export async function POST(req: NextRequest) {
   const parsed = schema.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return invalido(parsed.error);
-  const quien = await exigirModulo("asistente-comercial", "editar");
+  const quien = await exigirModulo("cotizador", "editar");
   if (quien instanceof NextResponse) return quien;
   try {
     const db = createAdminClient();

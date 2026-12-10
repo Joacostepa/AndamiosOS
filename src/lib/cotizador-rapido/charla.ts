@@ -217,7 +217,11 @@ export async function crearDesdeCharla(db: Db, p: PedidoCotizar): Promise<{ conv
     else if (p.aprobacionId) {
       const { data: t } = await db.from("cli_aprobaciones").select("numero").eq("id", p.aprobacionId).maybeSingle();
       mismo = t ? vivos.find((x) => x.precarga?.tarjetaNumero === Number(t.numero) && x.estado !== "enviado") : undefined;
-    } else mismo = vivos.find((x) => x.estado === "en_curso" || x.estado === "en_odoo");
+    } else {
+      // El propio primero: si hay uno mío y otro de otra persona, «Cotizar» abre el mío.
+      const enCurso = vivos.filter((x) => x.estado === "en_curso" || x.estado === "en_odoo");
+      mismo = enCurso.find((x) => x.duenoId === p.quien.id) ?? enCurso[0];
+    }
     if (mismo) {
       if (mismo.duenoId === p.quien.id) return { conversacionId: mismo.id, yaEstaba: true };
       throw new ErrorCharla(`${mismo.duenoNombre} ya está cotizando esta charla.`, 409, { presupuesto: mismo.id, dueno: mismo.duenoNombre });
@@ -250,8 +254,8 @@ export async function crearDesdeCharla(db: Db, p: PedidoCotizar): Promise<{ conv
   }
 
   const [conv, tarifas] = await Promise.all([abrirConversacion(db, p.quien.id), leerTarifas(db)]);
-  const { error: eConv } = await db.from("asistente_conversaciones").update({ titulo: "Cotizador", cli_conversacion_id: p.charlaId }).eq("id", conv.id);
-  if (eConv) falla("No se pudo atar el presupuesto a la charla", eConv);
+  const { error: eConv } = await db.from("asistente_conversaciones").update({ titulo: "Cotizador" }).eq("id", conv.id);
+  if (eConv) falla("No se pudo crear el presupuesto", eConv);
   const b = await leerBorrador(db, conv.borrador_id!);
   if (!b) throw new Error("No se pudo crear el presupuesto.");
 
@@ -260,8 +264,10 @@ export async function crearDesdeCharla(db: Db, p: PedidoCotizar): Promise<{ conv
   const precarga: Precarga = p.s0 ? { ...armado.precarga, desde: "s0", s0: p.s0 } : armado.precarga;
   const resultado = recalcular(armado.datos, { tarifas, lista: null, hoy: hoyBA() });
   await guardarBorrador(db, b, { datos: armado.datos, resultado, origen: "panel", patch: { desdeCharla: { charla: p.charlaId, desde: precarga.desde } }, autorId: p.quien.id });
-  const { error: ePre } = await db.from("asistente_conversaciones").update({ precarga }).eq("id", conv.id);
-  if (ePre) falla("No se pudo guardar la precarga", ePre);
+  // Se ata a la charla recién con todo cargado: si algo de lo anterior falla, la charla no queda
+  // con un presupuesto vacío que «Cotizar» abriría la próxima vez.
+  const { error: ePre } = await db.from("asistente_conversaciones").update({ cli_conversacion_id: p.charlaId, precarga }).eq("id", conv.id);
+  if (ePre) falla("No se pudo atar el presupuesto a la charla", ePre);
 
   const que = p.s0 ? `abrió ${p.s0} en el cotizador para editarla` : precarga.desde === "tarjeta" ? `abrió la cotización #${precarga.tarjetaNumero} de Tomás en el cotizador` : "empezó a cotizar esta charla en el cotizador";
   await anotarEvento(db, p.charlaId, `${p.quien.nombre} ${que}.`, p.quien.id);

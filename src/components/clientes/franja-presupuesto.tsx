@@ -58,6 +58,7 @@ const Enlace = ({ onClick, children, disabled }: { onClick: () => void; children
 );
 
 export function FranjaPresupuesto({ charlaId, puedeEditar }: { charlaId: string; puedeEditar: boolean }) {
+  const router = useRouter();
   const q = useFranjaPresupuesto(charlaId);
   const { abrir, pendiente } = useAbrirCotizador(charlaId);
   const mandar = useMandarDesdeFranja(charlaId);
@@ -102,7 +103,8 @@ export function FranjaPresupuesto({ charlaId, puedeEditar }: { charlaId: string;
       const p = f.presupuesto;
       const monto = p.neto ? <> · <span className="font-mono tabular-nums">{pesos(p.neto)}</span> + IVA</> : null;
       const quien = f.propio ? null : p.duenoNombre;
-      const abrirPropio = <Enlace onClick={() => abrir({ accion: "cotizar", ...(p.venta && p.estado === "enviado" ? { s0: p.venta } : {}) })} disabled={pendiente}>Abrir</Enlace>;
+      // El propio se abre directo (es éste: no hace falta pedirle al servidor cuál es).
+      const abrirPropio = <Enlace onClick={() => router.push(`/comercial/asistente/cotizar?c=${p.id}`)} disabled={pendiente}>Abrir</Enlace>;
       const seguir = puede ? <Button variant="outline" className="h-9 px-3 text-[13.5px]" onClick={() => abrir({ accion: "seguir", presupuesto: p.id }, "El presupuesto ahora es tuyo.")} disabled={pendiente}>Seguir yo</Button> : null;
       if (p.estado === "enviado") {
         return (

@@ -140,6 +140,12 @@ test("alquiler simple (decisión 18): los renglones y los precios del motor", ()
   assert.equal(precarga.tarjetaNumero, 9104);
   assert.deepEqual(precarga.conviene, [], "en el alquiler el DNI se pide cuando acepta");
   assert.equal(calc(datos).totales.subtotal > 0, true);
+  assert.equal(datos.contrato, "Alquiler Sin Montaje", "sin montaje: no lleva jornadas");
+  assert.ok(!calc(datos).faltantes.some((x) => x.codigo === "jornadas"), "las jornadas no frenan el guardado de un alquiler");
+  // «Abrir en el cotizador» desde la tarjeta de alquiler con la ficha sin el trabajo anotado: igual Desglosado.
+  const sinTrabajo = armarDesdeCharla(borradorVacio(), entrada({ ...f, trabajo: null, alturaBandeja: 3 }, { alquiler: { numero: 9104, lineas: lineas as never } }), ctx);
+  assert.equal(sinTrabajo.datos.cotizador?.tipo, "desglosado");
+  assert.equal(sinTrabajo.datos.lineasManuales.length, 2);
 });
 
 test("pedido simple o escalera: las piezas sin precio, con su cantidad", () => {
@@ -152,6 +158,9 @@ test("pedido simple o escalera: las piezas sin precio, con su cantidad", () => {
   assert.equal(form.desglose.filas[0].cantidad, 2, "la cantidad vuelve al formulario");
   assert.ok(precarga.avisos.some((a) => /el precio lo ponés vos/.test(a.titulo)));
   assert.ok(precarga.origenes.some((o) => o.clave === "filas" && o.origen === "falta"));
+  assert.equal(datos.contrato, "Alquiler Sin Montaje");
+  // «Otro» sin piezas (un apuntalamiento, por ejemplo) sigue siendo de obra.
+  assert.equal(armarDesdeCharla(borradorVacio(), entrada(ficha({ trabajo: "otro", lote: null })), ctx).datos.contrato, "Obra ");
 });
 
 test("desde la tarjeta de Tomás: sus renglones y montos, con la etiqueta «Tomás»", () => {
@@ -222,4 +231,10 @@ test("la última propuesta de la charla, de los textos del hilo", () => {
     { texto: "Hola, cómo va?", nombre: null, momento: "2026-12-06T10:00:00Z" },
   ]), "S09233");
   assert.equal(ultimaPropuestaDelHilo([{ texto: "nada", nombre: null, momento: "2026-12-06T10:00:00Z" }]), null);
+  // Lo que no salió (ni la reapertura para mandarlo) no cuenta: vale la última que sí salió.
+  assert.equal(ultimaPropuestaDelHilo([
+    { texto: "Se le mandó la propuesta S09201 desde Odoo", nombre: null, momento: "2026-12-01T10:00:00Z" },
+    { texto: "Se reabrió para mandarle la propuesta S09240 desde el cotizador.", nombre: null, momento: "2026-12-07T10:00:00Z" },
+    { texto: "No salió la propuesta S09240 que se mandó desde el cotizador: sin ventana", nombre: null, momento: "2026-12-07T10:00:01Z" },
+  ]), "S09201");
 });

@@ -13,7 +13,9 @@ import { errorResponse, exigirModulo } from "../../_comun";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
-  const quien = await exigirModulo("asistente-comercial", "ver");
+  // También quien sólo tiene el cotizador (la bandeja, decisión 11 del 10/12): la entrada del
+  // cotizador lista sus presupuestos con esto. Son sólo los propios (o, buscando, un admin).
+  const quien = await exigirModulo("cotizador", "ver");
   if (quien instanceof NextResponse) return quien;
   try {
     const db = createAdminClient();

@@ -73,13 +73,16 @@ export async function enviarPropuestaDesdeOdoo(db: SupabaseClient, ordenId: numb
  * número; si el cliente tiene otra charla abierta, ésa (la de siempre, por teléfono).
  */
 async function charlaAtada(db: SupabaseClient, id: string, numero: string, iaActiva: boolean, reabrirCon: string) {
-  const { data } = await db.from("cli_conversaciones").select("id, telefono, estado, opt_out, phone_number_id").eq("id", id).maybeSingle();
+  const { data } = await db.from("cli_conversaciones").select("id, telefono, estado, opt_out, phone_number_id, asistente_id").eq("id", id).maybeSingle();
   if (!data || data.phone_number_id !== numero) return null;
   const base = { telefono: data.telefono as string, optOut: !!data.opt_out };
   if (data.estado !== "cerrada") return { ...base, charla: { id: data.id as string, nueva: false, reabierta: false, optOut: base.optOut } };
+  // Como charlaPara: con dueño vuelve a esa persona («humano»); sin dueño, a Tomás (o derivada si
+  // está apagado). Nunca «bot» con una persona asignada. Después de mandar, alMandarDesdeCotizador
+  // la pasa a Tomás (decisión 13).
   const { data: reabierta, error } = await db
     .from("cli_conversaciones")
-    .update({ estado: iaActiva ? "bot" : "derivada", cerrada_at: null, cerrada_por: null, updated_at: new Date().toISOString() })
+    .update({ estado: data.asistente_id ? "humano" : iaActiva ? "bot" : "derivada", cerrada_at: null, cerrada_por: null, updated_at: new Date().toISOString() })
     .eq("id", id)
     .eq("estado", "cerrada")
     .select("id");

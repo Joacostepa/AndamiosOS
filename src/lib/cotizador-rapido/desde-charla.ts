@@ -228,7 +228,9 @@ export function armarDesdeCharla(base: DatosBorrador, e: EntradaCharla, ctx: { t
   if (!deTarjeta) d0.notasInternas = "Armado desde la charla de WhatsApp con «Cotizar con estos datos» (los datos que juntó Tomás).";
 
   const f: Formulario = formularioDesdeBorrador(d0);
-  const tipo = deTarjeta ? f.tipo : tipoDeLaFicha(fi);
+  // Con la tarjeta de alquiler simple o del pedido simple, siempre Desglosado (aunque la ficha no
+  // tenga el trabajo anotado o diga otra cosa).
+  const tipo = deTarjeta ? f.tipo : e.alquiler?.lineas.length || e.simple ? "desglosado" : tipoDeLaFicha(fi);
   f.tipo = tipo;
 
   // ── Cliente ──
@@ -321,6 +323,9 @@ export function armarDesdeCharla(base: DatosBorrador, e: EntradaCharla, ctx: { t
       if (pedidoSimple) marcar("filas", "falta");
       if (fi.alquiler?.dias && fi.alquiler.dias > 0) f.plazoDias = Math.round(fi.alquiler.dias);
     }
+    // El alquiler simple y el pedido simple son sin montaje: sin esto aplicarFormulario lo deja en
+    // «Obra » y pide jornadas de armado y desarme que no existen (frenaba el guardado).
+    if (e.alquiler?.lineas.length || pedidoSimple) d0.contrato = "Alquiler Sin Montaje";
     if (f.desglose.trabajo) marcar("trabajo", "charla");
     f.jornadas = { armado: null, desarme: null };
   }
@@ -446,6 +451,9 @@ export function franjaDeCharla(p: {
 export function ultimaPropuestaDelHilo(filas: readonly { texto: string | null; nombre: string | null; momento: string }[]): string | null {
   const orden = [...filas].sort((a, b) => b.momento.localeCompare(a.momento));
   for (const f of orden) {
+    // Un envío que falló («No salió la propuesta S0…», «No se mandó…») o la reapertura para
+    // mandarla («Se reabrió para mandarle la propuesta S0…») no son una propuesta que salió.
+    if (/^\s*(no\s|se reabri)/i.test(f.texto ?? "")) continue;
     const s0 = `${f.nombre ?? ""} ${f.texto ?? ""}`.match(/\bS\d{4,6}\b/)?.[0];
     if (s0) return s0;
   }

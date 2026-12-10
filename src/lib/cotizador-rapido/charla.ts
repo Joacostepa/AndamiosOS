@@ -26,6 +26,11 @@ import {
   type ArchivoCharla, type ArchivoHilo, type EntradaCharla, type Franja, type Precarga, type PresupuestoDeCharla, type TarjetaDeCharla,
 } from "./desde-charla";
 import { hoyBA, leerTarifas } from "./servidor";
+import { leerCharlaConIa, type PropuestaIA } from "./interpretar";
+import {
+  charlaParaIa, filtrarParaCharla, legiblePorIa, MAX_PARA_IA, nuevosDesde, sumarPropuestas, type LecturaCharla, type RenglonHilo,
+} from "./leer-charla";
+import { resumenCortoBorrador } from "@/lib/asistente/herramientas";
 
 type Db = SupabaseClient;
 export type Quien = { id: string; nombre: string };
@@ -140,8 +145,8 @@ export async function franjaParaCharla(db: Db, charlaId: string, yo: string, pue
 
 // ── Crear el presupuesto desde la charla ────────────────────────────────────────────────
 
-/** Copia las fotos y los planos de la charla a los adjuntos del presupuesto (decisión 19). */
-async function copiarArchivos(db: Db, charlaId: string, convId: string, smp: string | null): Promise<ArchivoCharla[]> {
+/** Los renglones del hilo con un archivo (fotos, planos), los más nuevos primero. */
+async function archivosDelHilo(db: Db, charlaId: string): Promise<ArchivoHilo[]> {
   const { data, error } = await db
     .from("cli_hilo")
     .select("id, direccion, tipo, adjunto, momento")
@@ -150,24 +155,33 @@ async function copiarArchivos(db: Db, charlaId: string, convId: string, smp: str
     .order("momento", { ascending: false })
     .limit(200);
   if (error) return [];
-  const filas: ArchivoHilo[] = ((data ?? []) as { id: string; direccion: ArchivoHilo["direccion"]; tipo: string; adjunto: Record<string, unknown> | null; momento: string }[]).map((f) => ({
+  return ((data ?? []) as { id: string; direccion: ArchivoHilo["direccion"]; tipo: string; adjunto: Record<string, unknown> | null; momento: string }[]).map((f) => ({
     id: f.id, direccion: f.direccion, tipo: f.tipo, momento: f.momento,
     path: typeof f.adjunto?.path === "string" ? f.adjunto.path : null,
     mime: typeof f.adjunto?.mime === "string" ? f.adjunto.mime : null,
     nombre: typeof f.adjunto?.nombre === "string" ? f.adjunto.nombre : null,
   }));
-  const elegidos = elegirArchivosCharla(filas, smp);
-  const fachada = elegidos[0] && elegidos[0].direccion === "saliente" ? elegidos[0].id : null;
+}
+
+/** Copia esos archivos de la charla a los adjuntos del presupuesto. Los que fallan no van. */
+async function copiarAlPresupuesto(db: Db, convId: string, elegidos: ArchivoHilo[], o: { fachadaId: string | null; prefijo: string; nuevo?: boolean }): Promise<ArchivoCharla[]> {
   const copias = await Promise.all(elegidos.map(async (x, i): Promise<ArchivoCharla | null> => {
-    const destino = `adjuntos/${convId}/charla-${i + 1}-${x.id.slice(0, 8)}.${extensionDe(x.mime!)}`;
+    const destino = `adjuntos/${convId}/${o.prefijo}-${i + 1}-${x.id.slice(0, 8)}.${extensionDe(x.mime!)}`;
     const { error: e } = await db.storage.from(BUCKET).copy(x.path!, destino);
     if (e) {
       console.error("[cotizador] copiar archivo de la charla", x.id, e.message);
       return null;
     }
-    return { path: destino, nombre: x.nombre ?? `archivo-${i + 1}`, mime: x.mime!, fachada: x.id === fachada, hiloId: x.id, momento: x.momento };
+    return { path: destino, nombre: x.nombre ?? `archivo-${i + 1}`, mime: x.mime!, fachada: x.id === o.fachadaId, hiloId: x.id, momento: x.momento, ...(o.nuevo ? { nuevo: true } : {}) };
   }));
   return copias.filter((c): c is ArchivoCharla => c !== null);
+}
+
+/** Copia las fotos y los planos de la charla a los adjuntos del presupuesto (decisión 19). */
+async function copiarArchivos(db: Db, charlaId: string, convId: string, smp: string | null): Promise<ArchivoCharla[]> {
+  const elegidos = elegirArchivosCharla(await archivosDelHilo(db, charlaId), smp);
+  const fachada = elegidos[0] && elegidos[0].direccion === "saliente" ? elegidos[0].id : null;
+  return copiarAlPresupuesto(db, convId, elegidos, { fachadaId: fachada, prefijo: "charla" });
 }
 
 /** Lo que dejó Tomás en una tarjeta, para la precarga (según el carril). */
@@ -364,4 +378,129 @@ export async function vinculoParaEditor(db: Db, conv: Conversacion, yo: string):
     charla: charla ? { id: charla.id, nombre: charla.nombre || charla.perfil || telefonoLegible(charla.telefono), estado: charla.estado, pastilla: pastilla(charla, yo).texto, telefono: charla.telefono } : null,
     precarga,
   };
+}
+
+// ── La IA lee la charla (etapa 6, decisiones 14 y 19 de JS) ─────────────────────────────
+
+/** inicial: al abrir, una vez · de_nuevo: «Volver a leer» con otras fotos · traer: «Traer lo nuevo». */
+export type ModoLectura = "inicial" | "de_nuevo" | "traer";
+
+export type ResultadoLectura = {
+  lectura: LecturaCharla;
+  /** Lo que propone ESTA lectura (con «Traer», sólo lo nuevo). */
+  propuesta: PropuestaIA;
+  /** Ya estaba leída (la lectura inicial no se repite). */
+  ya: boolean;
+  /** Cuántos mensajes del cliente y archivos leyó esta vez. */
+  mensajes: number;
+  archivos: number;
+  /** Los archivos que llegaron con «Traer lo nuevo» y se copiaron al presupuesto. */
+  copiados: number;
+};
+
+async function renglonesDeCharla(db: Db, charlaId: string): Promise<RenglonHilo[]> {
+  const { data, error } = await db
+    .from("cli_hilo")
+    .select("id, direccion, autor, tipo, texto, transcripcion, asunto:adjunto->>asunto, archivo:adjunto->>nombre, momento")
+    .eq("conversacion_id", charlaId)
+    .order("momento", { ascending: false })
+    .limit(400);
+  if (error) falla("No se pudo leer la charla", error);
+  return (data ?? []) as RenglonHilo[];
+}
+
+function precargaDe(conv: Conversacion): Precarga {
+  if (!conv.cli_conversacion_id || !conv.precarga) throw new ErrorCharla("Este presupuesto no salió de una charla.", 400);
+  return conv.precarga;
+}
+
+async function guardarPrecarga(db: Db, convId: string, precarga: Precarga): Promise<void> {
+  const { error } = await db.from("asistente_conversaciones").update({ precarga }).eq("id", convId);
+  if (error) falla("No se pudo guardar lo que leyó la IA", error);
+}
+
+/**
+ * La IA lee la charla para el presupuesto (decisión 14): los mensajes del cliente y las fotos con
+ * tilde (`paths`, 6 como mucho, decisión 19). No toca el borrador: devuelve la propuesta y la
+ * pantalla llena lo vacío para aceptar y propone el resto (aplicarPropuesta). Lo leído queda en
+ * la precarga, así no se vuelve a leer al recargar y «Traer lo nuevo» sabe desde dónde.
+ */
+export async function leerCharlaParaPresupuesto(db: Db, conv: Conversacion, p: { modo: ModoLectura; paths: string[] }): Promise<ResultadoLectura> {
+  const pre = precargaDe(conv);
+  const charlaId = conv.cli_conversacion_id!;
+  if (p.modo === "inicial" && pre.ia) return { lectura: pre.ia, propuesta: pre.ia.propuesta, ya: true, mensajes: pre.ia.mensajes, archivos: pre.ia.archivos, copiados: 0 };
+
+  const traer = p.modo === "traer";
+  const desde = traer ? pre.ia?.hasta ?? conv.created_at : null;
+  const [renglones, b] = await Promise.all([renglonesDeCharla(db, charlaId), conv.borrador_id ? leerBorrador(db, conv.borrador_id) : Promise.resolve(null)]);
+  const charla = charlaParaIa(renglones, desde);
+
+  // Con «Traer lo nuevo», las fotos y los planos nuevos del cliente se copian al presupuesto (y
+  // aparecen en la tira) y son los que lee la IA.
+  let archivos = pre.archivos ?? [];
+  let adjuntos: ArchivoCharla[];
+  let copiados = 0;
+  if (traer) {
+    const yaCopiados = new Set(archivos.map((a) => a.hiloId));
+    const nuevos = (await archivosDelHilo(db, charlaId))
+      .filter((x) => x.direccion === "entrante" && x.path && x.mime && legiblePorIa(x.mime) && x.tipo !== "sticker" && (!desde || x.momento > desde) && !yaCopiados.has(x.id))
+      .slice(0, MAX_PARA_IA);
+    const copias = nuevos.length ? await copiarAlPresupuesto(db, conv.id, nuevos, { fachadaId: null, prefijo: `nuevo-${Date.now().toString(36)}`, nuevo: true }) : [];
+    copiados = copias.length;
+    archivos = [...archivos, ...copias];
+    adjuntos = copias;
+  } else {
+    const pedidos = new Set(p.paths);
+    adjuntos = archivos.filter((a) => pedidos.has(a.path) && legiblePorIa(a.mime)).slice(0, MAX_PARA_IA);
+  }
+
+  const ahora = new Date().toISOString();
+  const hasta = [charla.hasta, pre.ia?.hasta ?? null].filter((x): x is string => !!x).sort().at(-1) ?? ahora;
+  let propuesta: PropuestaIA = { tipo: null, s0: null, campos: [], filas: [], nota: null };
+  let leidos = 0;
+  if (charla.mensajes || adjuntos.length) {
+    const r = await leerCharlaConIa({
+      db, charla: charla.texto, nuevo: traer,
+      adjuntos: adjuntos.map((a) => ({ path: a.path, tipo: a.mime, nombre: a.nombre })),
+      actual: b ? resumenCortoBorrador(b) : null,
+    });
+    propuesta = filtrarParaCharla(r.propuesta);
+    leidos = r.archivosLeidos;
+  }
+  // Lo resuelto mientras leía (Aplicar o Descartar en la pantalla) no se pierde.
+  const { data: ahoraPre } = await db.from("asistente_conversaciones").select("precarga").eq("id", conv.id).maybeSingle();
+  const resueltosAhora = ((ahoraPre?.precarga as Precarga | null)?.ia?.resueltos ?? []) as string[];
+  const lectura: LecturaCharla = {
+    at: ahora,
+    hasta,
+    mensajes: traer ? (pre.ia?.mensajes ?? 0) + charla.mensajes : charla.mensajes,
+    archivos: traer ? (pre.ia?.archivos ?? 0) + leidos : leidos,
+    propuesta: traer && pre.ia ? sumarPropuestas(pre.ia.propuesta, propuesta) : propuesta,
+    resueltos: [...new Set([...(pre.ia?.resueltos ?? []), ...resueltosAhora])],
+  };
+  await guardarPrecarga(db, conv.id, { ...pre, archivos, ia: lectura });
+  return { lectura, propuesta, ya: false, mensajes: charla.mensajes, archivos: leidos, copiados };
+}
+
+/** Lo que ya se aplicó o se descartó de lo que propuso la IA: no se vuelve a proponer. */
+export async function resolverPropuestas(db: Db, conv: Conversacion, claves: string[]): Promise<void> {
+  const pre = precargaDe(conv);
+  if (!pre.ia || !claves.length) return;
+  const resueltos = [...new Set([...pre.ia.resueltos, ...claves])].slice(-300);
+  await guardarPrecarga(db, conv.id, { ...pre, ia: { ...pre.ia, resueltos } });
+}
+
+/** Lo que el cliente dijo o mandó después de la última lectura (para «Traer lo nuevo»). */
+export async function nuevosParaPresupuesto(db: Db, conv: Conversacion): Promise<{ mensajes: number; archivos: number }> {
+  const pre = conv.precarga;
+  if (!conv.cli_conversacion_id || !pre?.ia?.hasta) return { mensajes: 0, archivos: 0 };
+  const { data, error } = await db
+    .from("cli_hilo")
+    .select("direccion, tipo, momento")
+    .eq("conversacion_id", conv.cli_conversacion_id)
+    .eq("direccion", "entrante")
+    .gt("momento", pre.ia.hasta)
+    .limit(100);
+  if (error) return { mensajes: 0, archivos: 0 };
+  return nuevosDesde((data ?? []) as { direccion: RenglonHilo["direccion"]; tipo: string; momento: string }[], pre.ia.hasta);
 }

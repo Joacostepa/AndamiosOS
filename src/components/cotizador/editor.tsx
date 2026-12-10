@@ -12,7 +12,8 @@ import { CuerpoChat, PanelCajon, useCajonAsistente } from "@/components/asistent
 import { TarjetaPdf } from "@/components/asistente/tarjetas";
 import { subirAdjunto, useChat, useConversacion, type Adjunto } from "@/hooks/use-asistente";
 import {
-  decidirAccion, ErrorConBorrador, guardarFormulario, interpretar, llamarHerramienta, mandarConTomas, mejorarAlcance, tomarPropuesta, useContextoCotizador,
+  decidirAccion, ErrorConBorrador, guardarFormulario, interpretar, leerCharla, llamarHerramienta, mandarConTomas, mejorarAlcance, resolverPropuestasIa, tomarPropuesta,
+  useContextoCotizador, useNuevosDeCharla,
 } from "@/hooks/use-cotizador";
 import { recalcular, type ResultadoBorrador } from "@/lib/asistente/borrador";
 import type { AccionVista, BorradorVista, PdfVista } from "@/lib/asistente/eventos";
@@ -28,7 +29,11 @@ import { aplicarPropuesta, ETIQUETAS, type Cambio } from "@/lib/cotizador-rapido
 import type { PropuestaIA } from "@/lib/cotizador-rapido/interpretar";
 import { cn } from "@/lib/utils";
 import { FaltasContext, OrigenesContext, pesos } from "./campos";
-import { AvisosCharla, BandaCharla, TiraCharla } from "./de-la-charla";
+import { AvisosCharla, BandaCharla, LineaLectura, NuevosCharla, PropuestasIa, TiraCharla, type EstadoLectura } from "./de-la-charla";
+import {
+  alternarParaIa, horaCorta, leeSola, mismasFotos, paraIaPorDefecto, sirveParaPdf, textoLectura, textoNuevos, textoTraido, type LecturaCharla,
+} from "@/lib/cotizador-rapido/leer-charla";
+import type { ModoLectura } from "@/lib/cotizador-rapido/charla";
 import { EstadoCorto, PanelGuardar, PieGuardar, type AccionesPanel, type DatosPanel } from "./panel-guardar";
 import { etiquetasVigentes } from "@/lib/cotizador-rapido/origenes";
 import {
@@ -62,7 +67,10 @@ export function Editor({ id }: { id: string }) {
   const vinculo = detalle.data?.charla ?? null;
   const precarga = detalle.data?.precarga ?? null;
   const puedeChat = detalle.data?.conversacion.chat !== false;
-  const [paraIa, setParaIa] = useState<ReadonlySet<string>>(new Set());
+  // Las fotos de la tira con tilde para la IA (decisión 19): hasta que se toque una, las de por
+  // defecto (la fachada de Tomás primero, 6 como mucho).
+  const [paraIaElegidas, setParaIa] = useState<string[] | null>(null);
+  const paraIa = useMemo(() => paraIaElegidas ?? paraIaPorDefecto(precarga?.archivos ?? []), [paraIaElegidas, precarga?.archivos]);
 
   // ── El cajón «Preguntale al asistente» (etapa 5): la misma conversación del presupuesto ────
   // Trabaja sobre este presupuesto («armá un plan de pagos en 3 cuotas»). Va al costado sin tapar
@@ -246,9 +254,9 @@ export function Editor({ id }: { id: string }) {
     const deducidos = Object.entries(form?.ia ?? {}).filter(([k, v]) => v.deducido && k !== "fechaNecesidad" && k !== "duracion").map(([k]) => etiquetaIa(k));
     // Lleva al aviso de arriba, que tiene cada dato con su ✓ y «Confirmar todo» (JS, 12/11: antes
     // llevaba a la sección del tipo, y un dato deducido de otra sección no tenía botón).
-    if (deducidos.length) out.unshift({ texto: `Confirmá lo que dedujo la IA: ${deducidos.join(", ")}`, seccion: "ia-confirmar" });
+    if (deducidos.length) out.unshift({ texto: `${precarga?.ia ? "Aceptá lo que propuso la IA" : "Confirmá lo que dedujo la IA"}: ${deducidos.join(", ")}`, seccion: "ia-confirmar" });
     return out;
-  }, [vista, form?.ia]);
+  }, [vista, form?.ia, precarga?.ia]);
   const seccionesConFalta = new Set(faltantes.map((x) => x.seccion));
   // Lo que falta, por sección, para pintarla en rojo (Seccion lo lee de FaltasContext). El render
   // está en la sección de las jornadas.
@@ -394,18 +402,16 @@ export function Editor({ id }: { id: string }) {
     }
   };
 
-  const deLaTira = (precarga?.archivos ?? []).filter((a) => paraIa.has(a.path)).map((a) => ({ path: a.path, tipo: a.mime, nombre: a.nombre }));
   const leer = async () => {
-    if (!pegado.trim() && !adjuntos.length && !deLaTira.length) return;
+    if (!pegado.trim() && !adjuntos.length) return;
     setLeyendo(true);
     try {
-      const todos = [...adjuntos.map(({ path, tipo, nombre }) => ({ path, tipo, nombre })), ...deLaTira.filter((a) => !adjuntos.some((x) => x.path === a.path))].slice(0, 6);
+      const todos = adjuntos.map(({ path, tipo, nombre }) => ({ path, tipo, nombre })).slice(0, 6);
       const escrito = pegado;
       const r = await interpretar(id, pegado, todos);
       if (r.recortado) toast.info(avisoRecorte(r.original), { duration: 10_000 });
       setPegado("");
       setAdjuntos([]);
-      setParaIa(new Set());
       usarPropuesta(r.propuesta, escrito);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "No se pudo leer");
@@ -413,6 +419,84 @@ export function Editor({ id }: { id: string }) {
       setLeyendo(false);
     }
   };
+
+  // ── La IA lee la charla sola al abrir (etapa 6, decisión 14 de JS) ──────────────────────
+  // Sólo propone, nunca pisa: lo vacío se llena marcado «IA» para aceptar con un clic (✓) y lo
+  // que choca con lo que juntó Tomás va a «La IA propone cambiar», de a uno. Una vez por
+  // presupuesto: lo leído queda guardado y al recargar vuelve lo que falta resolver.
+  const [lectura, setLectura] = useState<EstadoLectura>({ estado: "nada" });
+  const [propuestasIa, setPropuestasIa] = useState<Cambio[]>([]);
+  /** Las fotos que leyó la última vez: si el tilde cambia, «Leer con estas fotos». */
+  const [leidas, setLeidas] = useState<string[] | null>(null);
+  const resueltos = useRef<Set<string>>(new Set());
+
+  const tomarLectura = useCallback((prop: PropuestaIA, l: LecturaCharla, o: { modo: ModoLectura; archivos: number; ya: boolean }) => {
+    const f = formRef.current;
+    if (!f) return;
+    for (const k of l.resueltos) resueltos.current.add(k);
+    // Al recargar (ya leída) y con «Traer lo nuevo», todo es propuesta: lo vacío también.
+    const soloCambios = o.ya || o.modo === "traer";
+    const r = aplicarPropuesta(f, prop, `charla-${Date.now().toString(36)}`, { paraAceptar: true, filasComoCambio: true, soloCambios, resueltos: resueltos.current });
+    if (r.completados) cambiar(() => r.formulario);
+    if (r.llenados.length) {
+      for (const k of r.llenados) resueltos.current.add(k);
+      void resolverPropuestasIa(id, r.llenados);
+    }
+    setPropuestasIa((xs) => {
+      const m = new Map(xs.map((c) => [c.clave, c]));
+      for (const c of r.cambios) m.set(c.clave, c);
+      return [...m.values()];
+    });
+    const texto = o.modo === "traer" ? textoTraido(r.cambios.length)
+      : o.ya ? `La IA leyó la charla${l.archivos ? ` y ${l.archivos} foto${l.archivos === 1 ? "" : "s"}` : ""} el ${horaCorta(l.at)}: lo que propuso está marcado «IA». No pisó nada de lo que juntó Tomás.`
+      : textoLectura({ archivos: o.archivos, completados: r.completados, cambios: r.cambios.length });
+    setLectura({ estado: "listo", texto, nota: prop.nota });
+    if (r.formulario.obra.direccion && r.formulario.obra.direccion !== f.obra.direccion) setTimeout(() => void verificarDireccion(true), 50);
+  }, [cambiar, id, verificarDireccion]);
+
+  const correrLectura = useCallback(async (modo: ModoLectura, paths: string[]) => {
+    setLectura({ estado: "leyendo", archivos: modo === "traer" ? 0 : paths.length, que: modo });
+    try {
+      // Lo cargado, guardado: la IA lo ve como «lo que ya está» y no lo repite.
+      await alDia();
+      const r = await leerCharla(id, modo, modo === "traer" ? [] : paths);
+      if (modo !== "traer") setLeidas(paths);
+      tomarLectura(r.propuesta, r.lectura, { modo, archivos: r.archivos, ya: r.ya });
+      // Las fotos nuevas que trajo aparecen en la tira (con su link).
+      if (r.copiados) void qc.invalidateQueries({ queryKey: ["asistente-conversacion", id] });
+      void qc.invalidateQueries({ queryKey: ["cotizador-charla-nuevos", id] });
+    } catch (e) {
+      setLectura({ estado: "error", mensaje: e instanceof Error ? e.message : "falló la conexión." });
+    }
+  }, [alDia, id, qc, tomarLectura]);
+
+  const lecturaIniciada = useRef(false);
+  useEffect(() => {
+    if (!form || !servidor || !precarga || lecturaIniciada.current || !leeSola(precarga)) return;
+    lecturaIniciada.current = true;
+    const porDefecto = paraIaPorDefecto(precarga.archivos);
+    if (precarga.ia) {
+      setLeidas(porDefecto);
+      tomarLectura(precarga.ia.propuesta, precarga.ia, { modo: "inicial", archivos: precarga.ia.archivos, ya: true });
+    } else void correrLectura("inicial", porDefecto);
+  }, [form, servidor, precarga, tomarLectura, correrLectura]);
+
+  /** Aplicar o descartar lo que propuso la IA: queda resuelto (no vuelve a aparecer). */
+  const resolverIa = (cs: readonly Cambio[], aplicar: boolean) => {
+    const antes = formRef.current?.obra.direccion;
+    if (aplicar) cambiar((f) => cs.reduce((x, c) => c.aplicar(x), f));
+    // Con la dirección nueva, al catastro (como lo pegado).
+    if (aplicar && formRef.current?.obra.direccion && formRef.current.obra.direccion !== antes) setTimeout(() => void verificarDireccion(true), 50);
+    const claves = cs.map((c) => c.clave);
+    for (const k of claves) resueltos.current.add(k);
+    setPropuestasIa((xs) => xs.filter((x) => !claves.includes(x.clave)));
+    void resolverPropuestasIa(id, claves);
+  };
+
+  // «Traer lo nuevo»: lo que el cliente dijo después de la lectura.
+  const lecturaLista = lectura.estado === "listo";
+  const nuevos = useNuevosDeCharla(id, !!precarga && lecturaLista);
+  const avisoNuevos = nuevos.data && vinculo ? textoNuevos(nuevos.data, vinculo.nombre) : null;
 
   // ── Abrir un S0 ────────────────────────────────────────────────────────────────────────
   const [ventaVieja, setVentaVieja] = useState<{ venta: string; lineas: { descripcion: string; subtotal?: number }[] } | null>(null);
@@ -580,6 +664,8 @@ export function Editor({ id }: { id: string }) {
     cambiar((x) => ({ ...x, ia: Object.fromEntries(Object.entries(x.ia).map(([k, v]) => [k, clave === null || k === clave ? { ...v, deducido: false } : v])) }));
   const bloqueado = chatOcupado;
   const origenes = precarga ? etiquetasVigentes(form, precarga.origenes) : new Map();
+  // La foto de la fachada que marcó Tomás se ofrece para el PDF (decisión 19), como opción.
+  const fachadaParaPdf = (precarga?.archivos ?? []).filter((a) => a.fachada && a.url && sirveParaPdf(a.mime)).map((a) => ({ path: a.path, nombre: "Foto de la fachada (de la charla)", url: a.url! }));
   // Las fotos de la charla elegidas para el PDF se ven en la sección del render como las subidas.
   const vistasConCharla = precarga?.archivos.length
     ? { ...Object.fromEntries(precarga.archivos.filter((a) => a.url).map((a) => [a.path, a.url!])), ...vistasPropias }
@@ -670,6 +756,10 @@ export function Editor({ id }: { id: string }) {
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start">
         <div className={cn("flex min-w-0 flex-col gap-4", congelado && "pointer-events-none opacity-60")}>
           {precarga && <AvisosCharla precarga={precarga} f={form} cambiar={cambiar} />}
+          {avisoNuevos && lecturaLista && <NuevosCharla texto={avisoNuevos} onTraer={() => void correrLectura("traer", [])} trayendo={false} />}
+          <LineaLectura lectura={lectura} ocupado={lectura.estado === "leyendo"} cambiaronFotos={!!leidas && !mismasFotos(leidas, paraIa)}
+            onDeNuevo={() => void correrLectura("de_nuevo", paraIa)} />
+          <PropuestasIa cambios={propuestasIa} onAplicar={(c) => resolverIa([c], true)} onDescartar={(c) => resolverIa([c], false)} onTodo={() => resolverIa(propuestasIa, true)} />
 
           {/* La única caja de IA del presupuesto (etapa 5): un dato o una corrección llena los
               campos; lo que es más que un dato va escrito al cajón del asistente (caja.ts). */}
@@ -694,7 +784,7 @@ export function Editor({ id }: { id: string }) {
                 {subiendo ? <Loader2 className="size-4 animate-spin" /> : <Paperclip className="size-4" />} Adjuntar
                 <input type="file" accept="image/*,application/pdf" multiple hidden onChange={(e) => { void adjuntar(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
               </label>
-              <Button className="h-11 bg-hd-boton px-5 text-white hover:bg-hd-boton-hover" disabled={leyendo || subiendo || (!pegado.trim() && !adjuntos.length && !deLaTira.length)} onClick={leer}>
+              <Button className="h-11 bg-hd-boton px-5 text-white hover:bg-hd-boton-hover" disabled={leyendo || subiendo || (!pegado.trim() && !adjuntos.length)} onClick={leer}>
                 {leyendo ? <><Loader2 className="animate-spin" /> Leyendo…</> : "Completar"}
               </Button>
             </div>
@@ -757,10 +847,10 @@ export function Editor({ id }: { id: string }) {
             onMejorarAlcance={async (texto) => { await alDia(); return (await mejorarAlcance(id, texto)).texto; }} />
           {precarga && (
             <TiraCharla precarga={precarga} f={form} cambiar={cambiar} paraIa={paraIa}
-              onIa={(path, si) => setParaIa((xs) => { const n = new Set(xs); if (si) n.add(path); else n.delete(path); return n; })} />
+              onIa={(path, si) => setParaIa(alternarParaIa(paraIa, path, si))} />
           )}
           <SeccionJornadas f={form} cambiar={cambiar} renders={contexto.data?.renders ?? []} alertaJornadas={intento && seccionesConFalta.has("s-jornadas")}
-            alertaRender={intento && seccionesConFalta.has("s-render")} onSubir={subirRender} subiendo={subiendoRender > 0} vistas={vistasConCharla}
+            alertaRender={intento && seccionesConFalta.has("s-render")} onSubir={subirRender} subiendo={subiendoRender > 0} vistas={vistasConCharla} ofrecidas={fachadaParaPdf}
             onDespues={async () => { await alDia(); toast.success("Quedó en Presupuestos, en curso."); router.push("/comercial/presupuestos"); }} />
           <SeccionCondiciones f={form} cambiar={cambiar} tarifas={tarifas} alerta={intento && seccionesConFalta.has("s-condiciones")} />
           <SeccionTextos f={form} cambiar={cambiar} borrador={vista.b} alerta={intento && seccionesConFalta.has("s-textos")} />

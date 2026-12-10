@@ -69,16 +69,11 @@ function hoyBA(): string {
   return `${dia} ${fecha}`;
 }
 
-export async function interpretarPegado(p: {
-  db: SupabaseClient;
-  texto: string;
-  adjuntos: AdjuntoIA[];
-  /** El presupuesto actual, resumido: para entender las correcciones. */
-  actual: string | null;
-}): Promise<{ propuesta: PropuestaIA; usoUsd: number }> {
+/** Los adjuntos como bloques para Claude (fotos y PDF; lo demás no se lee). */
+async function bloquesDeAdjuntos(db: SupabaseClient, adjuntos: AdjuntoIA[]): Promise<{ bloques: Anthropic.ContentBlockParam[]; leidos: number }> {
   const bloques: Anthropic.ContentBlockParam[] = [];
-  for (const a of p.adjuntos.slice(0, 6)) {
-    const { data, error } = await p.db.storage.from("comercial").download(a.path);
+  for (const a of adjuntos.slice(0, 6)) {
+    const { data, error } = await db.storage.from("comercial").download(a.path);
     if (error || !data) continue;
     const base64 = Buffer.from(await data.arrayBuffer()).toString("base64");
     if (a.tipo === "application/pdf") {
@@ -87,19 +82,15 @@ export async function interpretarPegado(p: {
       bloques.push({ type: "image", source: { type: "base64", media_type: a.tipo.replace("jpg", "jpeg") as "image/png" | "image/jpeg" | "image/webp" | "image/gif", data: base64 } });
     }
   }
-  bloques.push({
-    type: "text",
-    text: [
-      `Hoy es ${hoyBA()}.`,
-      p.actual ? `<presupuesto_actual>\n${p.actual}\n</presupuesto_actual>` : "",
-      `<lo_que_pego_el_vendedor>\n${p.texto.trim() || "(sólo los adjuntos)"}\n</lo_que_pego_el_vendedor>`,
-    ].filter(Boolean).join("\n\n"),
-  });
+  return { bloques, leidos: bloques.length };
+}
 
+/** Una llamada a Claude con salida estructurada: la propuesta y lo que costó. */
+async function pedirPropuesta(sistema: string, bloques: Anthropic.ContentBlockParam[]): Promise<{ propuesta: PropuestaIA; usoUsd: number }> {
   const respuesta = await new Anthropic().messages.parse({
     model: MODELO,
     max_tokens: 8000,
-    system: SISTEMA,
+    system: sistema,
     messages: [{ role: "user", content: bloques }],
     // Es leer y ubicar datos: con poco pensamiento alcanza y tarda segundos, no minutos.
     output_config: { effort: "low", format: zodOutputFormat(Propuesta) },
@@ -109,4 +100,63 @@ export async function interpretarPegado(p: {
   const u = respuesta.usage;
   const usoUsd = ((u.input_tokens + (u.cache_creation_input_tokens ?? 0)) * 4 + (u.cache_read_input_tokens ?? 0) * 0.2 + u.output_tokens * 20) / 1_000_000;
   return { propuesta: respuesta.parsed_output, usoUsd };
+}
+
+export async function interpretarPegado(p: {
+  db: SupabaseClient;
+  texto: string;
+  adjuntos: AdjuntoIA[];
+  /** El presupuesto actual, resumido: para entender las correcciones. */
+  actual: string | null;
+}): Promise<{ propuesta: PropuestaIA; usoUsd: number }> {
+  const { bloques } = await bloquesDeAdjuntos(p.db, p.adjuntos);
+  bloques.push({
+    type: "text",
+    text: [
+      `Hoy es ${hoyBA()}.`,
+      p.actual ? `<presupuesto_actual>\n${p.actual}\n</presupuesto_actual>` : "",
+      `<lo_que_pego_el_vendedor>\n${p.texto.trim() || "(sólo los adjuntos)"}\n</lo_que_pego_el_vendedor>`,
+    ].filter(Boolean).join("\n\n"),
+  });
+  return pedirPropuesta(SISTEMA, bloques);
+}
+
+// ── La charla de WhatsApp, al abrir el cotizador desde ella (rediseño de Comercial, etapa 6) ──
+
+const SISTEMA_CHARLA = `${SISTEMA}
+
+Esta vez no pega nada un vendedor: te pasan la charla de WhatsApp (o de mail) entre el CLIENTE y Tomás, el asistente de Andamios Buenos Aires que lo atiende, y las fotos o planos que eligió el vendedor. Tomás ya cargó en el presupuesto lo que juntó (está en <presupuesto_actual>). Vos buscás lo que FALTA o lo que el cliente dijo distinto.
+
+Reglas de la charla:
+- Los datos salen SÓLO de lo que dice el CLIENTE (renglones «CLIENTE:») y de sus fotos o planos. Lo de TOMÁS y del VENDEDOR es contexto para entender una respuesta corta («sí», «dale», «la de 6»), nunca un dato por sí solo.
+- No repitas lo que ya está en el presupuesto con el mismo valor. Si el cliente dijo algo distinto de lo cargado, devolvelo con su cita: una persona decide.
+- Nunca devuelvas precios (precioMl, precioM2), jornadas (jornadasArmado, jornadasDesarme) ni render, aunque el cliente hable de plata o de días de armado: eso lo decide una persona.
+- Lo último que dijo el cliente vale más que lo anterior («al final son 10 metros»).
+- La foto con el frente marcado en naranja la mandó Tomás (es de Google): sirve para ver el edificio, no es un dato que dijo el cliente.
+- cita: las palabras del cliente, cortas.`;
+
+/**
+ * Lee la charla al abrir el cotizador desde ella (decisión 14 de JS): sólo propone, nunca pisa
+ * (eso lo hace la pantalla con aplicarPropuesta). `charla`: el texto de charlaParaIa. `nuevo`:
+ * es sólo lo que llegó después de la última lectura («Traer lo nuevo»).
+ */
+export async function leerCharlaConIa(p: {
+  db: SupabaseClient;
+  charla: string;
+  adjuntos: AdjuntoIA[];
+  actual: string | null;
+  nuevo: boolean;
+}): Promise<{ propuesta: PropuestaIA; usoUsd: number; archivosLeidos: number }> {
+  const { bloques, leidos } = await bloquesDeAdjuntos(p.db, p.adjuntos);
+  bloques.push({
+    type: "text",
+    text: [
+      `Hoy es ${hoyBA()}.`,
+      p.actual ? `<presupuesto_actual>\n${p.actual}\n</presupuesto_actual>` : "",
+      p.nuevo ? "Esto es SÓLO lo que el cliente dijo después de que se armó el presupuesto: devolvé lo que cambia o agrega." : "",
+      `<charla>\n${p.charla.trim() || "(el cliente no escribió nada: sólo los adjuntos)"}\n</charla>`,
+    ].filter(Boolean).join("\n\n"),
+  });
+  const r = await pedirPropuesta(SISTEMA_CHARLA, bloques);
+  return { ...r, archivosLeidos: leidos };
 }

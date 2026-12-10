@@ -194,11 +194,11 @@ test("el tipo según el trabajo", () => {
   assert.equal(tipoDeLaFicha(ficha({ trabajo: null, alturaBandeja: 3 })), "bandeja");
 });
 
-test("archivos (decisión 19): la fachada primero, después lo último del cliente, hasta 6", () => {
+test("archivos (decisión 19): la fachada primero, después lo último del cliente, hasta 12", () => {
   const fila = (id: string, direccion: ArchivoHilo["direccion"], mime: string, momento: string, nombre = `${id}.jpg`, tipo = "image"): ArchivoHilo =>
     ({ id, direccion, tipo, path: `clientes/c-1/${id}`, mime, nombre, momento });
   const filas: ArchivoHilo[] = [
-    ...Array.from({ length: 7 }, (_, i) => fila(`f${i}`, "entrante", "image/jpeg", `2026-12-09T1${i}:00:00Z`)),
+    ...Array.from({ length: 12 }, (_, i) => fila(`f${i}`, "entrante", "image/jpeg", `2026-12-08T${String(i + 10).padStart(2, "0")}:00:00Z`)),
     fila("plano", "entrante", "application/pdf", "2026-12-09T18:00:00Z", "plano.pdf", "document"),
     fila("video", "entrante", "video/mp4", "2026-12-09T19:00:00Z", "v.mp4", "video"),
     fila("fach", "saliente", "image/jpeg", "2026-12-09T09:00:00Z", "fachada-099-123-004.jpg"),
@@ -206,9 +206,9 @@ test("archivos (decisión 19): la fachada primero, después lo último del clien
     fila("sticker", "entrante", "image/webp", "2026-12-09T20:00:00Z", "s.webp", "sticker"),
   ];
   const elegidos = elegirArchivosCharla(filas, "099-123-004");
-  assert.equal(elegidos.length, 6);
+  assert.equal(elegidos.length, 12);
   assert.equal(elegidos[0].id, "fach");
-  assert.deepEqual(elegidos.slice(1).map((x) => x.id), ["plano", "f6", "f5", "f4", "f3"]);
+  assert.deepEqual(elegidos.slice(1).map((x) => x.id), ["plano", "f11", "f10", "f9", "f8", "f7", "f6", "f5", "f4", "f3", "f2"]);
   assert.equal(elegirArchivosCharla(filas, null)[0].id, "fach", "sin parcela, igual se reconoce por el nombre");
 });
 

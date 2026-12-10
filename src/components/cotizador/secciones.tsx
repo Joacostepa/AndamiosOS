@@ -602,12 +602,14 @@ const TIPOS_RENDER_POR: Record<Formulario["tipo"], string[]> = {
   bandeja: ["bandeja"], fachada: ["fachada"], desglosado: ["torre", "plataforma", "apuntalamiento", "evento", "otro"],
 };
 
-export function SeccionJornadas({ f, cambiar, renders, alertaJornadas, alertaRender, onSubir, subiendo, vistas, onDespues }: {
+export function SeccionJornadas({ f, cambiar, renders, alertaJornadas, alertaRender, onSubir, subiendo, vistas, onDespues, ofrecidas = [] }: {
   f: Formulario; cambiar: Cambiar; renders: Render[]; alertaJornadas: boolean; alertaRender: boolean;
   /** Sube una foto propia (elegida o pegada) y la suma al final de las elegidas. */
   onSubir: (archivo: File) => void; subiendo: boolean;
   /** La vista de cada foto propia subida en esta sesión (path → URL firmada). */
   vistas: Record<string, string>; onDespues: () => void;
+  /** Fotos que se ofrecen para el PDF sin estar elegidas: la de la fachada que marcó Tomás (decisión 19). */
+  ofrecidas?: { path: string; nombre: string; url: string }[];
 }) {
   const j = f.jornadas;
   const op = [0.5, 1, 2, 3];
@@ -678,8 +680,13 @@ export function SeccionJornadas({ f, cambiar, renders, alertaJornadas, alertaRen
               onClick={() => cambiar((x) => ({ ...x, render: alternarRender(x.render, { renderId: r.id, path: null }) }))} />
           ))}
           {propias.map((path, i) => (
-            <BotonRender key={path} activo numero={orden(path)} nombre={`Foto propia${propias.length > 1 ? ` ${i + 1}` : ""}`} url={vistas[path] ?? null}
+            <BotonRender key={path} activo numero={orden(path)} nombre={ofrecidas.find((o) => o.path === path)?.nombre ?? `Foto propia${propias.length > 1 ? ` ${i + 1}` : ""}`} url={vistas[path] ?? null}
               titulo="Tocala para sacarla" onClick={() => cambiar((x) => ({ ...x, render: alternarRender(x.render, { renderId: null, path }) }))} />
+          ))}
+          {ofrecidas.filter((o) => !propias.includes(o.path)).map((o) => (
+            <BotonRender key={o.path} activo={false} nombre={`${o.nombre} · opcional`} url={o.url}
+              titulo="La foto de Google con el frente marcado que le mandó Tomás. Tocala para sumarla al PDF."
+              onClick={() => cambiar((x) => ({ ...x, render: alternarRender(x.render, { renderId: null, path: o.path }) }))} />
           ))}
           <BotonRender activo={false} nombre={subiendo ? "Subiendo…" : "Subir foto o render"}
             icono={subiendo ? <Loader2 className="size-6 animate-spin" /> : <Upload className="size-6" />} onClick={() => archivo.current?.click()} />

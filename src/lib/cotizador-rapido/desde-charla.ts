@@ -15,7 +15,8 @@
 //     Tomás); escalera o pedido simple: las piezas SIN PRECIO, «el precio lo ponés vos»;
 //   · el precio por m.l. queda en blanco: el motor pone la tarifa vigente de esa altura, como en
 //     el cotizador de hoy (si es un rango, la pantalla lo muestra para elegir);
-//   · fotos (19): las últimas del cliente, la de la fachada que marcó Tomás primero, hasta 6.
+//   · fotos (19): las últimas del cliente, la de la fachada que marcó Tomás primero, hasta 12
+//     (la IA lee las que tienen tilde, 6 como mucho: leer-charla.ts).
 //
 // Puro (sin base ni red): lo usa la ruta que crea el presupuesto (src/lib/cotizador-rapido/charla.ts)
 // y la pantalla (las etiquetas de origen). Con tests en desde-charla.test.ts.
@@ -30,6 +31,7 @@ import type { LineaAlquiler } from "../clientes/alquiler-simple.ts";
 import { BANDERA } from "../clientes/para-slack.ts";
 import { aplicarFormulario, formularioDesdeBorrador, idFila, type FilaDesglose, type Formulario, type TipoCotizacion } from "./formulario.ts";
 import { valorDe, type ClaveOrigen, type MarcaOrigen, type OrigenCampo } from "./origenes.ts";
+import type { LecturaCharla } from "./leer-charla.ts";
 
 export { CAMPO_DE_CLAVE, ETIQUETA_ORIGEN, etiquetasVigentes, valorDe, type ClaveOrigen, type MarcaOrigen, type OrigenCampo } from "./origenes.ts";
 
@@ -49,6 +51,8 @@ export type ArchivoCharla = {
   /** El renglón del hilo de donde salió. */
   hiloId: string;
   momento: string;
+  /** Llegó con «Traer lo nuevo», después de armar el presupuesto. */
+  nuevo?: boolean;
 };
 
 /** Los metros del cliente contra los del catastro (decisión 16): el aviso para elegir. */
@@ -68,6 +72,8 @@ export type Precarga = {
   archivos: ArchivoCharla[];
   /** El S0 a abrir apenas carga el editor (sólo con `desde: "s0"`). */
   s0: string | null;
+  /** Lo que leyó la IA de la charla al abrir el cotizador (etapa 6, decisión 14). Sin leer: no está. */
+  ia?: LecturaCharla | null;
 };
 
 // ── Lo que entra ────────────────────────────────────────────────────────────────────────
@@ -365,7 +371,8 @@ export function armarDesdeCharla(base: DatosBorrador, e: EntradaCharla, ctx: { t
 /** Un renglón del hilo con un archivo (cli_hilo con adjunto.path). */
 export type ArchivoHilo = { id: string; direccion: "entrante" | "saliente" | "evento"; tipo: string; path: string | null; mime: string | null; nombre: string | null; momento: string };
 
-export const MAX_ARCHIVOS_CHARLA = 6;
+/** Los que se copian al presupuesto (la IA lee hasta 6 de éstos, los que tienen tilde). */
+export const MAX_ARCHIVOS_CHARLA = 12;
 
 const IMAGEN = /^image\/(jpe?g|png|webp|gif)$/;
 const EXTENSION: Record<string, string> = { "image/jpeg": "jpg", "image/jpg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "application/pdf": "pdf" };

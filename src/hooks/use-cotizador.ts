@@ -8,6 +8,7 @@ import type { Formulario } from "@/lib/cotizador-rapido/formulario";
 import type { PropuestaIA } from "@/lib/cotizador-rapido/interpretar";
 import { recortarPegado } from "@/lib/cotizador-rapido/pegado";
 import type { FilaPresupuesto } from "@/lib/cotizador-rapido/presupuestos";
+import type { ModoLectura, ResultadoLectura } from "@/lib/cotizador-rapido/charla";
 
 // El cotizador rápido del lado de la pantalla: tarifas para calcular al instante, y las llamadas
 // a /api/comercial/asistente/cotizador (guardar el formulario, herramientas, interpretar, confirmar).
@@ -67,6 +68,28 @@ export async function interpretar(conversacionId: string, texto: string, adjunto
   const r = recortarPegado(texto);
   const body = await pedir<{ propuesta: PropuestaIA; usoUsd: number; recortado?: boolean; original?: number }>(`${BASE}/${conversacionId}/interpretar`, { method: "POST", body: JSON.stringify({ texto: r.texto, adjuntos }) });
   return { ...body, recortado: r.recortado || !!body.recortado, original: r.recortado ? r.original : body.original ?? texto.length };
+}
+
+/** La lectura de la charla por la IA (etapa 6): inicial al abrir, de nuevo con otras fotos o «Traer lo nuevo». */
+export function leerCharla(conversacionId: string, modo: ModoLectura, paths: string[] = []) {
+  return pedir<ResultadoLectura>(`${BASE}/${conversacionId}/charla`, { method: "POST", body: JSON.stringify({ modo, paths }) });
+}
+
+/** Lo ya aplicado o descartado de lo que propuso la IA (no se vuelve a proponer). No falla nunca. */
+export async function resolverPropuestasIa(conversacionId: string, resueltos: string[]): Promise<void> {
+  if (!resueltos.length) return;
+  await fetch(`${BASE}/${conversacionId}/charla`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ resueltos: resueltos.slice(0, 100) }) }).catch(() => null);
+}
+
+/** Lo que el cliente dijo después de la última lectura («2 mensajes nuevos de Marcela · Traer»). */
+export function useNuevosDeCharla(conversacionId: string, activo: boolean) {
+  return useQuery({
+    queryKey: ["cotizador-charla-nuevos", conversacionId],
+    queryFn: () => pedir<{ mensajes: number; archivos: number }>(`${BASE}/${conversacionId}/charla`),
+    enabled: activo,
+    refetchInterval: 30_000,
+    staleTime: 15_000,
+  });
 }
 
 /** Borra un presupuesto vacío (el que se creó para leer un pegado que falló). No falla nunca. */

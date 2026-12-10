@@ -8,7 +8,26 @@ import { idFila, productoParaConcepto, type Estado3, type FilaDesglose, type For
 import type { CampoIA, PropuestaIA } from "./interpretar.ts";
 import { duracionDeDias, esFecha, type DuracionObra } from "../odoo/oportunidad.ts";
 
-export type Cambio = { campo: string; de: string; a: string; aplicar: (f: Formulario) => Formulario };
+/**
+ * Un dato de la IA que no se puso solo: se aplica o se descarta. `clave` lo identifica (para no
+ * volver a proponer lo que ya se resolvió, etapa 6); `cita`, de dónde lo sacó.
+ */
+export type Cambio = { campo: string; de: string; a: string; aplicar: (f: Formulario) => Formulario; clave: string; cita?: string };
+
+/** La clave de un dato propuesto: el campo con su valor (otro valor para el mismo campo es otra propuesta). */
+export const claveDeCampo = (campo: string, valor: string) => `campo:${campo}=${valor.trim().toLowerCase()}`;
+export const claveDeFila = (concepto: string) => `fila:${concepto.trim().toLowerCase()}`;
+
+export type OpcionesPropuesta = {
+  /** Todo vuelve como cambio para aplicar, también lo que llenaría un campo vacío («Traer lo nuevo»). */
+  soloCambios?: boolean;
+  /** Los renglones nuevos también se proponen en lugar de sumarse solos (la charla). */
+  filasComoCambio?: boolean;
+  /** Lo que llena queda para aceptar con un clic (✓), aunque esté escrito tal cual (la charla). */
+  paraAceptar?: boolean;
+  /** Lo ya aplicado o descartado (claves): no se vuelve a proponer ni a llenar. */
+  resueltos?: ReadonlySet<string>;
+};
 
 export const ETIQUETAS: Record<CampoIA, string> = {
   razonSocial: "Razón social", cuit: "CUIT", contacto: "Dirigido a", celular: "Celular", email: "Correo", domicilio: "Domicilio",
@@ -84,29 +103,35 @@ export function formularioEnBlanco(f: Formulario): boolean {
   return !f.cliente.razonSocial && !f.obra.direccion && !f.bandeja.metros && !f.fachada.frentes.length && !f.desglose.filas.length;
 }
 
-export function aplicarPropuesta(f0: Formulario, p: PropuestaIA, semilla: string): { formulario: Formulario; cambios: Cambio[]; completados: number } {
+export function aplicarPropuesta(f0: Formulario, p: PropuestaIA, semilla: string, op: OpcionesPropuesta = {}): { formulario: Formulario; cambios: Cambio[]; completados: number; llenados: string[] } {
   let f = f0;
   const cambios: Cambio[] = [];
   let completados = 0;
-  if (p.tipo && p.tipo !== f.tipo) {
-    if (formularioEnBlanco(f)) f = { ...f, tipo: p.tipo };
-    else cambios.push({ campo: "Tipo", de: f.tipo, a: p.tipo, aplicar: (x) => ({ ...x, tipo: p.tipo! }) });
+  /** Las claves de lo que se llenó solo (para darlo por resuelto). */
+  const llenados: string[] = [];
+  const resuelto = (k: string) => !!op.resueltos?.has(k);
+  if (p.tipo && p.tipo !== f.tipo && !resuelto(`tipo:${p.tipo}`)) {
+    if (formularioEnBlanco(f) && !op.soloCambios) f = { ...f, tipo: p.tipo };
+    else cambios.push({ campo: "Tipo", de: f.tipo, a: p.tipo, clave: `tipo:${p.tipo}`, aplicar: (x) => ({ ...x, tipo: p.tipo! }) });
   }
   const ia = { ...f.ia };
   for (const c of p.campos) {
     const acc = ACCESOS[c.campo];
     if (!acc) continue;
+    const clave = claveDeCampo(c.campo, c.valor);
+    if (resuelto(clave)) continue;
     const valor = acc.parsear(c.valor);
     if (valor === null || valor === undefined || valor === "") continue;
     const actual = acc.leer(f);
     const vacio = acc.vacio ? acc.vacio(f) : estaVacio(actual);
-    if (vacio) {
+    const marca = { cita: c.cita.slice(0, 380), deducido: c.deducido || !!op.paraAceptar };
+    if (vacio && !op.soloCambios) {
       f = acc.poner(f, valor);
-      ia[c.campo] = { cita: c.cita.slice(0, 380), deducido: c.deducido };
+      ia[c.campo] = marca;
       completados++;
-    } else if (!igual(actual, valor)) {
-      const marca = { cita: c.cita.slice(0, 380), deducido: c.deducido };
-      cambios.push({ campo: ETIQUETAS[c.campo], de: texto(actual), a: texto(valor), aplicar: (x) => ({ ...acc.poner(x, valor), ia: { ...x.ia, [c.campo]: marca } }) });
+      llenados.push(clave);
+    } else if (vacio || !igual(actual, valor)) {
+      cambios.push({ campo: ETIQUETAS[c.campo], de: vacio ? "—" : texto(actual), a: texto(valor), clave, cita: c.cita.slice(0, 380), aplicar: (x) => ({ ...acc.poner(x, valor), ia: { ...x.ia, [c.campo]: { ...marca, deducido: c.deducido } } }) });
     }
   }
   // Renglones del desglosado: los nuevos se suman; un cambio a uno que ya está, se propone.
@@ -117,19 +142,33 @@ export function aplicarPropuesta(f0: Formulario, p: PropuestaIA, semilla: string
       if (r.monto !== null && r.monto !== existente.precio) {
         const id = existente.id;
         cambios.push({
+          clave: `${claveDeFila(existente.concepto)}=${Math.round(r.monto)}`,
           campo: existente.concepto, de: existente.precio === null ? "—" : `$ ${existente.precio.toLocaleString("es-AR")}`, a: `$ ${Math.round(r.monto).toLocaleString("es-AR")}`,
           aplicar: (x) => ({ ...x, desglose: { ...x.desglose, filas: x.desglose.filas.map((y) => (y.id === id ? { ...y, precio: Math.round(r.monto!), cantidad: 1 } : y)) } }),
         });
       }
       return;
     }
-    if (f.desglose.filas.some((x) => x.concepto.trim().toLowerCase() === r.concepto.trim().toLowerCase() && x.precio === r.monto)) return;
+    const concepto = r.concepto.trim().toLowerCase();
+    if (f.desglose.filas.some((x) => x.concepto.trim().toLowerCase() === concepto && (x.precio === r.monto || r.monto === null))) return;
+    const clave = claveDeFila(r.concepto);
+    if (resuelto(clave)) return;
     const id = idFila(`${semilla}-${i + 1}`);
-    nuevas.push({ id, concepto: r.concepto.trim(), cantidad: 1, precio: r.monto === null ? null : Math.round(r.monto), porPeriodo: r.porPeriodo, seccion: "base", producto: productoParaConcepto(r.concepto, r.porPeriodo) });
-    ia[`fila:${id}`] = { cita: r.concepto.slice(0, 380), deducido: false };
+    const fila: FilaDesglose = { id, concepto: r.concepto.trim(), cantidad: 1, precio: r.monto === null ? null : Math.round(r.monto), porPeriodo: r.porPeriodo, seccion: "base", producto: productoParaConcepto(r.concepto, r.porPeriodo) };
+    const marca = { cita: r.concepto.slice(0, 380), deducido: false };
+    if (op.filasComoCambio || op.soloCambios) {
+      cambios.push({
+        campo: "Renglón nuevo", de: "—", a: fila.precio === null ? `${fila.concepto} (sin precio)` : `${fila.concepto} · $ ${fila.precio.toLocaleString("es-AR")}`, clave,
+        aplicar: (x) => (x.desglose.filas.some((y) => y.id === id) ? x : { ...x, desglose: { ...x.desglose, filas: [...x.desglose.filas, fila] }, ia: { ...x.ia, [`fila:${id}`]: marca } }),
+      });
+      return;
+    }
+    nuevas.push(fila);
+    ia[`fila:${id}`] = marca;
     completados++;
+    llenados.push(clave);
   });
   if (nuevas.length) f = { ...f, desglose: { ...f.desglose, filas: [...f.desglose.filas, ...nuevas] } };
   f = { ...f, ia };
-  return { formulario: f, cambios, completados };
+  return { formulario: f, cambios, completados, llenados };
 }

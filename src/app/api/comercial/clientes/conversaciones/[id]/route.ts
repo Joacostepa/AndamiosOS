@@ -14,8 +14,8 @@ import { errorResponse, exigirModulo, invalido } from "../../../_comun";
 //       leída (y, para quien puede contestar, le pone las tildes azules al cliente). Si quedó
 //       algún adjunto sin bajar (una función que se cortó), lo reintenta después de responder.
 // PATCH /api/comercial/clientes/conversaciones/:id — { accion: "tomar" | "soltar" | "cerrar" |
-//       "devolver", forzar?, nota? } (forzar: tomar una que tiene otra persona; la pantalla
-//       pregunta antes). «devolver»: la charla vuelve a Sofía (sólo con clientes_ia_activa = 1),
+//       "devolver", forzar?, nota? } (forzar: tomar una que tiene otra persona, o cerrar después
+//       de confirmar; la pantalla pregunta antes: 409 con codigo «confirmar»). «devolver»: la charla vuelve a Sofía (sólo con clientes_ia_activa = 1),
 //       con una nota opcional para ella; Sofía sigue después de responder (after), por eso la
 //       ruta tiene el plazo largo (un turno puede llevar hasta 265 s). «pasar» (con `para`, el id
 //       de alguien con la bandeja en «editar»): la charla queda con esa persona.
@@ -97,6 +97,9 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       if (!destino) return NextResponse.json({ error: "Esa persona no tiene la bandeja de clientes para contestar." }, { status: 400 });
     }
     const motivo = await cambiarEstado(db, charla, accion, yo, forzar, nota ?? null, destino);
+    // «Cerrar» con algo para confirmar (una pregunta sin contestar, tarjetas que se vencen, un
+    // WhatsApp de las 8): la pantalla lo muestra y ofrece «Cerrarla igual» (forzar).
+    if (motivo && typeof motivo === "object") return NextResponse.json({ error: motivo.confirmar, codigo: "confirmar" }, { status: 409 });
     if (motivo) return NextResponse.json({ error: motivo }, { status: 409 });
     // Sofía retoma enseguida: lee lo que pasó mientras la tuvo una persona y la nota.
     if (accion === "devolver" && charla.estado !== "bot") after(() => atenderConSofia(db, id, { devuelta: true }).then(() => {}));

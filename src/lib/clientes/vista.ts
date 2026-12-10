@@ -1,6 +1,8 @@
 // La bandeja de clientes, del lado de la pantalla: lo que devuelven las rutas y cómo se
 // nombra cada estado. Puro (sin base ni red): lo importan las rutas y la página.
 
+import { enPestanaSeguimientos, type SeguimientoEnBandeja } from "./seguimiento/en-bandeja.ts";
+
 export type EstadoCharla = "bot" | "espera_ok" | "humano" | "derivada" | "cerrada";
 
 /**
@@ -117,6 +119,8 @@ export type CharlaListada = {
   coincidencia?: string | null;
   /** Empezó por una consulta por mail o por el formulario de la web (JS, 08/12). */
   canal?: "mail" | "web" | null;
+  /** Su último movimiento es un seguimiento de propuesta de Tomás (pestaña «Seguimientos»). */
+  seguimiento?: SeguimientoEnBandeja | null;
 };
 
 export type AdjuntoVista =
@@ -162,6 +166,11 @@ export type ListaCharlas = {
   charlas: CharlaListada[];
   /** Cuántas cerradas hay en total (en `charlas` vienen sólo las últimas). */
   totalCerradas: number;
+  /**
+   * Las charlas cuyo último movimiento es un seguimiento de Tomás, con `seguimiento` (etapa 1b).
+   * Pueden ser cerradas que no vinieron en `charlas`.
+   */
+  seguimientos?: CharlaListada[];
 };
 
 export type DetalleCharla = {
@@ -195,7 +204,7 @@ export function pastilla(c: Pick<CharlaListada, "estado" | "motivo" | "asistente
   }
 }
 
-export type Filtro = "vos" | "todas" | "cerradas";
+export type Filtro = "vos" | "todas" | "seguimientos" | "cerradas";
 
 /** Gama alta y esperando a una persona (sin tomar o esperando un OK): va arriba de la lista. */
 export function gamaAltaEsperando(c: Pick<CharlaListada, "estado" | "segmento">): boolean {
@@ -216,17 +225,36 @@ export function esPrioritaria(c: Pick<CharlaListada, "estado" | "segmento" | "mo
   return (c.estado === "derivada" || c.estado === "espera_ok") && MOTIVOS_PRIORITARIOS.test(c.motivo ?? "");
 }
 
+/** Las que esperan a una persona: sin tomar, esperando un OK o tomadas. */
+const CON_PERSONA = new Set<EstadoCharla>(["derivada", "espera_ok", "humano"]);
+
+/**
+ * Con qué fecha se ordena una charla (rediseño de Comercial, etapa 1b). Lo que espera a una
+ * persona va por el último mensaje del cliente: lo que escribe Tomás o una plantilla (el
+ * seguimiento, la consulta por mail) no la hace saltar arriba de la lista. Lo demás, por el
+ * último mensaje.
+ */
+export function momentoDeOrden(c: Pick<CharlaListada, "estado" | "ultimoEntranteAt" | "ultimoMensajeAt" | "createdAt">): string {
+  if (CON_PERSONA.has(c.estado)) return c.ultimoEntranteAt ?? c.ultimoMensajeAt ?? c.createdAt;
+  return c.ultimoMensajeAt ?? c.createdAt;
+}
+
+const ordenDe = (c: CharlaListada) => Date.parse(momentoDeOrden(c)) || 0;
+
 /**
  * «Para vos»: las mías y las que nadie tomó. Todos ven todas (es una familia: sólo filtros).
- * En «Para vos» y «Todas», las prioritarias que esperan a una persona van primero; el resto
- * queda en el orden en que llegó (el último mensaje arriba).
+ * En «Para vos» y «Todas», las prioritarias que esperan a una persona van primero; el resto, lo
+ * más nuevo arriba según momentoDeOrden. `enSeguimiento`: las de la pestaña «Seguimientos», que
+ * no se mezclan en «Todas» ni en «Cerradas». «seguimientos» se arma aparte (gruposSeguimiento).
  */
-export function filtrar(charlas: CharlaListada[], filtro: Filtro, yo: string): CharlaListada[] {
-  if (filtro === "cerradas") return charlas.filter((c) => c.estado === "cerrada");
+export function filtrar(charlas: CharlaListada[], filtro: Filtro, yo: string, enSeguimiento: ReadonlySet<string> = new Set()): CharlaListada[] {
+  if (filtro === "seguimientos") return charlas.filter((c) => enPestanaSeguimientos(c.seguimiento));
+  if (filtro === "cerradas") return charlas.filter((c) => c.estado === "cerrada" && !enSeguimiento.has(c.id));
   const abiertas = charlas.filter((c) => c.estado !== "cerrada");
-  const elegidas = filtro === "todas"
-    ? abiertas
-    : abiertas.filter((c) => c.estado === "derivada" || c.estado === "espera_ok" || (c.estado === "humano" && c.asistente?.id === yo));
+  const elegidas = (filtro === "todas"
+    ? abiertas.filter((c) => !enSeguimiento.has(c.id))
+    : abiertas.filter((c) => c.estado === "derivada" || c.estado === "espera_ok" || (c.estado === "humano" && c.asistente?.id === yo))
+  ).sort((a, b) => ordenDe(b) - ordenDe(a));
   return [...elegidas.filter(esPrioritaria), ...elegidas.filter((c) => !esPrioritaria(c))];
 }
 

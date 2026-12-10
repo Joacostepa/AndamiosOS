@@ -9,6 +9,10 @@ import { avisarPush } from "./push";
 import { leerInicio, tituloCharla, type AdjuntoVista, type CharlaListada, type EstadoCharla, type ItemHilo } from "./vista";
 import { anotarEvento } from "./webhook";
 import { coincide, digitosDe, limpiarBusqueda, normalizar, patronFlexible, recorte } from "./busqueda";
+import { PLANTILLAS_SEGUIMIENTO } from "./seguimiento/reglas";
+import { DIAS_EN_SEGUIMIENTOS, descartarSinHilo, seguimientoEnBandeja, ultimoSeguimiento, type FilaDespues, type FilaSeguimientoHilo } from "./seguimiento/en-bandeja";
+import { ESTADOS_QUE_VENCEN_AL_CERRAR, avisosAlCerrar, eventoAlCerrar, type TarjetaAlCerrar } from "./cerrar";
+import type { ItemSeguimiento } from "./seguimiento/reglas";
 
 /** Las cerradas que se muestran de entrada (las más recientes); las abiertas, todas. «Ver más» suma de a 60. */
 export const CERRADAS_EN_LISTA = 60;
@@ -94,6 +98,77 @@ export async function listarCharlas(db: SupabaseClient, cuantasCerradas = CERRAD
   const filas = [...(abiertas.data ?? []), ...(cerradas.data ?? [])] as FilaCharla[];
   const nombres = await nombresDe(db, filas.map((f) => f.asistente_id));
   return { charlas: filas.map((f) => aCharla(f, nombres)), totalCerradas: cerradas.count ?? cerradas.data?.length ?? 0 };
+}
+
+type FilaSeguimiento = FilaSeguimientoHilo & { conversacion_id: string };
+
+/** De a cuántas charlas se piden juntas (el filtro va en la URL). */
+const LOTE_IDS = 100;
+const LOTE_HILO = 20;
+
+function lotes<T>(xs: T[], n: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < xs.length; i += n) out.push(xs.slice(i, i + n));
+  return out;
+}
+
+/**
+ * La pestaña «Seguimientos» (rediseño de Comercial, etapa 1b): las charlas cuyo último movimiento
+ * es un seguimiento de propuesta de Tomás, con su grupo (seguimiento/en-bandeja.ts). Lee los
+ * seguimientos de los últimos DIAS_EN_SEGUIMIENTOS días, sus charlas (también las cerradas que no
+ * entran en la lista) y lo que pasó en cada una después del último.
+ */
+export async function listarSeguimientos(db: SupabaseClient, ahora: Date = new Date()): Promise<CharlaListada[]> {
+  const desde = new Date(ahora.getTime() - DIAS_EN_SEGUIMIENTOS * 86_400_000).toISOString();
+  const { data, error } = await db
+    .from("cli_hilo")
+    .select("conversacion_id, momento, texto, fecha:adjunto->>fecha, propuestas:adjunto->propuestas, obra:adjunto->>obra, agendado:adjunto->agendado")
+    .eq("autor", "plantilla")
+    .eq("direccion", "saliente")
+    .neq("estado", "error")
+    .in("adjunto->>plantilla", PLANTILLAS_SEGUIMIENTO)
+    .gte("momento", desde)
+    .order("momento", { ascending: false })
+    .limit(3000);
+  if (error) throw new Error(error.message);
+  const porCharla = new Map<string, FilaSeguimiento[]>();
+  for (const f of (data ?? []) as FilaSeguimiento[]) porCharla.set(f.conversacion_id, [...(porCharla.get(f.conversacion_id) ?? []), f]);
+  if (!porCharla.size) return [];
+
+  const filas: FilaCharla[] = [];
+  for (const ids of lotes([...porCharla.keys()], LOTE_IDS)) {
+    const { data: cs, error: e } = await db.from("cli_conversaciones").select(COLUMNAS_CHARLA).in("id", ids);
+    if (e) throw new Error(e.message);
+    filas.push(...((cs ?? []) as FilaCharla[]));
+  }
+  const candidatas = filas
+    .map((f) => ({ f, ultimo: ultimoSeguimiento(porCharla.get(f.id) ?? [])! }))
+    .filter(({ f, ultimo }) => !!ultimo && !descartarSinHilo({ estado: f.estado, ultimoEntranteAt: f.ultimo_entrante_at, ultimoMensajeAt: f.ultimo_mensaje_at }, ultimo, ahora));
+  if (!candidatas.length) return [];
+
+  // Lo que pasó en cada charla después de su último seguimiento (un filtro por charla).
+  const despues = new Map<string, FilaDespues[]>();
+  await Promise.all(lotes(candidatas, LOTE_HILO).map(async (lote) => {
+    const { data: hs, error: e } = await db
+      .from("cli_hilo")
+      .select("conversacion_id, direccion, autor, tipo, texto, transcripcion, estado, momento")
+      .or(lote.map(({ f, ultimo }) => `and(conversacion_id.eq.${f.id},momento.gt."${ultimo.momento}")`).join(","))
+      .order("momento", { ascending: true })
+      .limit(1000);
+    if (e) throw new Error(e.message);
+    for (const h of (hs ?? []) as (FilaDespues & { conversacion_id: string })[]) despues.set(h.conversacion_id, [...(despues.get(h.conversacion_id) ?? []), h]);
+  }));
+
+  const nombres = await nombresDe(db, candidatas.map(({ f }) => f.asistente_id));
+  return candidatas.flatMap(({ f }) => {
+    const seguimiento = seguimientoEnBandeja({
+      charla: { estado: f.estado, ultimoEntranteAt: f.ultimo_entrante_at, ultimoMensajeAt: f.ultimo_mensaje_at },
+      seguimientos: porCharla.get(f.id) ?? [],
+      despues: despues.get(f.id) ?? [],
+      ahora,
+    });
+    return seguimiento ? [{ ...aCharla(f, nombres), seguimiento }] : [];
+  });
 }
 
 type FilaBuscada = FilaCharla & { a_nombre: string | null; contacto: string | null; direccion: string | null; mail: string | null };
@@ -290,12 +365,20 @@ export async function avisarQueLaTiene(db: SupabaseClient, conversacionId: strin
   await avisarPush(db, { tipo: "necesita", conversacionId, texto: `${deQuien} te pasó la charla`, soloPara: para.id });
 }
 
+/** Lo que contesta «Cerrar» si hay un WhatsApp esperando las 8 (la pantalla ofrece «Cerrarla igual»). */
+export { AVISO_PROGRAMADO } from "./cerrar";
+
+/** Lo que hay que confirmar antes de hacer la acción (la pantalla ofrece «Cerrarla igual» → forzar). */
+export type Confirmar = { confirmar: string };
+
 /**
- * Tomar, soltar, cerrar o devolver a Sofía. Devuelve null si se pudo, o el motivo si no.
+ * Tomar, soltar, cerrar o devolver a Sofía. Devuelve null si se pudo, el motivo si no, o lo que
+ * hay que confirmar antes (`{ confirmar }`, sólo al cerrar sin `forzar`).
  * - tomar: si la tiene otra persona, hace falta `forzar` (la pantalla pregunta antes).
  * - soltar: sólo quien la tiene; queda sin tomar.
  * - cerrar: cualquiera con el módulo en «editar». Si el cliente vuelve a escribir, se reabre
- *   y vuelve a quien la tenía.
+ *   y vuelve a quien la tenía. Antes pregunta (avisosAlCerrar en cerrar.ts) y al cerrar vence las
+ *   tarjetas pendientes y las que fallaron sin salir.
  * - devolver: la charla vuelve a Sofía («bot»), con una nota opcional que ella lee en su próximo
  *   turno (queda como evento de la persona en el hilo). Si la tiene otra persona, no. La ruta
  *   chequea antes que Sofía esté prendida.
@@ -303,9 +386,6 @@ export async function avisarQueLaTiene(db: SupabaseClient, conversacionId: strin
  *   tiene otra persona, hace falta `forzar`, como al tomar. A quien la recibe le llega a la
  *   campanita. La ruta chequea antes que `para` tenga la bandeja en «editar».
  */
-/** Lo que contesta «Cerrar» si hay un WhatsApp esperando las 8 (la pantalla ofrece «Cerrarla igual»). */
-export const AVISO_PROGRAMADO = "Esta charla tiene un WhatsApp programado para las 8 (la consulta que llegó por mail): si la cerrás, no sale.";
-
 export async function cambiarEstado(
   db: SupabaseClient,
   charla: CharlaListada,
@@ -314,7 +394,7 @@ export async function cambiarEstado(
   forzar = false,
   nota: string | null = null,
   para: PersonaBandeja | null = null,
-): Promise<string | null> {
+): Promise<string | Confirmar | null> {
   const ahora = new Date().toISOString();
   const mia = charla.estado === "humano" && charla.asistente?.id === yo.id;
   if (accion === "pasar") {
@@ -391,11 +471,27 @@ export async function cambiarEstado(
   }
   // cerrar
   if (charla.estado === "cerrada") return null;
-  // Un WhatsApp de una consulta por mail esperando las 8 (JS, 09/12: se cerraron cinco a la noche
-  // y a las 8 no salió ninguno). Se pregunta antes; cerrada, el cron no la manda.
+  // Antes de cerrar se pregunta (JS, 09/12 y rediseño §2.1): un WhatsApp de una consulta por mail
+  // esperando las 8 (cerrada, el cron no la manda), una pregunta del cliente que nadie contestó y
+  // las tarjetas que se van a vencer.
   if (!forzar) {
-    const { count } = await db.from("cli_mails").select("id", { count: "exact", head: true }).eq("conversacion_id", charla.id).eq("estado", "espera_8");
-    if (count) return AVISO_PROGRAMADO;
+    const [{ data: tarjetas, error: eT }, { count }, { data: ultimos }] = await Promise.all([
+      db.from("cli_aprobaciones").select("numero, estado").eq("conversacion_id", charla.id).in("estado", ESTADOS_QUE_VENCEN_AL_CERRAR).order("numero"),
+      db.from("cli_mails").select("id", { count: "exact", head: true }).eq("conversacion_id", charla.id).eq("estado", "espera_8"),
+      db.from("cli_hilo")
+        .select("direccion, autor, tipo, texto, transcripcion, estado, momento")
+        .eq("conversacion_id", charla.id)
+        .neq("direccion", "evento")
+        .order("momento", { ascending: false })
+        .limit(30),
+    ]);
+    if (eT) throw new Error(eT.message);
+    const avisos = avisosAlCerrar({
+      hilo: ((ultimos ?? []) as ItemSeguimiento[]).reverse(),
+      tarjetas: (tarjetas ?? []) as TarjetaAlCerrar[],
+      mailProgramado: !!count,
+    });
+    if (avisos.length) return { confirmar: avisos.join(" ") };
   }
   const { data, error } = await db
     .from("cli_conversaciones")
@@ -405,7 +501,16 @@ export async function cambiarEstado(
     .select("id");
   if (error) throw new Error(error.message);
   if (!data?.length) return "Alguien la cambió recién. Volvé a mirar.";
-  await anotarEvento(db, charla.id, `${yo.nombre} cerró la charla.`, yo.id);
+  // Las tarjetas que esperaban el OK y las que fallaron sin salir se vencen (las «falta_plantilla»
+  // quedan vivas y las «ejecutando» tienen el candado puesto). Condicionado al estado: si alguien
+  // la aprobó recién, queda como está.
+  const { data: vencidas } = await db
+    .from("cli_aprobaciones")
+    .update({ estado: "vencida", decidido_por: yo.id, decidido_at: ahora, updated_at: ahora })
+    .eq("conversacion_id", charla.id)
+    .in("estado", ESTADOS_QUE_VENCEN_AL_CERRAR)
+    .select("numero");
+  await anotarEvento(db, charla.id, eventoAlCerrar(yo.nombre, ((vencidas ?? []) as { numero: number }[]).map((v) => Number(v.numero)).sort((a, b) => a - b)), yo.id);
   return null;
 }
 

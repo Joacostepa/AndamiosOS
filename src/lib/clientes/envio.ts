@@ -95,9 +95,12 @@ async function salir(
     const wamid = await mandar();
     await db.from("cli_hilo").update({ wamid: wamid || null, estado: "enviado", estado_at: new Date().toISOString() }).eq("id", id).eq("estado", "enviando");
     const quien = autor.autor === "persona" ? autor.autorNombre : autor.autor === "ia" ? "Tomás" : "ABA";
+    // El seguimiento de una propuesta no mueve la charla en la lista (rediseño de Comercial, 1b):
+    // vive en la pestaña «Seguimientos» y no salta arriba de «Todas» ni de «Cerradas».
+    const esSeguimiento = autor.autor === "plantilla" && PLANTILLAS_SEGUIMIENTO.includes(String(fila.adjunto?.plantilla));
     await db
       .from("cli_conversaciones")
-      .update({ ultimo_mensaje_at: momento, ultimo_resumen: `${quien}: ${resumen}`.slice(0, 160), updated_at: momento })
+      .update(esSeguimiento ? { updated_at: momento } : { ultimo_mensaje_at: momento, ultimo_resumen: `${quien}: ${resumen}`.slice(0, 160), updated_at: momento })
       .eq("id", conversacionId);
     // Lo que escribe una persona no se avisa (lo escribió ella); lo de Tomás y los textos fijos, sí.
     if (autor.autor !== "persona") await avisarPush(db, { tipo: "tomas", conversacionId, texto: autor.autor === "ia" ? resumen : `ABA: ${resumen}` });
@@ -242,7 +245,7 @@ export async function mandarSeguimiento(
   db: SupabaseClient,
   conversacionId: string,
   telefono: string,
-  p: { nombre: string; obra: string; pregunta: string; leads: number[]; fecha: string; numeroNuevo?: boolean; contexto?: string },
+  p: { nombre: string; obra: string; pregunta: string; leads: number[]; fecha: string; numeroNuevo?: boolean; contexto?: string; propuestas?: string[] },
 ) {
   const desde = numero();
   const params = [limpiarParametro(p.nombre) || "cómo estás", limpiarParametro(p.obra, 80), limpiarParametro(p.pregunta, 160)];
@@ -252,7 +255,12 @@ export async function mandarSeguimiento(
     db,
     conversacionId,
     { autor: "plantilla" },
-    { tipo: "text", texto, adjunto: { plantilla: plantilla.nombre, lead: p.leads[0], leads: p.leads, fecha: p.fecha, ...(p.contexto ? { contexto: p.contexto.slice(0, 1200) } : {}) } },
+    {
+      tipo: "text",
+      texto,
+      // propuestas y obra: para la pestaña «Seguimientos» de la bandeja (seguimiento/en-bandeja.ts).
+      adjunto: { plantilla: plantilla.nombre, lead: p.leads[0], leads: p.leads, fecha: p.fecha, obra: params[1], ...(p.propuestas?.length ? { propuestas: p.propuestas } : {}), ...(p.contexto ? { contexto: p.contexto.slice(0, 1200) } : {}) },
+    },
     texto.replace(/\s+/g, " "),
     () => enviarPlantilla(telefono, plantilla, { cuerpo: params }, desde),
     async (filaId) => {

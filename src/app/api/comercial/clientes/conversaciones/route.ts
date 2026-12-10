@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { esAdmin, nivelEn } from "@/lib/auth/acceso";
 import { numeroClientes } from "@/lib/whatsapp/api";
-import { listarCharlas } from "@/lib/clientes/bandeja";
+import { listarCharlas, listarSeguimientos } from "@/lib/clientes/bandeja";
 import { iaClientesActiva } from "@/lib/clientes/interruptor";
 import type { ListaCharlas } from "@/lib/clientes/vista";
 import { errorResponse, exigirModulo } from "../../_comun";
@@ -11,6 +11,7 @@ import { errorResponse, exigirModulo } from "../../_comun";
 // cerradas, lo último primero. Todos ven todas (docs/sofia/crm-propuesta.md §7): los
 // filtros «Para vos», «Todas» y «Cerradas» los hace la pantalla. La pantalla consulta cada
 // pocos segundos. ?cerradas=N: cuántas cerradas trae (60 de entrada; «Ver más» suma).
+// `seguimientos`: las de la pestaña «Seguimientos» (etapa 1b), que no se mezclan en «Todas».
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +21,15 @@ export async function GET(req: NextRequest) {
   try {
     const db = createAdminClient();
     const cerradas = Number(req.nextUrl.searchParams.get("cerradas")) || undefined;
-    const [{ charlas, totalCerradas }, iaActiva] = await Promise.all([listarCharlas(db, cerradas), iaClientesActiva(db)]);
+    // Si la pestaña «Seguimientos» falla, la bandeja igual anda (sin la pestaña).
+    const [{ charlas, totalCerradas }, iaActiva, seguimientos] = await Promise.all([
+      listarCharlas(db, cerradas),
+      iaClientesActiva(db),
+      listarSeguimientos(db).catch((e) => {
+        console.error("[clientes] seguimientos de la bandeja", e);
+        return [];
+      }),
+    ]);
     const cuerpo: ListaCharlas = {
       yo: quien.userId,
       puedeEditar: nivelEn(quien.acceso, "clientes-whatsapp") === "editar",
@@ -29,6 +38,7 @@ export async function GET(req: NextRequest) {
       numeroConfigurado: !!numeroClientes(),
       charlas,
       totalCerradas,
+      seguimientos,
     };
     return NextResponse.json(cuerpo);
   } catch (e) {

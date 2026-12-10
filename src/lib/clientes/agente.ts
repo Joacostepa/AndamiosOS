@@ -297,6 +297,16 @@ export function repoSofia(db: SupabaseClient, cliente?: Anthropic): RepoSofia {
       );
     },
     async registrarBloqueo(id, texto, motivo, hallazgos) {
+      // Un texto bloqueado nuevo reemplaza al anterior que seguía esperando (rediseño de Comercial,
+      // §2.2): el viejo se vence en lugar de apilarse. Sólo los pendientes: uno que alguien ya está
+      // mandando queda como está.
+      const { error: eVencer } = await db
+        .from("cli_aprobaciones")
+        .update({ estado: "vencida", decidido_at: ahora(), updated_at: ahora() })
+        .eq("conversacion_id", id)
+        .eq("tipo", "texto_bloqueado")
+        .eq("estado", "pendiente");
+      if (eVencer) console.error("[sofia] vencer el texto bloqueado anterior", eVencer);
       const { error } = await db.from("cli_aprobaciones").insert({ conversacion_id: id, tipo: "texto_bloqueado", texto, motivo, payload: { hallazgos } });
       if (error) falla("No se pudo anotar el texto bloqueado", error);
     },

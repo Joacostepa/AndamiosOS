@@ -2,7 +2,8 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { esPrioritaria, filtrar, gamaAltaEsperando, inicioCercano, leerInicio, mezclarDuracion, mezclarInicio, pastilla, plazoDeFecha, telefonoLegible, tituloCharla, type CharlaListada } from "./vista.ts";
+import { esPrioritaria, filtrar, gamaAltaEsperando, inicioCercano, leerInicio, mezclarDuracion, mezclarInicio, momentoDeOrden, pastilla, plazoDeFecha, telefonoLegible, tituloCharla, type CharlaListada } from "./vista.ts";
+import type { SeguimientoEnBandeja } from "./seguimiento/en-bandeja.ts";
 
 const YO = "u-joaquin";
 const SANDRA = { id: "u-sandra", nombre: "Sandra" };
@@ -127,4 +128,31 @@ test("tituloCharla: el nombre que dio el cliente antes que el del perfil (09/12)
   assert.equal(tituloCharla({ contacto: null, aNombreDe: null, perfil: "Pedro" }), "Pedro");
   assert.equal(tituloCharla({ contacto: null, aNombreDe: "Ana Ruiz", perfil: null }), "Ana Ruiz");
   assert.equal(tituloCharla({}), null);
+});
+
+test("orden (etapa 1b): lo que espera a una persona va por el último mensaje del cliente, no por lo que escribió Tomás o una plantilla", () => {
+  const esperaVieja = charla({ estado: "derivada", ultimoEntranteAt: "2026-12-10T10:00:00Z", ultimoMensajeAt: "2026-12-10T13:00:00Z" });
+  const esperaNueva = charla({ estado: "derivada", ultimoEntranteAt: "2026-12-10T12:00:00Z", ultimoMensajeAt: "2026-12-10T12:00:00Z" });
+  const conTomas = charla({ estado: "bot", ultimoEntranteAt: "2026-12-10T09:00:00Z", ultimoMensajeAt: "2026-12-10T12:30:00Z" });
+  assert.equal(momentoDeOrden(esperaVieja), "2026-12-10T10:00:00Z");
+  assert.equal(momentoDeOrden(conTomas), "2026-12-10T12:30:00Z");
+  assert.deepEqual(filtrar([esperaVieja, conTomas, esperaNueva], "todas", YO).map((c) => c.id), [conTomas.id, esperaNueva.id, esperaVieja.id]);
+  assert.deepEqual(filtrar([esperaVieja, esperaNueva], "vos", YO).map((c) => c.id), [esperaNueva.id, esperaVieja.id]);
+  // Sin mensajes del cliente (llegó por mail), la del último mensaje.
+  assert.equal(momentoDeOrden(charla({ estado: "derivada", ultimoMensajeAt: "2026-12-10T08:00:00Z" })), "2026-12-10T08:00:00Z");
+});
+
+test("filtrar (etapa 1b): las de «Seguimientos» no se mezclan en «Todas» ni en «Cerradas»", () => {
+  const s = (grupo: SeguimientoEnBandeja["grupo"]): SeguimientoEnBandeja => ({ grupo, enviadoAt: "2026-12-10T13:00:00Z", intento: 1, propuestas: [], obra: null, proximo: null, contesto: null, accion: null });
+  const enSeguimiento = charla({ estado: "bot", seguimiento: s("hoy") });
+  const cerradaEnSeguimiento = charla({ estado: "cerrada", seguimiento: s("esperando") });
+  const conTomas = charla({ estado: "bot" });
+  const cerrada = charla({ estado: "cerrada" });
+  const pasada = charla({ estado: "derivada", seguimiento: s("pasada") });
+  const ids = new Set([enSeguimiento.id, cerradaEnSeguimiento.id]);
+  const todas = [enSeguimiento, cerradaEnSeguimiento, conTomas, cerrada, pasada];
+  assert.deepEqual(filtrar(todas, "todas", YO, ids).map((c) => c.id), [conTomas.id, pasada.id]);
+  assert.deepEqual(filtrar(todas, "cerradas", YO, ids).map((c) => c.id), [cerrada.id]);
+  assert.deepEqual(filtrar(todas, "seguimientos", YO, ids).map((c) => c.id), [enSeguimiento.id, cerradaEnSeguimiento.id]);
+  assert.deepEqual(filtrar(todas, "vos", YO, ids).map((c) => c.id), [pasada.id]);
 });

@@ -72,6 +72,7 @@ function Bandeja() {
   ) : (
     <ListaCharlas
       charlas={lista.data?.charlas ?? []}
+      seguimientos={lista.data?.seguimientos ?? []}
       yo={yo}
       filtro={filtro}
       onFiltro={setFiltro}
@@ -191,13 +192,19 @@ const Charla = memo(function Charla({ id, ahora, onVolver }: { id: string; ahora
   const [asignando, setAsignando] = useState(false);
   // «Compartir link»: la página pública de la charla, por 30 días (JS, 16/11).
   const [compartiendo, setCompartiendo] = useState(false);
+  // «Cerrar» con algo para confirmar (una pregunta sin contestar, tarjetas que se vencen, un
+  // WhatsApp de las 8): un renglón en el encabezado que queda hasta que se decide.
+  const [confirmarCierre, setConfirmarCierre] = useState<string | null>(null);
 
   const accion = (a: "tomar" | "soltar" | "cerrar" | "devolver", forzar = false) =>
     cambiar.mutate(
       { accion: a, forzar, ...(a === "devolver" && nota.trim() ? { nota: nota.trim() } : {}) },
       {
         onSuccess: () => {
-          if (a === "cerrar") toast.success("Charla cerrada", { description: "Si el cliente vuelve a escribir, se reabre." });
+          if (a === "cerrar") {
+            setConfirmarCierre(null);
+            toast.success("Charla cerrada", { description: "Si el cliente vuelve a escribir, se reabre." });
+          }
           if (a === "devolver") {
             setDevolviendo(false);
             setNota("");
@@ -208,9 +215,10 @@ const Charla = memo(function Charla({ id, ahora, onVolver }: { id: string; ahora
           // La tiene otra persona: se pregunta antes de sacársela.
           if (a === "tomar" && e.status === 409 && e.message.startsWith("La tiene")) {
             toast(e.message, { action: { label: "Tomarla igual", onClick: () => accion("tomar", true) } });
-          } else if (a === "cerrar" && e.status === 409 && e.message.startsWith("Esta charla tiene un WhatsApp programado")) {
-            // Un WhatsApp esperando las 8: se pregunta antes de cerrarla (JS, 09/12).
-            toast(e.message, { duration: 15_000, action: { label: "Cerrarla igual", onClick: () => accion("cerrar", true) } });
+          } else if (a === "cerrar" && e.status === 409 && e.codigo === "confirmar") {
+            // Un WhatsApp esperando las 8 (JS, 09/12), una pregunta sin contestar o tarjetas que se
+            // vencen: se pregunta antes de cerrarla.
+            setConfirmarCierre(e.message);
           } else toast.error(e.message);
         },
       },
@@ -372,6 +380,15 @@ const Charla = memo(function Charla({ id, ahora, onVolver }: { id: string; ahora
               {borrar.isPending ? <Loader2 className="animate-spin" /> : <Trash2 />} Borrar todo
             </Button>
             <Button type="button" variant="ghost" className="h-10" onClick={() => setBorrando(false)}>Cancelar</Button>
+          </div>
+        )}
+        {confirmarCierre && d.puedeEditar && c.estado !== "cerrada" && (
+          <div className="flex flex-wrap items-center gap-2 pt-1.5 pb-1 text-[13.5px]" role="alert">
+            <span className="min-w-0 flex-1 text-hd-ambar">{confirmarCierre} Cerrarla igual?</span>
+            <Button variant="outline" className="h-10" disabled={cambiar.isPending} onClick={() => accion("cerrar", true)}>
+              {cambiar.isPending ? <Loader2 className="animate-spin" /> : <Lock />} Cerrarla igual
+            </Button>
+            <Button type="button" variant="ghost" className="h-10" onClick={() => setConfirmarCierre(null)}>Cancelar</Button>
           </div>
         )}
         {devolviendo && puedeDevolver && (

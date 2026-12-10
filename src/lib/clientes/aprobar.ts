@@ -49,10 +49,11 @@
 //     5. si Odoo falla, NO SE MANDA NADA: queda en «error» con Reintentar;
 //     6. después WhatsApp: el mensaje del motor (mensajePresupuestoAlquiler), sólo texto, sin
 //        PDF. Con la ventana cerrada, «aprobada, falta la plantilla», como la bandeja;
-//     7. la charla vuelve a Tomás (destinoDespues). El alquiler tiene su propia racha: no cuenta
+//     7. la charla vuelve a Tomás (quienSigue). El alquiler tiene su propia racha: no cuenta
 //        para la de la etapa 2 de la bandeja.
 //
-// Después de decidir, la charla vuelve a Sofía o queda con la persona (destinoDespues). Si
+// Después de decidir, la charla sigue con quien dice la regla fija de la decisión 7 de JS (10/12,
+// aprobacion.ts → quienSigue): Tomás, quien decidió o la vendedora de la pareja. Si
 // quedan otras aprobaciones pendientes en la charla, sigue en «Espera tu OK».
 //
 // LOS EVENTOS DEL HILO VAN COMO «sistema» (con el nombre de quien decidió en el texto): Sofía lee
@@ -79,9 +80,9 @@ import { crearEjecutor, type PayloadGuardar } from "@/lib/asistente/ejecutores";
 import { camposTrabajo, notaHtml } from "@/lib/asistente/herramientas";
 import { datosPropuestaDe } from "@/lib/asistente/pdf";
 import {
-  aplicarCorreccion, avisoVentana, EJECUTANDO_VENCE_MS, bloqueosDelCalculo, CORTAN_RACHA, destinoDespues, ESTADOS_APROBADOS, mensajeDesdeCalculo, modoEnvio,
-  motivoYaDecidida, racha, recalcularBorrador, textoPareja, textoRacha, tomarUnaVez, validarCorreccion, verificarRecalculo,
-  type Correccion, type Despues, type EstadoAprobacion, type FilaDecision, type RepoUnaVez, type TipoAprobacion, type TipoCorreccion, type Trato,
+  aplicarCorreccion, avisoVentana, EJECUTANDO_VENCE_MS, bloqueosDelCalculo, CORTAN_RACHA, ESTADOS_APROBADOS, leerSigue, mensajeDesdeCalculo, modoEnvio,
+  motivoYaDecidida, opcionesQuienSigue, quienSigue, racha, recalcularBorrador, textoPareja, textoQuienSigue, textoRacha, tomarUnaVez, validarCorreccion, verificarRecalculo,
+  type ContextoSigue, type Correccion, type Despues, type EstadoAprobacion, type Sigue, type FilaDecision, type RepoUnaVez, type TipoAprobacion, type TipoCorreccion, type Trato,
 } from "./aprobacion";
 import { DESCRIPCION_PIEZA, describirArmado, parametrosAlquilerDesdeFilas, partesDelPresupuesto, textoFecha, textoFranja, type ParametrosAlquiler } from "./alquiler-simple";
 import {
@@ -186,13 +187,16 @@ type Charla = {
   asistente_id: string | null;
   ultimo_entrante_at: string | null;
   partner_id: number | null;
+  /** La pareja de la charla (por nombre de pila), si ya se confirmó. */
+  pareja_tecnico?: string | null;
+  pareja_asistente?: string | null;
   ficha: FichaSofia;
 };
 
 async function leerCharlaAprobacion(db: Db, id: string): Promise<Charla> {
   const { data, error } = await db
     .from("cli_conversaciones")
-    .select("id, telefono, nombre_perfil, estado, asistente_id, ultimo_entrante_at, partner_id, ficha")
+    .select("id, telefono, nombre_perfil, estado, asistente_id, ultimo_entrante_at, partner_id, pareja_tecnico, pareja_asistente, ficha")
     .eq("id", id)
     .maybeSingle();
   if (error) falla("No se pudo leer la charla", error);
@@ -216,8 +220,25 @@ async function contexto(db: Db): Promise<Contexto> {
 
 const asignacionDe = (f: Fila) => (f.payload.asignacion as Asignacion | null | undefined) ?? null;
 
+/**
+ * Lo que necesita la regla de quién sigue (decisión 7): el técnico y la vendedora de la tarjeta
+ * (la pareja que propuso Tomás; si no, la de la charla).
+ */
+function contextoSigue(f: Fila, charla: Pick<Charla, "pareja_tecnico" | "pareja_asistente">, iaActiva: boolean): ContextoSigue {
+  const a = asignacionDe(f);
+  const conPareja = a && (a.tecnico || a.asistente);
+  return {
+    tipo: f.tipo,
+    carril: f.carril,
+    tecnico: (conPareja ? a.tecnico : charla.pareja_tecnico) ?? null,
+    vendedora: (conPareja ? a.asistente : charla.pareja_asistente) ?? null,
+    iaActiva,
+  };
+}
+
 /** Lo que guarda el OK para poder reintentar con exactamente lo mismo. */
-type Envio = { datos: DatosBorrador; resultado: ResultadoBorrador; texto: string; despues: Despues; correccion: Correccion | null };
+/** `despues`: quién sigue (los de antes del 10/12 sólo tienen «sofia» o «persona»); `vendedora`: la de la pareja. */
+type Envio = { datos: DatosBorrador; resultado: ResultadoBorrador; texto: string; despues: Sigue; vendedora?: string | null; correccion: Correccion | null };
 
 function calcular(f: Fila, ctx: Contexto, correccion: Correccion | null) {
   const original = conRenderBandeja(normalizarBorrador(f.payload.datos), ctx.renderBandeja);
@@ -303,6 +324,8 @@ function tarjetaPrecio(f: Fila, charla: Charla, ctx: Contexto): TarjetaPrecio {
 function tarjetaDe(
   f: Fila, charla: Charla, ctx: Contexto, iaActiva: boolean, nombres: Map<string, string>, ultimoTurno: string | null, ctxA: ContextoAlquilerCargado | null,
 ): TarjetaAprobacion {
+  const ctxSigue = contextoSigue(f, charla, iaActiva);
+  const porDefecto = quienSigue(ctxSigue);
   const base: TarjetaAprobacion = {
     id: f.id,
     numero: Number(f.numero),
@@ -317,7 +340,8 @@ function tarjetaDe(
     correccionTipo: f.correccion_tipo,
     motivoCorreccion: f.motivo_correccion,
     odooVenta: f.odoo_venta_id && f.odoo_venta_nombre ? { nombre: f.odoo_venta_nombre, url: urlOdooVenta(f.odoo_venta_id) ?? "" } : null,
-    despuesPorDefecto: destinoDespues({ tipo: f.tipo, accion: "aprobar", iaActiva, propuesta: f.payload.despues }),
+    despuesPorDefecto: porDefecto === "sofia" ? "sofia" : "persona",
+    sigue: { porDefecto, opciones: opcionesQuienSigue(ctxSigue).map((o) => ({ ...o, detalle: textoQuienSigue(o.valor, ctxSigue) })) },
     colgada: f.estado === "ejecutando" && Date.now() - Date.parse(f.updated_at) > EJECUTANDO_VENCE_MS,
   };
   if (f.tipo === "precio" && f.carril === "facil") {
@@ -536,6 +560,16 @@ async function despuesDeDecidir(db: Db, conversacionId: string, destino: Despues
   return ` La charla queda con ${para.nombre}.`;
 }
 
+/**
+ * Después del OK, con la regla de quién sigue (decisión 7): «vendedora» queda con la vendedora de
+ * la pareja si tiene la bandeja; si no, con quien decidió.
+ */
+async function seguirCon(db: Db, conversacionId: string, sigue: Sigue, quien: Quien, vendedora: string | null | undefined): Promise<string> {
+  if (sigue !== "vendedora") return despuesDeDecidir(db, conversacionId, sigue, quien);
+  const v = await personaPorNombre(db, vendedora ?? null).catch(() => null);
+  return despuesDeDecidir(db, conversacionId, "persona", quien, v ?? quien);
+}
+
 // ── Aprobar un precio ───────────────────────────────────────────────────────────────────
 
 export type PedidoAprobar = {
@@ -544,7 +578,7 @@ export type PedidoAprobar = {
   correccion?: CorreccionPedida | null;
   /** Con menos de 2 h de ventana, la tarjeta pregunta y vuelve con esto en true. */
   confirmarVentana?: boolean;
-  despues?: Despues | null;
+  despues?: Sigue | null;
   /** La corrección de un alquiler simple (carril «alquiler»). */
   correccionAlquiler?: CorreccionAlquilerPedida | null;
 };
@@ -576,8 +610,9 @@ export async function aprobarPrecio(db: Db, conversacionId: string, id: string, 
 
   // 3. Una sola vez.
   const texto = mensajePara(f, charla, ctx, datos, resultado, correccion);
-  const despues = destinoDespues({ tipo: "precio", accion: "aprobar", iaActiva, propuesta: f.payload.despues, elegido: p.despues });
-  const envio: Envio = { datos, resultado, texto, despues, correccion };
+  const ctxSigue = contextoSigue(f, charla, iaActiva);
+  const despues = quienSigue({ ...ctxSigue, elegido: leerSigue(p.despues) });
+  const envio: Envio = { datos, resultado, texto, despues, vendedora: ctxSigue.vendedora, correccion };
   const toma = await tomarUnaVez(repoUnaVez(db), id, "aprobar", {
     estado: "ejecutando",
     decidido_por: quien.id,
@@ -681,9 +716,9 @@ async function ejecutarPrecio(db: Db, f: Fila, quien: Quien, ctx: Contexto): Pro
     if (texto) {
       const etapa = await etapaDespuesDeMandar(guardado, pasos, avisos);
       await actualizar(db, f.id, { estado: final, pasos: { ...pasos, plantillaEnviada: ahoraIso() }, error: null, texto_enviado: texto, turno_tecnico: turno, resultado: { venta: guardado.venta, avisos } });
-      const sigue = await despuesDeDecidir(db, f.conversacion_id, envio.despues, quien);
+      const sigue = await seguirCon(db, f.conversacion_id, envio.despues, quien, envio.vendedora);
       await anotarEvento(db, f.conversacion_id, `Se le mandó la cotización #${f.numero} (${guardado.venta}) con la plantilla de Meta, porque la ventana de 24 h estaba cerrada. ${etapa}${sigue}`);
-      return { ok: true, estado: final, venta: guardado.venta, avisos: [...avisos, "La ventana de 24 h estaba cerrada: salió con la plantilla de Meta."] };
+      return { ok: true, estado: final, venta: guardado.venta, avisos: [...avisos, "La ventana de 24 h estaba cerrada: salió con la plantilla de Meta."], sigue: sigue.trim() };
     }
     await actualizar(db, f.id, { estado: "falta_plantilla", pasos, error: null, texto_enviado: null, turno_tecnico: turno, resultado: { venta: guardado.venta, avisos } });
     await anotarEvento(db, f.conversacion_id, `Cotización #${f.numero} en Odoo (${guardado.venta}), pero la ventana de 24 h está cerrada y Meta no aceptó la plantilla (${motivo.slice(0, 200)}): no se le mandó al cliente. Queda «aprobada, falta la plantilla»: se puede volver a mandar desde la tarjeta.`);
@@ -712,9 +747,9 @@ async function ejecutarPrecio(db: Db, f: Fila, quien: Quien, ctx: Contexto): Pro
   await actualizar(db, f.id, { estado: final, pasos, error: null, texto_enviado: envio.texto, turno_tecnico: turno, resultado: { venta: guardado.venta, avisos } });
   const r = await rachaActual(db);
   const corta = f.correccion_tipo && CORTAN_RACHA.has(f.correccion_tipo);
-  const sigue = await despuesDeDecidir(db, f.conversacion_id, envio.despues, quien);
+  const sigue = await seguirCon(db, f.conversacion_id, envio.despues, quien, envio.vendedora);
   await anotarEvento(db, f.conversacion_id, `Se le mandó la cotización #${f.numero} (${guardado.venta}) con el PDF · ${corta ? `racha vuelve a 0 de ${r.meta}` : textoRacha(r)}. ${etapa}${sigue}`);
-  return { ok: true, estado: final, venta: guardado.venta, avisos };
+  return { ok: true, estado: final, venta: guardado.venta, avisos, sigue: sigue.trim() };
 }
 
 /**
@@ -908,6 +943,7 @@ function tarjetaAlquiler(f: Fila, charla: Charla, c: CtxAlquiler, r: RecalculoAl
     deposito: r.resultado.modalidad === "deposito",
     vendedora: VENDEDORA_ALQUILER_SIMPLE.nombre,
     pedido: datosDelPedido(r.pedido),
+    dias: typeof r.pedido.dias === "number" ? r.pedido.dias : null,
     armado: a
       ? {
           texto: describirArmado(a), torres: a.torres, modulosPorTorre: a.modulosPorTorre, apoyo: a.apoyo, plataforma: textoPlataforma(a),
@@ -941,7 +977,7 @@ function tarjetaAlquiler(f: Fila, charla: Charla, c: CtxAlquiler, r: RecalculoAl
 
 function correccionAlquilerDe(c: CorreccionAlquilerPedida | null | undefined): CorreccionAlquiler | null {
   if (!c) return null;
-  return { tipo: c.tipo, motivo: c.motivo, total: c.total, modulosPorTorre: c.modulosPorTorre, torres: c.torres, fecha: c.fecha, franja: c.franja, texto: c.texto };
+  return { tipo: c.tipo, motivo: c.motivo, total: c.total, modulosPorTorre: c.modulosPorTorre, torres: c.torres, dias: c.dias, fecha: c.fecha, franja: c.franja, texto: c.texto };
 }
 
 async function filaDeAlquiler(db: Db, id: string, conversacionId: string): Promise<Fila> {
@@ -983,7 +1019,8 @@ type EnvioAlquiler = {
   total: number;
   direccion: string | null;
   notaHtml: string;
-  despues: Despues;
+  despues: Sigue;
+  vendedora?: string | null;
   correccion: CorreccionAlquiler | null;
   /**
    * La entrega que le llegó al cliente (con la corrección de fecha, si hubo). La lee Tomás
@@ -1023,7 +1060,8 @@ async function aprobarAlquiler(db: Db, f: Fila, quien: Quien, p: PedidoAprobar, 
   if (ventana.nivel === "por_vencer" && !p.confirmarVentana) return { ok: false, codigo: "ventana_por_vencer", error: ventana.texto };
 
   // 3. Una sola vez.
-  const despues = destinoDespues({ tipo: "precio", accion: "aprobar", iaActiva, propuesta: f.payload.despues, elegido: p.despues });
+  const ctxSigue = contextoSigue(f, charla, iaActiva);
+  const despues = quienSigue({ ...ctxSigue, elegido: leerSigue(p.despues) });
   const envio: EnvioAlquiler = {
     cotizacion: r.cotizacion,
     texto: r.mensaje,
@@ -1034,6 +1072,7 @@ async function aprobarAlquiler(db: Db, f: Fila, quien: Quien, p: PedidoAprobar, 
       direccion: payload.direccion, sinCuit: !charla.ficha.cuit?.trim(), avisos: r.avisos,
     }),
     despues,
+    vendedora: ctxSigue.vendedora,
     correccion,
     entrega: r.entrega,
   };
@@ -1055,7 +1094,7 @@ async function aprobarAlquiler(db: Db, f: Fila, quien: Quien, p: PedidoAprobar, 
   return ejecutarAlquiler(db, toma.fila, quien);
 }
 
-const ETIQUETA_CORRECCION: Record<TipoCorreccionAlquiler, string> = { precio: "El total", piezas: "Las cantidades", fecha: "La fecha", texto: "El texto" };
+const ETIQUETA_CORRECCION: Record<TipoCorreccionAlquiler, string> = { precio: "El total", piezas: "Las cantidades", fecha: "La fecha", dias: "Los días", texto: "El texto" };
 const etiquetaCorreccion = (t: TipoCorreccionAlquiler) => ETIQUETA_CORRECCION[t] ?? t;
 
 type OrdenAlquiler = { id: number; nombre: string };
@@ -1137,9 +1176,9 @@ async function ejecutarAlquiler(db: Db, f: Fila, quien: Quien): Promise<Resultad
   await actualizar(db, f.id, { estado: final, pasos, error: null, texto_enviado: envio.texto, turno_tecnico: turno, resultado: { venta: orden.nombre, avisos } });
   const r = await rachaActual(db, CARRIL_ALQUILER);
   const corta = f.correccion_tipo && CORTAN_RACHA.has(f.correccion_tipo);
-  const sigue = await despuesDeDecidir(db, f.conversacion_id, envio.despues, quien);
+  const sigue = await seguirCon(db, f.conversacion_id, envio.despues, quien, envio.vendedora);
   await anotarEvento(db, f.conversacion_id, `Se le mandó el presupuesto del alquiler #${f.numero} (${orden.nombre}) · alquiler: ${corta ? `racha vuelve a 0 de ${r.meta}` : textoRacha(r)}.${sigue}`);
-  return { ok: true, estado: final, venta: orden.nombre, avisos };
+  return { ok: true, estado: final, venta: orden.nombre, avisos, sigue: sigue.trim() };
 }
 
 /**
@@ -1222,7 +1261,7 @@ export async function tomarYo(db: Db, conversacionId: string, id: string, quien:
   const que = f.tipo === "texto_bloqueado" ? "descartó lo que había escrito Tomás" : f.tipo === "tecnico" ? `tomó la asignación #${f.numero}` : `no mandó la cotización #${f.numero} y la tomó`;
   const sigue = await despuesDeDecidir(db, conversacionId, "persona", quien);
   await anotarEvento(db, conversacionId, `${quien.nombre} ${que}${motivo?.trim() ? ` (${motivo.trim()})` : ""}.${sigue}`);
-  return { ok: true, estado, avisos: [] };
+  return { ok: true, estado, avisos: [], sigue: sigue.trim() };
 }
 
 // ── Confirmar el técnico ────────────────────────────────────────────────────────────────
@@ -1232,7 +1271,7 @@ export type PedidoTecnico = {
   elegida?: { tecnico: string | null; asistente: string | null } | null;
   /** Mandarle al cliente el texto fijo con la asistente y su técnico. */
   avisar: boolean;
-  despues?: Despues | null;
+  despues?: Sigue | null;
 };
 
 export async function confirmarTecnico(db: Db, conversacionId: string, id: string, quien: Quien, p: PedidoTecnico, iaActiva: boolean): Promise<ResultadoDecision> {
@@ -1291,16 +1330,16 @@ export async function confirmarTecnico(db: Db, conversacionId: string, id: strin
     }
   }
   if (enviado) await actualizar(db, id, { texto_enviado: enviado });
-  const destino = destinoDespues({ tipo: "tecnico", accion: "aprobar", iaActiva, propuesta: f.payload.despues, elegido: p.despues });
-  // Si sigue una persona, la sigue la vendedora elegida (si tiene la bandeja); si no, quien confirmó.
-  const vendedora = destino === "sofia" ? null : await personaPorNombre(db, pareja.asistente).catch(() => null);
-  const sigue = await despuesDeDecidir(db, conversacionId, destino, quien, vendedora ?? quien);
+  // La regla fija (decisión 7 de JS, 10/12): queda con quien confirmó, salvo que elija en el
+  // detalle que siga Tomás o la vendedora de la pareja elegida (si tiene la bandeja).
+  const destino = quienSigue({ ...contextoSigue(f, charla, iaActiva), vendedora: pareja.asistente, elegido: leerSigue(p.despues) });
+  const sigue = await seguirCon(db, conversacionId, destino, quien, pareja.asistente);
   const quienes = [pareja.asistente, pareja.tecnico].filter(Boolean).join(" con ");
   await anotarEvento(
     db, conversacionId,
     `${quien.nombre} ${otra ? "eligió otra pareja" : "confirmó la asignación"}: ${quienes}${turno ? " (turno)" : ""}.${enviado ? " Se le avisó al cliente." : ""}${avisos.length ? ` ${avisos.join(" ")}` : ""}${sigue}`,
   );
-  return { ok: true, estado: otra ? "corregida" : "aprobada", avisos };
+  return { ok: true, estado: otra ? "corregida" : "aprobada", avisos, sigue: sigue.trim() };
 }
 
 // ── Cambiar la pareja después ───────────────────────────────────────────────────────────
@@ -1364,7 +1403,7 @@ export async function cambiarPareja(
 
 // ── Texto bloqueado ─────────────────────────────────────────────────────────────────────
 
-export async function mandarBloqueadoEditado(db: Db, conversacionId: string, id: string, quien: Quien, texto: string, despuesElegido: Despues | null, iaActiva: boolean): Promise<ResultadoDecision> {
+export async function mandarBloqueadoEditado(db: Db, conversacionId: string, id: string, quien: Quien, texto: string, despuesElegido: Sigue | null, iaActiva: boolean): Promise<ResultadoDecision> {
   const f = await leerFila(db, id);
   if (!f || f.conversacion_id !== conversacionId) throw new ErrorTarjeta("Esa aprobación no es de esta charla.", 404);
   if (f.tipo !== "texto_bloqueado") throw new ErrorTarjeta("Esto es para un texto bloqueado.", 400);
@@ -1387,10 +1426,10 @@ export async function mandarBloqueadoEditado(db: Db, conversacionId: string, id:
   }
   const cambiado = t !== (f.texto ?? "").trim();
   await actualizar(db, id, { estado: cambiado ? "corregida" : "aprobada", texto_enviado: t, correccion_tipo: cambiado ? "texto" : null, error: null });
-  const destino = destinoDespues({ tipo: "texto_bloqueado", accion: "aprobar", iaActiva, propuesta: f.payload.despues, elegido: despuesElegido });
-  const sigue = await despuesDeDecidir(db, conversacionId, destino, quien);
+  const destino = quienSigue({ ...contextoSigue(f, charla, iaActiva), elegido: leerSigue(despuesElegido) });
+  const sigue = await seguirCon(db, conversacionId, destino, quien, contextoSigue(f, charla, iaActiva).vendedora);
   await anotarEvento(db, conversacionId, `${quien.nombre} ${cambiado ? "corrigió y mandó" : "mandó"} lo que había bloqueado el filtro.${sigue}`);
-  return { ok: true, estado: cambiado ? "corregida" : "aprobada", avisos: [] };
+  return { ok: true, estado: cambiado ? "corregida" : "aprobada", avisos: [], sigue: sigue.trim() };
 }
 
 // ── Revisar charlas (el auditor, sólo admin) ────────────────────────────────────────────

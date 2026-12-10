@@ -7,6 +7,7 @@ import { SinNumeroClientes } from "@/lib/clientes/envio";
 import {
   aprobarPrecio, confirmarTecnico, ErrorTarjeta, mandarBloqueadoEditado, reintentarPrecio, tomarYo, vistaCorreccion, vistaCorreccionAlquiler,
 } from "@/lib/clientes/aprobar";
+import { DIAS_CORRECCION_MAX } from "@/lib/clientes/aprobacion-alquiler";
 import { MAX_TEXTO } from "@/lib/whatsapp/formato";
 import { errorResponse, exigirModulo, invalido } from "../../../../../_comun";
 
@@ -32,7 +33,8 @@ import { errorResponse, exigirModulo, invalido } from "../../../../../_comun";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
-const despues = z.enum(["sofia", "persona"]).nullable().optional();
+// Quién sigue después (decisión 7 de JS, 10/12): Tomás, quien decide o la vendedora de la pareja.
+const despues = z.enum(["sofia", "persona", "vendedora"]).nullable().optional();
 const correccion = z.object({
   tipo: z.enum(["metros", "piezas", "precio", "texto", "otro"]),
   motivo: z.string().trim().min(3, "Escribí el motivo de la corrección.").max(500),
@@ -50,11 +52,12 @@ const franja = z.discriminatedUnion("tipo", [
   z.object({ tipo: z.literal("hora"), desde: z.number().min(8).max(15) }),
 ]);
 const correccionAlquiler = z.object({
-  tipo: z.enum(["precio", "piezas", "fecha", "texto"]),
+  tipo: z.enum(["precio", "piezas", "fecha", "dias", "texto"]),
   motivo: z.string().trim().min(3, "Escribí el motivo de la corrección.").max(500),
   total: z.number().positive().max(100_000_000).optional(),
   modulosPorTorre: z.number().int().min(1).max(10).optional(),
   torres: z.number().int().min(1).max(10).optional(),
+  dias: z.number().int().min(1).max(DIAS_CORRECCION_MAX).optional(),
   fecha: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   franja: franja.optional(),
   texto: z.string().trim().max(MAX_TEXTO).optional(),

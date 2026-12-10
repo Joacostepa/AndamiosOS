@@ -18,6 +18,7 @@
 
 import { recalcular, type DatosBorrador, type ResultadoBorrador } from "../asistente/borrador.ts";
 import { pesos, type Tarifas } from "../cotizador/tipos.ts";
+import { PAREJAS_15_10, tecnicoDeOdoo } from "./asignacion.ts";
 import { textosBandejaFacil } from "./facil.ts";
 import { nombreParaSaludo } from "./saludo.ts";
 
@@ -281,7 +282,7 @@ export const nombreTecnico = (t: string) => TECNICOS_COMPLETOS[t] ?? t;
 export type Trato = "vos" | "usted" | null;
 
 /** «Rocío, que trabaja con Jorge Riveros». Sin asistente, el técnico solo. */
-function quienSigue(asistente: string | null, tecnico: string | null): string | null {
+function quienAtiende(asistente: string | null, tecnico: string | null): string | null {
   if (asistente && tecnico) return `${asistente}, que trabaja con ${nombreTecnico(tecnico)}`;
   return asistente ?? (tecnico ? nombreTecnico(tecnico) : null);
 }
@@ -291,7 +292,7 @@ function quienSigue(asistente: string | null, tecnico: string | null): string | 
  * Riveros. Te escribe por acá.» null si no hay a quién nombrar.
  */
 export function textoPareja(p: { asistente: string | null; tecnico: string | null; trato?: Trato }): string | null {
-  const quien = quienSigue(p.asistente, p.tecnico);
+  const quien = quienAtiende(p.asistente, p.tecnico);
   if (!quien) return null;
   const usted = p.trato === "usted";
   const escribe = p.asistente ? (usted ? "Le escribe por acá." : "Te escribe por acá.") : usted ? "Le escriben por acá." : "Te escriben por acá.";
@@ -341,7 +342,7 @@ function opcionalesEnPalabras(ids: string[]): string | null {
 export function mensajePresupuesto(d: DatosMensajePresupuesto): string {
   const usted = d.trato === "usted";
   const pila = nombreParaSaludo(d.nombre);
-  const quien = quienSigue(d.asistente, d.tecnico);
+  const quien = quienAtiende(d.asistente, d.tecnico);
   const obra = d.direccion?.trim() ? ` para ${d.direccion.trim()}` : "";
   const minimo = d.metros < d.minimoMl ? ` (se cobra el mínimo de ${ml(d.minimoMl)} m)` : "";
   const opc = opcionalesEnPalabras(d.opcionales);
@@ -402,6 +403,80 @@ export function destinoDespues(p: { tipo: TipoAprobacion; accion: "aprobar" | "r
   if (p.accion === "rechazar") return "persona";
   if (p.propuesta === "sofia" || p.propuesta === "persona") return p.propuesta;
   return p.tipo === "precio" ? "sofia" : "persona";
+}
+
+// ── Quién sigue después del OK: la regla fija (rediseño de Comercial, decisión 7 de JS, 10/12) ──
+
+/**
+ * Quién sigue la charla después del OK: Tomás («sofia»), quien decidió («persona») o la
+ * vendedora de la pareja («vendedora»: queda con ella si tiene la bandeja; si no, con quien
+ * decidió).
+ */
+export type Sigue = Despues | "vendedora";
+
+/** Tomás sigue sólo las propuestas de este técnico (seguimiento/correr.ts → TECNICO). */
+export const TECNICO_SEGUIDO = "Joaquín";
+
+/** El técnico es el de los seguimientos de Tomás («Joaquín», «STEPANSKY, Joaquin»). */
+export function tecnicoSeguido(tecnico: string | null | undefined): boolean {
+  return tecnicoDeOdoo(tecnico, PAREJAS_15_10)?.tecnico === TECNICO_SEGUIDO;
+}
+
+export type ContextoSigue = {
+  tipo: TipoAprobacion;
+  carril: string | null;
+  /** El técnico y la vendedora de la pareja de la tarjeta (por nombre de pila). */
+  tecnico: string | null;
+  vendedora: string | null;
+  iaActiva: boolean;
+};
+
+/**
+ * La regla fija de quién sigue (decisión 7), en lugar de preguntarlo en cada tarjeta:
+ *   · alquiler simple → vuelve a Tomás, que espera que el cliente acepte y pida la entrega;
+ *   · cotización de la bandeja → el seguimiento de Tomás si el técnico es Joaquín; si no, la
+ *     vendedora de la pareja, a mano;
+ *   · técnico, texto bloqueado y pedido sin precio → queda con quien decidió.
+ * `elegido`: lo que cambió la persona en el detalle («Cambiar»). Con Tomás apagado, nunca Tomás;
+ * sin vendedora conocida, nunca la vendedora.
+ */
+export function quienSigue(p: ContextoSigue & { elegido?: Sigue | null }): Sigue {
+  const vale = (s: Sigue) => (s === "sofia" ? p.iaActiva : s === "vendedora" ? !!p.vendedora : true);
+  if (p.elegido && vale(p.elegido)) return p.elegido;
+  if (p.tipo === "precio" && p.carril === "alquiler") return p.iaActiva ? "sofia" : "persona";
+  if (p.tipo === "precio" && p.carril === "facil") {
+    if (tecnicoSeguido(p.tecnico)) return p.iaActiva ? "sofia" : "persona";
+    return p.vendedora ? "vendedora" : "persona";
+  }
+  return "persona";
+}
+
+/** «Después de aprobar: …», para el detalle de la tarjeta. */
+export function textoQuienSigue(s: Sigue, p: ContextoSigue): string {
+  if (s === "sofia") {
+    if (p.tipo === "precio" && p.carril === "alquiler") return "vuelve a Tomás, que espera que acepte y pida la entrega.";
+    if (p.tipo === "precio" && p.carril === "facil") return "vuelve a Tomás y entra en su seguimiento (primer contacto a los 5 días).";
+    return "vuelve a Tomás.";
+  }
+  if (s === "vendedora" && p.vendedora) {
+    const aclara = p.tipo === "precio" && p.carril === "facil" && !tecnicoSeguido(p.tecnico) ? ` Tomás sólo sigue las propuestas de ${TECNICO_SEGUIDO}.` : "";
+    return `la sigue ${p.vendedora} a mano.${aclara}`;
+  }
+  return "queda con vos.";
+}
+
+/** Lo que se puede elegir con «Cambiar», en orden: Tomás (si está prendido), vos y la vendedora. */
+export function opcionesQuienSigue(p: ContextoSigue): { valor: Sigue; texto: string }[] {
+  const o: { valor: Sigue; texto: string }[] = [];
+  if (p.iaActiva) o.push({ valor: "sofia", texto: "Sigue Tomás" });
+  o.push({ valor: "persona", texto: "Queda con vos" });
+  if (p.vendedora) o.push({ valor: "vendedora", texto: `La sigue ${p.vendedora}` });
+  return o;
+}
+
+/** El valor que llega del pedido (o de un payload viejo) → Sigue, o null si no es ninguno. */
+export function leerSigue(x: unknown): Sigue | null {
+  return x === "sofia" || x === "persona" || x === "vendedora" ? x : null;
 }
 
 // ── La racha de la etapa 2 ──────────────────────────────────────────────────────────────

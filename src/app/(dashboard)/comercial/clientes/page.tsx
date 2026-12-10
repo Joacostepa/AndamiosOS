@@ -10,7 +10,7 @@ import { useSeguirAbajo } from "@/components/asistente/hilo";
 import { ListaCharlas } from "@/components/clientes/lista-charlas";
 import { HiloCharla } from "@/components/clientes/hilo-charla";
 import { CajaRespuesta } from "@/components/clientes/caja-respuesta";
-import { TarjetasAprobacion } from "@/components/clientes/tarjeta-aprobacion";
+import { BarraDecision, useModoPanel } from "@/components/clientes/tarjeta-aprobacion";
 import { AsignarCharla, textoPareja } from "@/components/clientes/asignar-charla";
 import { BotonNotificaciones } from "@/components/clientes/notificaciones";
 import { CompartirLink } from "@/components/clientes/compartir-link";
@@ -31,8 +31,10 @@ import { PLAZOS_INICIO, diaDe, telefonoLegible, type Filtro, type ItemHilo } fro
 // ella; lo que escribe se ve en celeste, distinto de lo que escribe una persona. Si alguien toma
 // la charla (o le escribe), Sofía se calla; «Devolver a Sofía» se la devuelve, con una nota
 // opcional para ella. Paso 6: lo que Sofía deja esperando el OK (un precio, un técnico, un texto
-// que frenó el filtro) aparece como tarjeta de aprobación debajo del hilo; «Revisar charlas»
-// (sólo admin) es el auditor.
+// que frenó el filtro) es una tarjeta de aprobación; desde el rediseño de Comercial (etapa 3,
+// JS 10/12) va en una barra fija arriba de la caja de respuesta, no en el medio del hilo, con el
+// detalle en un panel al costado (en la compu grande) o en una hoja. «Revisar charlas» (sólo
+// admin) es el auditor.
 
 function Bandeja() {
   const params = useSearchParams();
@@ -173,8 +175,15 @@ async function bajarArchivos(archivos: { url: string; nombre: string }[]) {
 const Charla = memo(function Charla({ id, ahora, onVolver }: { id: string; ahora: number; onVolver: () => void }) {
   const detalle = useCharla(id);
   // Las tarjetas se piden junto con el hilo, no después de que se pinta (mismo pedido que
-  // usa TarjetasAprobacion: react-query no lo repite).
+  // usa BarraDecision: react-query no lo repite).
   useAprobaciones(id);
+  // El detalle de la tarjeta: en la compu grande, un panel al costado de la charla (la barra lo
+  // pone ahí por portal); si no, una hoja.
+  const [detalleAbierto, setDetalleAbierto] = useState(false);
+  const [panelEl, setPanelEl] = useState<HTMLElement | null>(null);
+  const modoPanel = useModoPanel();
+  // «Tomarla igual» cuando la tiene otra persona: un renglón que queda hasta que se decide.
+  const [confirmarToma, setConfirmarToma] = useState<string | null>(null);
   const cambiar = useCambiarEstado(id);
   const [cajaRef, contenidoRef] = useSeguirAbajo(id, cambiar.isPending);
   const d = detalle.data;
@@ -201,6 +210,7 @@ const Charla = memo(function Charla({ id, ahora, onVolver }: { id: string; ahora
       { accion: a, forzar, ...(a === "devolver" && nota.trim() ? { nota: nota.trim() } : {}) },
       {
         onSuccess: () => {
+          if (a === "tomar") setConfirmarToma(null);
           if (a === "cerrar") {
             setConfirmarCierre(null);
             toast.success("Charla cerrada", { description: "Si el cliente vuelve a escribir, se reabre." });
@@ -214,7 +224,7 @@ const Charla = memo(function Charla({ id, ahora, onVolver }: { id: string; ahora
         onError: (e) => {
           // La tiene otra persona: se pregunta antes de sacársela.
           if (a === "tomar" && e.status === 409 && e.message.startsWith("La tiene")) {
-            toast(e.message, { action: { label: "Tomarla igual", onClick: () => accion("tomar", true) } });
+            setConfirmarToma(e.message);
           } else if (a === "cerrar" && e.status === 409 && e.codigo === "confirmar") {
             // Un WhatsApp esperando las 8 (JS, 09/12), una pregunta sin contestar o tarjetas que se
             // vencen: se pregunta antes de cerrarla.
@@ -382,6 +392,15 @@ const Charla = memo(function Charla({ id, ahora, onVolver }: { id: string; ahora
             <Button type="button" variant="ghost" className="h-10" onClick={() => setBorrando(false)}>Cancelar</Button>
           </div>
         )}
+        {confirmarToma && d.puedeEditar && (
+          <div className="flex flex-wrap items-center gap-2 pt-1.5 pb-1 text-[13.5px]" role="alert">
+            <span className="min-w-0 flex-1 text-hd-ambar">{confirmarToma} Tomarla igual?</span>
+            <Button variant="outline" className="h-10" disabled={cambiar.isPending} onClick={() => accion("tomar", true)}>
+              {cambiar.isPending ? <Loader2 className="animate-spin" /> : <Hand />} Tomarla igual
+            </Button>
+            <Button type="button" variant="ghost" className="h-10" onClick={() => setConfirmarToma(null)}>Cancelar</Button>
+          </div>
+        )}
         {confirmarCierre && d.puedeEditar && c.estado !== "cerrada" && (
           <div className="flex flex-wrap items-center gap-2 pt-1.5 pb-1 text-[13.5px]" role="alert">
             <span className="min-w-0 flex-1 text-hd-ambar">{confirmarCierre} Cerrarla igual?</span>
@@ -416,12 +435,15 @@ const Charla = memo(function Charla({ id, ahora, onVolver }: { id: string; ahora
       </header>
       <FranjaPresupuesto charlaId={c.id} puedeEditar={d.puedeEditar} />
 
+      <div className="flex min-h-0 flex-1">
+      <div className="flex min-w-0 flex-1 flex-col">
       <div ref={cajaRef} className="min-h-0 flex-1 overflow-y-auto bg-muted/30 px-3 py-4 sm:px-6">
         <div ref={contenidoRef} className="mx-auto max-w-3xl">
           <HiloCharla items={d.items} nombreCliente={c.nombre?.split(" ")[0] || "Cliente"} />
-          <TarjetasAprobacion charla={c} ahora={ahora} puedeEditar={d.puedeEditar} />
         </div>
       </div>
+
+      <BarraDecision charla={c} items={d.items} ahora={ahora} puedeEditar={d.puedeEditar} detalle={detalleAbierto} onDetalle={setDetalleAbierto} panelEl={panelEl} />
 
       {!d.puedeEditar ? (
         <p className="border-t border-border p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center text-[13px] text-muted-foreground">Tenés la bandeja en sólo lectura.</p>
@@ -433,6 +455,11 @@ const Charla = memo(function Charla({ id, ahora, onVolver }: { id: string; ahora
       ) : (
         <CajaRespuesta charla={c} yo={d.yo} ahora={ahora} numeroConfigurado={d.numeroConfigurado} />
       )}
+      </div>
+      {detalleAbierto && modoPanel === "costado" && (
+        <aside ref={setPanelEl} aria-label="Detalle de la tarjeta" className="flex w-[420px] shrink-0 flex-col border-l border-border bg-card 2xl:w-[460px]" />
+      )}
+      </div>
     </>
   );
 });

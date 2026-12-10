@@ -121,6 +121,11 @@ export type CharlaListada = {
   canal?: "mail" | "web" | null;
   /** Su último movimiento es un seguimiento de propuesta de Tomás (pestaña «Seguimientos»). */
   seguimiento?: SeguimientoEnBandeja | null;
+  /**
+   * Desde cuándo espera un OK: la tarjeta pendiente más vieja (rediseño de Comercial, etapa 3).
+   * A las 24 h pasa a «Atrasada» (tarjetaAtrasada). null si no tiene ninguna pendiente.
+   */
+  okDesde?: string | null;
 };
 
 export type AdjuntoVista =
@@ -211,6 +216,24 @@ export function gamaAltaEsperando(c: Pick<CharlaListada, "estado" | "segmento">)
   return c.segmento === "gama_alta" && (c.estado === "derivada" || c.estado === "espera_ok");
 }
 
+/**
+ * Una tarjeta pasa a «Atrasada» a las 24 h sin OK (decisión 6 de JS, 10/12): cambia de color y
+ * sube en la lista. No se vence sola: sólo al cerrar la charla, con confirmación.
+ */
+export const ATRASADA_MS = 24 * 3_600_000;
+
+/** La tarjeta que espera desde `desde` ya está atrasada. */
+export function tarjetaAtrasada(desde: string | null | undefined, ahora: number = Date.now()): boolean {
+  if (!desde) return false;
+  const t = Date.parse(desde);
+  return Number.isFinite(t) && ahora - t >= ATRASADA_MS;
+}
+
+/** La charla tiene una tarjeta atrasada (y no está cerrada). */
+export function conTarjetaAtrasada(c: Pick<CharlaListada, "estado" | "okDesde">, ahora: number = Date.now()): boolean {
+  return c.estado !== "cerrada" && tarjetaAtrasada(c.okDesde, ahora);
+}
+
 /** Los motivos de derivación que van arriba (MOTIVOS_DERIVACION: «Urgente · …», «Quiere avanzar»). */
 const MOTIVOS_PRIORITARIOS = /Urgente|Quiere avanzar/;
 
@@ -218,7 +241,8 @@ const MOTIVOS_PRIORITARIOS = /Urgente|Quiere avanzar/;
  * Espera a una persona y no puede esperar: gama alta, un desprendimiento o un cliente que quiere
  * avanzar (análisis de chats, D3: la demora es la causa de pérdida que más se podría evitar).
  */
-export function esPrioritaria(c: Pick<CharlaListada, "estado" | "segmento" | "motivo" | "inicio">): boolean {
+export function esPrioritaria(c: Pick<CharlaListada, "estado" | "segmento" | "motivo" | "inicio" | "okDesde">, ahora: number = Date.now()): boolean {
+  if (conTarjetaAtrasada(c, ahora)) return true;
   if (gamaAltaEsperando(c)) return true;
   // Arrancan esta semana y esperan a una persona (JS, 02/12: la urgencia del presupuesto).
   if ((c.estado === "derivada" || c.estado === "espera_ok") && inicioCercano(c.inicio) === "esta_semana") return true;
@@ -243,7 +267,8 @@ const ordenDe = (c: CharlaListada) => Date.parse(momentoDeOrden(c)) || 0;
 
 /**
  * «Para vos»: las mías y las que nadie tomó. Todos ven todas (es una familia: sólo filtros).
- * En «Para vos» y «Todas», las prioritarias que esperan a una persona van primero; el resto, lo
+ * En «Para vos» y «Todas», las de una tarjeta atrasada y las prioritarias que esperan a una
+ * persona van primero; el resto, lo
  * más nuevo arriba según momentoDeOrden. `enSeguimiento`: las de la pestaña «Seguimientos», que
  * no se mezclan en «Todas» ni en «Cerradas». «seguimientos» se arma aparte (gruposSeguimiento).
  */
@@ -255,7 +280,11 @@ export function filtrar(charlas: CharlaListada[], filtro: Filtro, yo: string, en
     ? abiertas.filter((c) => !enSeguimiento.has(c.id))
     : abiertas.filter((c) => c.estado === "derivada" || c.estado === "espera_ok" || (c.estado === "humano" && c.asistente?.id === yo))
   ).sort((a, b) => ordenDe(b) - ordenDe(a));
-  return [...elegidas.filter(esPrioritaria), ...elegidas.filter((c) => !esPrioritaria(c))];
+  // Las de una tarjeta atrasada van primero de todo (decisión 6); después, las demás prioritarias.
+  const ahora = Date.now();
+  const atrasada = (c: CharlaListada) => conTarjetaAtrasada(c, ahora);
+  const prioritaria = (c: CharlaListada) => !atrasada(c) && esPrioritaria(c, ahora);
+  return [...elegidas.filter(atrasada), ...elegidas.filter(prioritaria), ...elegidas.filter((c) => !atrasada(c) && !prioritaria(c))];
 }
 
 /** El teléfono como se lee en Argentina: +54 9 11 5555-1234. Lo demás, con un + adelante. */

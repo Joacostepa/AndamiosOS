@@ -192,12 +192,12 @@ export type PedidoTarjeta =
       /** Sólo en un alquiler simple (carril «alquiler»). */
       correccionAlquiler?: CorreccionAlquilerPedida | null;
       confirmarVentana?: boolean;
-      despues?: "sofia" | "persona" | null;
+      despues?: "sofia" | "persona" | "vendedora" | null;
     }
   | { accion: "reintentar" }
   | { accion: "tomar"; motivo?: string }
-  | { accion: "confirmar"; elegida?: { tecnico: string | null; asistente: string | null } | null; avisar: boolean; despues?: "sofia" | "persona" | null }
-  | { accion: "mandar"; texto: string; despues?: "sofia" | "persona" | null };
+  | { accion: "confirmar"; elegida?: { tecnico: string | null; asistente: string | null } | null; avisar: boolean; despues?: "sofia" | "persona" | "vendedora" | null }
+  | { accion: "mandar"; texto: string; despues?: "sofia" | "persona" | "vendedora" | null };
 
 export function useDecidir(charlaId: string) {
   const qc = useQueryClient();

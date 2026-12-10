@@ -231,20 +231,27 @@ export function bloqueosAlquiler(r: ResultadoAlquiler, entrega: EntregaPedida | 
  *   · piezas: los módulos de alto y la cantidad de torres. Se vuelve a pasar por el motor: si con
  *     eso no le sirve (no llega, no entra la cabeza, pasa el tope), bloquea;
  *   · fecha: el día y la franja de entrega (una franja de una hora suma el recargo);
+ *   · días: por cuántos días lo necesita (el precio es siempre el de 30; cambia la devolución y
+ *     el mensaje; más de 30 va a un vendedor). «Corregir en el lugar» (rediseño de Comercial,
+ *     decisión 8): las cantidades también pueden traer los días;
  *   · texto: el mensaje que le llega, escrito a mano.
- * En la base (correccion_tipo) «fecha» queda como «otro»: el CHECK sólo acepta los cinco de la
- * bandeja y la fecha no cambia la plata del servicio.
+ * En la base (correccion_tipo) «fecha» y «días» quedan como «otro»: el CHECK sólo acepta los
+ * cinco de la bandeja y no cambian la plata del servicio.
  */
-export type TipoCorreccionAlquiler = "precio" | "piezas" | "fecha" | "texto";
+export type TipoCorreccionAlquiler = "precio" | "piezas" | "fecha" | "dias" | "texto";
 
 export const TIPOS_CORRECCION_ALQUILER: { id: TipoCorreccionAlquiler; etiqueta: string }[] = [
   { id: "precio", etiqueta: "Total" },
   { id: "piezas", etiqueta: "Cantidades" },
+  { id: "dias", etiqueta: "Días" },
   { id: "fecha", etiqueta: "Fecha" },
   { id: "texto", etiqueta: "Texto" },
 ];
 
-export const CORRECCION_EN_BASE: Record<TipoCorreccionAlquiler, TipoCorreccion> = { precio: "precio", piezas: "piezas", fecha: "otro", texto: "texto" };
+export const CORRECCION_EN_BASE: Record<TipoCorreccionAlquiler, TipoCorreccion> = { precio: "precio", piezas: "piezas", fecha: "otro", dias: "otro", texto: "texto" };
+
+/** Los días que se pueden pedir al corregir (más de 30 los cotiza un vendedor: el motor bloquea). */
+export const DIAS_CORRECCION_MAX = 365;
 
 export type CorreccionAlquiler = {
   tipo: TipoCorreccionAlquiler;
@@ -255,6 +262,8 @@ export type CorreccionAlquiler = {
   /** piezas. */
   modulosPorTorre?: number;
   torres?: number;
+  /** días (o piezas con los días, al corregir en el lugar). */
+  dias?: number;
   /** fecha. */
   fecha?: string;
   franja?: Franja;
@@ -264,6 +273,8 @@ export type CorreccionAlquiler = {
 
 const MOTIVO_MIN = 3;
 const FECHA_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+const diasValidos = (d: number) => Number.isInteger(d) && d >= 1 && d <= DIAS_CORRECCION_MAX;
 
 /** null si la corrección se puede aplicar; si no, qué falta. */
 export function validarCorreccionAlquiler(c: CorreccionAlquiler): string | null {
@@ -278,8 +289,13 @@ export function validarCorreccionAlquiler(c: CorreccionAlquiler): string | null 
       if (c.modulosPorTorre === undefined && c.torres === undefined) return "Poné cuántos módulos de alto o cuántas torres.";
       if (!okModulos) return "Los módulos de alto van de 1 a 10 (más de 3 hay que anclar: va a un vendedor).";
       if (!okTorres) return "Las torres van de 1 a 10.";
+      if (c.dias !== undefined && !diasValidos(c.dias)) return `Los días van de 1 a ${DIAS_CORRECCION_MAX}.`;
       return null;
     }
+    case "dias":
+      if (c.dias === undefined) return "Poné por cuántos días lo necesita.";
+      if (!diasValidos(c.dias)) return `Los días van de 1 a ${DIAS_CORRECCION_MAX}.`;
+      return null;
     case "fecha":
       if (!c.fecha && !c.franja) return "Elegí la fecha o la franja nueva.";
       if (c.fecha && !FECHA_RE.test(c.fecha)) return "La fecha va como AAAA-MM-DD.";
@@ -337,6 +353,7 @@ export function aplicarCorreccionAlquiler(
     pedido.torres = torres;
     if (c.torres !== undefined) pedido.largoACubrir = null;
   }
+  if ((c.tipo === "dias" || c.tipo === "piezas") && typeof c.dias === "number") pedido.dias = c.dias;
   if (c.tipo === "fecha") {
     const fecha = c.fecha ?? entrega?.fecha ?? pedido.fecha;
     const franja = (c.franja && franjaValida(c.franja)) ?? entrega?.franja ?? pedido.franja;

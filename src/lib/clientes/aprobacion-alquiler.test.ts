@@ -291,6 +291,32 @@ test("validarCorreccionAlquiler: motivo obligatorio y lo de cada tipo", () => {
   assert.equal(validarCorreccionAlquiler({ tipo: "fecha", motivo: "pidió el martes", fecha: "2026-11-17" }), null);
   assert.match(validarCorreccionAlquiler({ tipo: "texto", motivo: "otro tono", texto: " " })!, /texto/);
   assert.equal(CORRECCION_EN_BASE.fecha, "otro");
+  // Los días (corregir en el lugar, decisión 8 de JS, 10/12).
+  assert.match(validarCorreccionAlquiler({ tipo: "dias", motivo: "Pasé por la obra" })!, /cuántos días/);
+  assert.match(validarCorreccionAlquiler({ tipo: "dias", motivo: "Pasé por la obra", dias: 0 })!, /días van de 1/);
+  assert.equal(validarCorreccionAlquiler({ tipo: "dias", motivo: "Pasé por la obra", dias: 15 }), null);
+  assert.match(validarCorreccionAlquiler({ tipo: "piezas", motivo: "Error de Tomás", torres: 2, dias: 1.5 })!, /días van de 1/);
+  assert.equal(validarCorreccionAlquiler({ tipo: "piezas", motivo: "Error de Tomás", torres: 2, dias: 10 }), null);
+  assert.equal(CORRECCION_EN_BASE.dias, "otro", "los días no cambian la plata: no cortan la racha");
+});
+
+test("corregir los días: cambia la devolución y el mensaje, no el precio de 30 días", () => {
+  const p = leerPayloadAlquiler(payloadDe());
+  const antes = recalc(p);
+  const r = recalc(p, { tipo: "dias", motivo: "Cliente frecuente", dias: 10 });
+  assert.deepEqual(r.bloqueos, []);
+  assert.equal(r.pedido.dias, 10);
+  assert.equal(r.total, antes.total, "el precio es siempre el de 30 días");
+  assert.ok(r.mensaje?.includes("10 días"), r.mensaje ?? "");
+  // Más de 30 días lo cotiza un vendedor: el motor no lo deja salir.
+  const largo = recalc(p, { tipo: "dias", motivo: "Otro: obra larga", dias: 45 });
+  assert.ok(largo.bloqueos.length > 0, "más de 30 días no sale como alquiler simple");
+});
+
+test("corregir cantidades y días juntos (en el lugar)", () => {
+  const r = recalc(leerPayloadAlquiler(payloadDe()), { tipo: "piezas", motivo: "Pasé por la obra", torres: 2, dias: 7 });
+  assert.equal(r.resultado.armado?.torres, 2);
+  assert.equal(r.pedido.dias, 7);
 });
 
 test("corregir el total para arriba: la diferencia va al mínimo operativo y Odoo suma lo mismo", () => {

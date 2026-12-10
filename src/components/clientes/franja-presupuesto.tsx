@@ -148,13 +148,13 @@ function lista(xs: string[]): string {
 }
 
 /** «Abrir en el cotizador» desde la tarjeta de Tomás (para lo que «Corregir» no cubre). */
-export function AbrirEnCotizador({ charlaId, aprobacionId }: { charlaId: string; aprobacionId: string }) {
+export function AbrirEnCotizador({ charlaId, aprobacionId, className, variant = "ghost", etiqueta = "Abrir en el cotizador" }: { charlaId: string; aprobacionId: string; className?: string; variant?: "ghost" | "outline" | "default"; etiqueta?: string }) {
   const q = useFranjaPresupuesto(charlaId);
   const { abrir, pendiente } = useAbrirCotizador(charlaId);
   if (!q.data?.puedeCotizar) return null;
   return (
-    <Button variant="ghost" className="h-11" onClick={() => abrir({ accion: "cotizar", aprobacionId })} disabled={pendiente}>
-      {pendiente ? <Loader2 className="animate-spin" /> : <ExternalLink />} Abrir en el cotizador
+    <Button variant={variant} className={cn("h-11", className)} onClick={() => abrir({ accion: "cotizar", aprobacionId })} disabled={pendiente}>
+      {pendiente ? <Loader2 className="animate-spin" /> : <ExternalLink />} {etiqueta}
     </Button>
   );
 }

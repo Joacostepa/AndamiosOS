@@ -2,7 +2,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { esPrioritaria, filtrar, gamaAltaEsperando, inicioCercano, leerInicio, mezclarDuracion, mezclarInicio, momentoDeOrden, pastilla, plazoDeFecha, telefonoLegible, tituloCharla, type CharlaListada } from "./vista.ts";
+import { conTarjetaAtrasada, esPrioritaria, filtrar, gamaAltaEsperando, inicioCercano, leerInicio, mezclarDuracion, mezclarInicio, momentoDeOrden, pastilla, plazoDeFecha, tarjetaAtrasada, telefonoLegible, tituloCharla, type CharlaListada } from "./vista.ts";
 import type { SeguimientoEnBandeja } from "./seguimiento/en-bandeja.ts";
 
 const YO = "u-joaquin";
@@ -155,4 +155,25 @@ test("filtrar (etapa 1b): las de «Seguimientos» no se mezclan en «Todas» ni 
   assert.deepEqual(filtrar(todas, "cerradas", YO, ids).map((c) => c.id), [cerrada.id]);
   assert.deepEqual(filtrar(todas, "seguimientos", YO, ids).map((c) => c.id), [enSeguimiento.id, cerradaEnSeguimiento.id]);
   assert.deepEqual(filtrar(todas, "vos", YO, ids).map((c) => c.id), [pasada.id]);
+});
+
+test("tarjeta atrasada: a las 24 h sin OK cambia de color y sube primero de todo (decisión 6)", () => {
+  const ahora = Date.parse("2026-12-10T14:30:00Z");
+  const hace = (h: number) => new Date(ahora - h * 3_600_000).toISOString();
+  assert.equal(tarjetaAtrasada(hace(23.9), ahora), false);
+  assert.equal(tarjetaAtrasada(hace(24), ahora), true);
+  assert.equal(tarjetaAtrasada(null, ahora), false);
+  assert.equal(tarjetaAtrasada("cualquier cosa", ahora), false);
+  const atrasada = charla({ estado: "espera_ok", okDesde: hace(30) });
+  assert.equal(conTarjetaAtrasada(atrasada, ahora), true);
+  assert.equal(conTarjetaAtrasada({ ...atrasada, estado: "cerrada" }, ahora), false, "cerrada ya no espera");
+  assert.equal(esPrioritaria(charla({ estado: "humano", asistente: SANDRA, okDesde: hace(30) }), ahora), true, "aunque la tenga alguien, la tarjeta sigue esperando");
+});
+
+test("filtrar: las atrasadas van arriba de las prioritarias", () => {
+  const hace = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+  const avanza = charla({ estado: "derivada", motivo: "Quiere avanzar", ultimoEntranteAt: hace(1) });
+  const fresca = charla({ estado: "espera_ok", okDesde: hace(2), ultimoEntranteAt: hace(2) });
+  const vieja = charla({ estado: "espera_ok", okDesde: hace(26), ultimoEntranteAt: hace(26) });
+  assert.deepEqual(filtrar([avanza, fresca, vieja], "vos", YO).map((c) => c.id), [vieja.id, avanza.id, fresca.id]);
 });

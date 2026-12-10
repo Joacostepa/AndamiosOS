@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CalendarClock, Gem, Globe, Mail } from "lucide-react";
+import { AlarmClock, CalendarClock, Gem, Globe, Mail } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { inicioCercano, pastilla, type CharlaListada, type Tono } from "@/lib/clientes/vista";
+import { conTarjetaAtrasada, inicioCercano, pastilla, type CharlaListada, type Tono } from "@/lib/clientes/vista";
 import { textoVentana, ventana } from "@/lib/clientes/ventana";
 
 // Las pastillas de la bandeja (docs/sofia/crm-propuesta.md §7): el estado de la charla y
@@ -29,6 +29,16 @@ export function Pastilla({ tono, children, className }: { tono: Tono | "suave" |
 export function PastillaEstado({ charla, yo, className }: { charla: Pick<CharlaListada, "estado" | "motivo" | "asistente">; yo: string; className?: string }) {
   const p = pastilla(charla, yo);
   return <Pastilla tono={p.tono} className={className}>{p.texto}</Pastilla>;
+}
+
+/** Una tarjeta lleva 24 h o más sin OK (decisión 6 de JS, 10/12): «Atrasada», en rojo. */
+export function PastillaAtrasada({ charla, ahora }: { charla: Pick<CharlaListada, "estado" | "okDesde">; ahora: number }) {
+  if (!conTarjetaAtrasada(charla, ahora)) return null;
+  return (
+    <Pastilla tono="rojo" className="font-semibold">
+      <AlarmClock className="size-3" aria-hidden /> Atrasada
+    </Pastilla>
+  );
 }
 
 /** Pidió multidireccional: cliente de gama alta (lo marca el código). */

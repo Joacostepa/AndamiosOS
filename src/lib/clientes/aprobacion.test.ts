@@ -8,8 +8,8 @@ import { TARIFAS_AGO26 as T } from "../cotizador/prueba-tarifas.ts";
 import type { Lote } from "../catastro/caba.ts";
 import { armarBorradorFacil, fichaVacia, type FichaCliente } from "./facil.ts";
 import {
-  aplicarCorreccion, avisoVentana, destinoDespues, estadosDesde, mensajeDesdeCalculo, mensajePresupuesto, modoEnvio, motivoYaDecidida,
-  racha, recalcularBorrador, textoPareja, textoRacha, tomarUnaVez, validarCorreccion, verificarRecalculo,
+  aplicarCorreccion, avisoVentana, destinoDespues, estadosDesde, leerSigue, mensajeDesdeCalculo, mensajePresupuesto, modoEnvio, motivoYaDecidida,
+  opcionesQuienSigue, quienSigue, racha, recalcularBorrador, tecnicoSeguido, textoPareja, textoQuienSigue, textoRacha, tomarUnaVez, validarCorreccion, verificarRecalculo,
   type DecisionRacha, type EstadoAprobacion, type FilaDecision, type RepoUnaVez,
 } from "./aprobacion.ts";
 
@@ -256,6 +256,48 @@ test("después de decidir: precio vuelve a Tomás; técnico, texto bloqueado y �
   assert.equal(destinoDespues({ tipo: "tecnico", accion: "aprobar", iaActiva: true, propuesta: "sofia" }), "sofia", "lo dice la propuesta");
   assert.equal(destinoDespues({ tipo: "precio", accion: "aprobar", iaActiva: true, elegido: "persona" }), "persona", "lo eligió quien aprueba");
   assert.equal(destinoDespues({ tipo: "precio", accion: "aprobar", iaActiva: false, elegido: "sofia" }), "persona", "con Tomás apagado, siempre una persona");
+});
+
+// ── Quién sigue después del OK: la regla fija (decisión 7 de JS, 10/12) ────────────────
+
+const sigueCtx = (o: Partial<Parameters<typeof quienSigue>[0]> = {}) => ({
+  tipo: "precio" as const, carril: "facil", tecnico: "Joaquín", vendedora: "Agustina", iaActiva: true, ...o,
+});
+
+test("quién sigue: alquiler → Tomás; cotización → Tomás si el técnico es Joaquín, si no la vendedora", () => {
+  assert.equal(quienSigue(sigueCtx({ carril: "alquiler", tecnico: null, vendedora: "Tamara" })), "sofia");
+  assert.equal(quienSigue(sigueCtx()), "sofia", "las de Joaquín entran en el seguimiento de Tomás");
+  assert.equal(quienSigue(sigueCtx({ tecnico: "STEPANSKY, Joaquin" })), "sofia", "como lo escribe Odoo");
+  assert.equal(quienSigue(sigueCtx({ tecnico: "Jorge", vendedora: "Rocío" })), "vendedora");
+  assert.equal(quienSigue(sigueCtx({ tecnico: "Gabriel", vendedora: null })), "persona", "sin vendedora, queda con quien aprobó");
+});
+
+test("quién sigue: técnico, texto bloqueado y pedido sin precio quedan con quien decidió", () => {
+  assert.equal(quienSigue(sigueCtx({ tipo: "tecnico", carril: null })), "persona");
+  assert.equal(quienSigue(sigueCtx({ tipo: "texto_bloqueado", carril: null })), "persona");
+  assert.equal(quienSigue(sigueCtx({ carril: "simple" })), "persona");
+});
+
+test("quién sigue: lo cambiado en el detalle manda, si se puede", () => {
+  assert.equal(quienSigue({ ...sigueCtx({ tecnico: "Jorge", vendedora: "Rocío" }), elegido: "sofia" }), "sofia");
+  assert.equal(quienSigue({ ...sigueCtx(), elegido: "persona" }), "persona");
+  assert.equal(quienSigue({ ...sigueCtx({ iaActiva: false }), elegido: "sofia" }), "persona", "con Tomás apagado no vuelve a él");
+  assert.equal(quienSigue({ ...sigueCtx({ tecnico: "Jorge", vendedora: null }), elegido: "vendedora" }), "persona", "sin vendedora conocida");
+  assert.equal(quienSigue(sigueCtx({ carril: "alquiler", iaActiva: false })), "persona");
+});
+
+test("quién sigue: los textos y las opciones del detalle", () => {
+  assert.match(textoQuienSigue("sofia", sigueCtx()), /seguimiento/);
+  assert.match(textoQuienSigue("sofia", sigueCtx({ carril: "alquiler" })), /espera que acepte/);
+  assert.equal(textoQuienSigue("vendedora", sigueCtx({ tecnico: "Jorge", vendedora: "Rocío" })), "la sigue Rocío a mano. Tomás sólo sigue las propuestas de Joaquín.");
+  assert.equal(textoQuienSigue("persona", sigueCtx()), "queda con vos.");
+  assert.deepEqual(opcionesQuienSigue(sigueCtx({ vendedora: "Rocío" })).map((o) => o.valor), ["sofia", "persona", "vendedora"]);
+  assert.deepEqual(opcionesQuienSigue(sigueCtx({ iaActiva: false, vendedora: null })).map((o) => o.valor), ["persona"]);
+  assert.equal(tecnicoSeguido("Joaquín"), true);
+  assert.equal(tecnicoSeguido("RIVEROS, Jorge"), false);
+  assert.equal(tecnicoSeguido(null), false);
+  assert.equal(leerSigue("vendedora"), "vendedora");
+  assert.equal(leerSigue("otra"), null);
 });
 
 // ── La racha ────────────────────────────────────────────────────────────────────────────

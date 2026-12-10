@@ -5,9 +5,9 @@ import { Info, Loader2, Search, X } from "lucide-react";
 import { formatDistanceToNowStrict, parseISO } from "date-fns";
 import { es } from "date-fns/locale";
 import { cn } from "@/lib/utils";
-import { filtrar, momentoDeOrden, telefonoLegible, type CharlaListada, type Filtro } from "@/lib/clientes/vista";
+import { conTarjetaAtrasada, filtrar, momentoDeOrden, telefonoLegible, type CharlaListada, type Filtro } from "@/lib/clientes/vista";
 import { deQuePropuesta, diaBA, diaCorto, enPestanaSeguimientos, gruposSeguimiento, lineaSeguimiento, type SeguimientoEnBandeja } from "@/lib/clientes/seguimiento/en-bandeja";
-import { Pastilla, PastillaCanal, PastillaEstado, PastillaGamaAlta, PastillaInicio, PastillaVentana } from "./pastillas";
+import { Pastilla, PastillaAtrasada, PastillaCanal, PastillaEstado, PastillaGamaAlta, PastillaInicio, PastillaVentana } from "./pastillas";
 import { useBuscarCharlas } from "@/hooks/use-clientes-whatsapp";
 
 // La lista de charlas (docs/sofia/crm-propuesta.md §7): filtros «Para vos», «Todas» y
@@ -227,6 +227,7 @@ function FilaLista({
         className={cn(
           "flex min-h-[4.5rem] w-full items-start gap-3 px-3 py-2.5 text-left hover:bg-muted/60",
           actual === c.id && "bg-hd-boton/10 shadow-[inset_3px_0_0_var(--hd-boton)]",
+          actual !== c.id && conTarjetaAtrasada(c, ahora) && "bg-hd-rojo-bg/50 shadow-[inset_3px_0_0_var(--hd-rojo)]",
         )}
       >
         <span className="mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-[14px] font-semibold text-muted-foreground" aria-hidden>
@@ -247,6 +248,7 @@ function FilaLista({
           </span>
           <span className="flex flex-wrap items-center gap-1.5">
             <PastillaGamaAlta segmento={c.segmento} />
+            <PastillaAtrasada charla={c} ahora={ahora} />
             <PastillaEstado charla={c} yo={yo} />
             <PastillaCanal canal={c.canal} />
             {c.estado !== "cerrada" && <PastillaInicio inicio={c.inicio} ahora={ahora} />}

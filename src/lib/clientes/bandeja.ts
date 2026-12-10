@@ -96,8 +96,30 @@ export async function listarCharlas(db: SupabaseClient, cuantasCerradas = CERRAD
   if (abiertas.error) throw new Error(abiertas.error.message);
   if (cerradas.error) throw new Error(cerradas.error.message);
   const filas = [...(abiertas.data ?? []), ...(cerradas.data ?? [])] as FilaCharla[];
-  const nombres = await nombresDe(db, filas.map((f) => f.asistente_id));
-  return { charlas: filas.map((f) => aCharla(f, nombres)), totalCerradas: cerradas.count ?? cerradas.data?.length ?? 0 };
+  const [nombres, okDesde] = await Promise.all([nombresDe(db, filas.map((f) => f.asistente_id)), tarjetasPendientesDesde(db)]);
+  return {
+    charlas: filas.map((f) => ({ ...aCharla(f, nombres), okDesde: f.estado === "cerrada" ? null : okDesde.get(f.id) ?? null })),
+    totalCerradas: cerradas.count ?? cerradas.data?.length ?? 0,
+  };
+}
+
+/**
+ * Desde cuándo espera un OK cada charla: la tarjeta pendiente más vieja (rediseño de Comercial,
+ * etapa 3: a las 24 h pasa a «Atrasada» y sube). Si la lectura falla, la lista sigue sin eso.
+ */
+async function tarjetasPendientesDesde(db: SupabaseClient): Promise<Map<string, string>> {
+  const { data, error } = await db
+    .from("cli_aprobaciones")
+    .select("conversacion_id, created_at")
+    .eq("estado", "pendiente")
+    .order("created_at", { ascending: true })
+    .limit(500);
+  const desde = new Map<string, string>();
+  if (error) return desde;
+  for (const f of (data ?? []) as { conversacion_id: string; created_at: string }[]) {
+    if (!desde.has(f.conversacion_id)) desde.set(f.conversacion_id, f.created_at);
+  }
+  return desde;
 }
 
 type FilaSeguimiento = FilaSeguimientoHilo & { conversacion_id: string };

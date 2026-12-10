@@ -2,7 +2,7 @@
 // rutas. Sólo tipos y constantes (sin base ni red): lo importan las rutas y los componentes.
 
 import type { Franja } from "./alquiler-simple";
-import type { EstadoAprobacion, TipoAprobacion, TipoCorreccion } from "./aprobacion";
+import type { EstadoAprobacion, Sigue, TipoAprobacion, TipoCorreccion } from "./aprobacion";
 import type { TipoCorreccionAlquiler } from "./aprobacion-alquiler";
 import type { Motivo } from "./facil";
 
@@ -85,6 +85,8 @@ export type TarjetaAlquiler = {
   vendedora: string;
   /** Lo que dijo el cliente: lugar, altura, techo, espacio, piso. */
   pedido: { etiqueta: string; valor: string }[];
+  /** Por cuántos días lo necesita (el precio es el de 30). Se corrige en el lugar (decisión 8). */
+  dias?: number | null;
   armado: {
     texto: string;
     torres: number;
@@ -143,8 +145,13 @@ export type TarjetaAprobacion = {
   correccionTipo: TipoCorreccion | null;
   motivoCorreccion: string | null;
   odooVenta: { nombre: string; url: string } | null;
-  /** Quién sigue la charla después, si nadie elige otra cosa. */
+  /** Quién sigue la charla después, si nadie elige otra cosa (Tomás o una persona). */
   despuesPorDefecto: "sofia" | "persona";
+  /**
+   * La regla fija de quién sigue (decisión 7 de JS, 10/12: aprobacion.ts → quienSigue), con lo
+   * que se puede elegir en el detalle («Cambiar») y el texto de cada opción.
+   */
+  sigue?: { porDefecto: Sigue; opciones: { valor: Sigue; texto: string; detalle: string }[] };
   /** Quedó «ejecutando» más de 6 minutos (la función se cortó): se puede reintentar. */
   colgada: boolean;
   precio?: TarjetaPrecio;
@@ -180,6 +187,8 @@ export type CorreccionAlquilerPedida = {
   total?: number;
   modulosPorTorre?: number;
   torres?: number;
+  /** Por cuántos días (tipo «dias», o con las cantidades al corregir en el lugar). */
+  dias?: number;
   fecha?: string;
   franja?: Franja;
   texto?: string;
@@ -199,7 +208,7 @@ export type VistaCorreccion = {
 };
 
 export type ResultadoDecision =
-  | { ok: true; estado: EstadoAprobacion; avisos: string[]; venta?: string | null }
+  | { ok: true; estado: EstadoAprobacion; avisos: string[]; venta?: string | null; /** Con quién quedó la charla («La charla vuelve a Tomás.»), si se movió. */ sigue?: string }
   | { ok: false; error: string; codigo?: "ya_decidida" | "cambio_monto" | "ventana_por_vencer" | "ventana_cerrada" | "bloqueo" | "error"; antes?: number; despues?: number };
 
 // ── Revisar charlas ─────────────────────────────────────────────────────────────────────

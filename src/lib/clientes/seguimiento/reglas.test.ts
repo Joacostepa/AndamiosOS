@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   bloqueos, esAcuse, queHacerAlMandar, primerSeguimiento, DIAS_PRIMER_SEGUIMIENTO, DIAS_NUESTRO_RECIENTE, esDiaDeOficina, ultimoDelCliente, fechaParaPosponer, intentoDeHoy, obraDelTitulo, propuestaDelTitulo, proximoContacto,
-  seguimientosSinRespuesta, textoSeguimiento, validarPregunta, type ItemSeguimiento, type LeadAlMandar,
+  seguimientosSinRespuesta, textoSeguimiento, validarPregunta, type ItemSeguimiento, type LeadAlMandar, motivoPerdidaOdoo,
 } from "./reglas.ts";
 
 const ahora = new Date("2026-12-08T13:00:00Z"); // martes 10 h de Buenos Aires
@@ -186,4 +186,12 @@ test("el primer seguimiento: después del freno de «le escribimos hace poco», 
   assert.equal(primerSeguimiento("2026-12-09", new Set()), "2026-12-14"); // miércoles → lunes
   assert.equal(primerSeguimiento("2026-12-10", new Set()), "2026-12-15"); // jueves → martes
   assert.equal(primerSeguimiento("2026-12-10", new Set(["2026-12-15"])), "2026-12-16");
+});
+
+test("el motivo de pérdida de Odoo según lo que contestó (JS, 10/12)", () => {
+  assert.equal(motivoPerdidaOdoo("no_sigue", "precio"), 13);
+  assert.equal(motivoPerdidaOdoo("eligio_a_otro", "precio"), 12);
+  assert.equal(motivoPerdidaOdoo("eligio_a_otro", "tiempos"), 8);
+  assert.equal(motivoPerdidaOdoo("eligio_a_otro", "otro"), 11);
+  assert.equal(motivoPerdidaOdoo("eligio_a_otro", null), 11);
 });

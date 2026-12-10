@@ -175,16 +175,55 @@ export async function sigueEnSeguimiento(leadId: number): Promise<boolean> {
 }
 
 /**
- * No contestó tampoco la despedida (JS, 08/12: «si no responde, ahí sí que la cierre»): «Registrar
- * seguimiento» con perdida, motivo 9 «No contestó» y la nota. Odoo la archiva.
+ * El cliente contestó que eligió a otro o que la obra no se hace (JS, 10/12: «si ya detecta que
+ * está perdida, que la marque como perdida automáticamente»): «Registrar seguimiento» con «el
+ * cliente respondió», «Rechazó», perdida, el motivo y la nota. Odoo la archiva. Con `competidor`,
+ * también el campo «Competidor» (x_studio_competidor, creado el 10/12).
  */
-export async function cerrarPerdida(leadId: number, nota: string): Promise<void> {
+export async function registrarPerdida(leadId: number, o: { motivoId: number; nota: string; competidor?: string | null }): Promise<{ nombre: string; vendedor: number | null }> {
+  const wizId = await abrirRegistrar(leadId);
+  await executeKw("x_aba_seguimiento_wizard", "write", [[wizId], {
+    x_ya_respondio: "si", x_resultado: "rechazo", x_accion: "perdido", x_motivo_perdida_id: o.motivoId, x_nota: o.nota.slice(0, 1000),
+  }], {}, ESCRITURA);
+  await executeKw("ir.actions.server", "run", [[ACCION_ENVIADO]], { context: { active_model: "x_aba_seguimiento_wizard", active_id: wizId, active_ids: [wizId] } }, ESCRITURA);
+  if (o.competidor) await executeKw("crm.lead", "write", [[leadId], { x_studio_competidor: o.competidor.slice(0, 120) }], { context: { active_test: false } }, ESCRITURA);
+  return await nombreYVendedor(leadId);
+}
+
+/**
+ * Ya quedó perdida y después contó con quién lo hizo o por qué (la pregunta de Tomás, JS 10/12):
+ * el competidor, el motivo de pérdida y una nota en la oportunidad (archivada).
+ */
+export async function anotarPerdida(leadId: number, o: { motivoId: number | null; nota: string; competidor?: string | null }): Promise<{ nombre: string; vendedor: number | null }> {
+  const cambios: Record<string, unknown> = {};
+  if (o.competidor) cambios.x_studio_competidor = o.competidor.slice(0, 120);
+  if (o.motivoId) cambios.lost_reason_id = o.motivoId;
+  if (Object.keys(cambios).length) await executeKw("crm.lead", "write", [[leadId], cambios], { context: { active_test: false } }, ESCRITURA);
+  await executeKw("crm.lead", "message_post", [[leadId]], { body: o.nota.slice(0, 1000), message_type: "comment", subtype_xmlid: "mail.mt_note", context: { active_test: false } }, ESCRITURA);
+  return await nombreYVendedor(leadId);
+}
+
+async function nombreYVendedor(leadId: number): Promise<{ nombre: string; vendedor: number | null }> {
+  const [l] = await executeKw<{ name: string; user_id: [number, string] | false }[]>("crm.lead", "read", [[leadId]], { fields: ["name", "user_id"], context: { active_test: false } }, LECTURA);
+  return { nombre: l?.name ?? "", vendedor: l?.user_id ? l.user_id[0] : null };
+}
+
+async function abrirRegistrar(leadId: number): Promise<number> {
   const accion = await executeKw<{ res_id?: number } | false>(
     "ir.actions.server", "run", [[ACCION_REGISTRAR]],
     { context: { active_model: "crm.lead", active_id: leadId, active_ids: [leadId] } }, ESCRITURA,
   );
   const wizId = accion && typeof accion === "object" ? accion.res_id : undefined;
   if (!wizId) throw new Error("Odoo no abrió «Registrar seguimiento»");
+  return wizId;
+}
+
+/**
+ * No contestó tampoco la despedida (JS, 08/12: «si no responde, ahí sí que la cierre»): «Registrar
+ * seguimiento» con perdida, motivo 9 «No contestó» y la nota. Odoo la archiva.
+ */
+export async function cerrarPerdida(leadId: number, nota: string): Promise<void> {
+  const wizId = await abrirRegistrar(leadId);
   // El asistente no tiene «no contestó» como resultado (sólo atendió, pidió tiempo…): va vacío, el
   // motivo de pérdida es «No contestó» y después se marca como lo hace Odoo al cerrar por silencio.
   const valores = { x_ya_respondio: "si", x_accion: "perdido", x_motivo_perdida_id: MOTIVO_NO_CONTESTO, x_nota: nota.slice(0, 1000) };

@@ -72,7 +72,7 @@ export type Mundo = {
   fotosFachada: string[];
   plantaBaja: "normal" | "doble" | "no_se_ve";
   /** Lo que agendó Tomás cuando el cliente contestó un seguimiento (agendar_seguimiento). */
-  agendados: { resultado: string; fecha: string | null; loQueDijo: string }[];
+  agendados: { resultado: string; fecha: string | null; loQueDijo: string; competidor?: string | null; motivo?: string | null }[];
   /** Si la charla tiene una propuesta en seguimiento (si no, agendar_seguimiento contesta que no hace falta). */
   conSeguimiento: boolean;
   /** Agrega un mensaje del cliente al hilo (o de una persona). */

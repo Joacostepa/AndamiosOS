@@ -31,8 +31,14 @@ import { entregaDelPresupuesto } from "./aprobacion-alquiler";
 import { leerFicha, type FichaSofia, type PresupuestoAlquiler, type ResultadoFleteAlquiler, type ServiciosSofia } from "./herramientas";
 import { atenderCharla, type ArchivoModelo, type CharlaSofia, type DepsSofia, type FilaHistoria, type ItemNuevo, type RepoSofia, type ResultadoTurno } from "./turno";
 import { enBuenosAires } from "./horario";
-import { crearTarea, registrarRespuesta, sigueEnSeguimiento } from "./seguimiento/odoo";
-import { PLANTILLAS_SEGUIMIENTO, propuestaDelTitulo, proximoContacto } from "./seguimiento/reglas";
+import { anotarPerdida, registrarPerdida, registrarRespuesta, sigueEnSeguimiento } from "./seguimiento/odoo";
+import { motivoPerdidaOdoo, PLANTILLAS_SEGUIMIENTO, propuestaDelTitulo, proximoContacto, type MotivoPerdida } from "./seguimiento/reglas";
+
+/** Lo que ya se registró de cada oportunidad en la fila del seguimiento (cli_hilo.adjunto.agendado). */
+type Agendado = { resultado: string; fecha: string | null; competidor?: string | null; motivo?: MotivoPerdida | null };
+const TEXTO_MOTIVO: Record<MotivoPerdida, string> = { precio: "el precio", tiempos: "los tiempos", otro: "otra razón", no_dijo: "no lo dijo" };
+/** Los motivos de pérdida de Odoo que usa motivoPerdidaOdoo (crm.lost.reason). */
+const NOMBRE_MOTIVO_ODOO: Record<number, string> = { 8: "Timing – llegamos tarde", 11: "Ganó la competencia", 12: "El precio no cerró", 13: "Obra no se ejecutó / postergada" };
 import { mandarNotaDeVoz, mandarTexto } from "./envio";
 import { audioSaludo } from "./voz";
 import { anotarEvento, BUCKET } from "./webhook";
@@ -519,7 +525,7 @@ export function serviciosSofia(db: SupabaseClient, charla: CharlaSofia): Servici
         .order("momento", { ascending: false })
         .limit(1)
         .maybeSingle();
-      const adj = (fila?.adjunto ?? null) as { leads?: number[]; lead?: number; agendado?: Record<string, { resultado: string; fecha: string | null }> } | null;
+      const adj = (fila?.adjunto ?? null) as { leads?: number[]; lead?: number; agendado?: Record<string, Agendado> } | null;
       const leads = adj?.leads?.length ? adj.leads : adj?.lead ? [adj.lead] : [];
       if (!fila || !leads.length) return { ok: false, motivo: "Esta charla no tiene una propuesta en seguimiento: no hace falta agendar nada. Seguí con la charla." };
       // Si después del seguimiento le escribió alguien del equipo o le llegó otra propuesta, la
@@ -535,42 +541,61 @@ export function serviciosSofia(db: SupabaseClient, charla: CharlaSofia): Servici
 
       const cierra = p.resultado === "eligio_a_otro" || p.resultado === "no_sigue";
       const fecha = p.fecha ?? proximoContacto(hoy, 10, new Set(await feriados()));
-      const nota = `Respondió por WhatsApp (Tomás): ${p.loQueDijo}`;
+      const competidor = p.competidor?.trim() || null;
+      const motivo = p.motivo ?? null;
+      const conQuien = [competidor && `eligió a ${competidor}`, motivo && motivo !== "no_dijo" && `pesó: ${TEXTO_MOTIVO[motivo]}`].filter(Boolean).join("; ");
+      const nota = `Respondió por WhatsApp (Tomás): ${p.loQueDijo}${conQuien ? ` (${conQuien})` : ""}`;
       const agendado = { ...(adj?.agendado ?? {}) };
       const propuestas: string[] = [];
       let hechos = 0;
       let iguales = 0;
+      let actualizada = false;
       for (const id of leads) {
         const previo = agendado[String(id)];
-        // Una sola vez por respuesta: si ya quedó así, no se registra de nuevo (sin notas repetidas).
-        if (previo && previo.resultado === p.resultado && previo.fecha === p.fecha) {
-          iguales++;
-          continue;
+        const yaPerdida = previo && (previo.resultado === "eligio_a_otro" || previo.resultado === "no_sigue");
+        let r: { nombre: string; vendedor: number | null };
+        if (cierra && yaPerdida) {
+          // Ya quedó perdida: sólo lo nuevo (con qué empresa, qué pesó), una vez.
+          const nuevoCompetidor = competidor && competidor !== previo.competidor ? competidor : null;
+          const nuevoMotivo = motivo && motivo !== previo.motivo ? motivo : null;
+          if (p.resultado !== "eligio_a_otro" || (!nuevoCompetidor && !nuevoMotivo)) {
+            iguales++;
+            continue;
+          }
+          r = await anotarPerdida(id, {
+            competidor: nuevoCompetidor,
+            motivoId: nuevoMotivo && nuevoMotivo !== "no_dijo" ? motivoPerdidaOdoo("eligio_a_otro", nuevoMotivo) : null,
+            nota,
+          });
+          agendado[String(id)] = { ...previo, resultado: "eligio_a_otro", competidor: competidor ?? previo.competidor ?? null, motivo: motivo ?? previo.motivo ?? null };
+          actualizada = true;
+        } else {
+          // Una sola vez por respuesta: si ya quedó así, no se registra de nuevo (sin notas repetidas).
+          if (previo && previo.resultado === p.resultado && previo.fecha === p.fecha) {
+            iguales++;
+            continue;
+          }
+          if (!(await sigueEnSeguimiento(id))) continue;
+          r = cierra
+            ? await registrarPerdida(id, { motivoId: motivoPerdidaOdoo(p.resultado as "eligio_a_otro" | "no_sigue", motivo), nota, competidor })
+            : await registrarRespuesta(id, { resultado: p.resultado, fecha, nota });
+          agendado[String(id)] = { resultado: p.resultado, fecha: p.fecha, ...(cierra ? { competidor, motivo } : {}) };
         }
-        if (!(await sigueEnSeguimiento(id))) continue;
-        const r = await registrarRespuesta(id, { resultado: p.resultado, fecha, nota });
-        agendado[String(id)] = { resultado: p.resultado, fecha: p.fecha };
         // Lo hecho queda en la fila del seguimiento: si algo falla después, un reintento no lo repite.
         await db.from("cli_hilo").update({ adjunto: { ...adj, agendado } }).eq("id", fila.id as string);
         const s0 = propuestaDelTitulo(r.nombre);
         if (s0) propuestas.push(s0);
-        if (cierra && hechos === 0) {
-          await crearTarea(id, {
-            resumen: `${s0 ? `${s0}: ` : ""}${p.resultado === "eligio_a_otro" ? "eligió a otro" : "no sigue"}. Ver si se marca perdida`,
-            detalle: `Lo que dijo el cliente por WhatsApp: ${p.loQueDijo}`,
-            fecha: proximoContacto(hoy, 1, new Set(await feriados())),
-            usuarioId: r.vendedor,
-          });
-        }
         hechos++;
       }
       if (!hechos) {
-        return { ok: false, motivo: iguales ? "Ya quedó agendado así: no hace falta repetirlo." : "Esa propuesta ya no está en seguimiento en Odoo (se cerró o se ganó): no hace falta agendar. Seguí con la charla." };
+        return { ok: false, motivo: iguales ? "Ya quedó registrado así: no hace falta repetirlo." : "Esa propuesta ya no está en seguimiento en Odoo (se cerró o se ganó): no hace falta agendar. Seguí con la charla." };
       }
-      await anotarEvento(db, charla.id, cierra
-        ? `El cliente contestó el seguimiento: ${p.loQueDijo}. Tomás lo registró en Odoo y dejó una tarea para ver si se cierra.`
-        : `El cliente contestó el seguimiento: ${p.loQueDijo}. Tomás agendó el próximo para el ${fecha.slice(8, 10)}/${fecha.slice(5, 7)}.`);
-      return { ok: true, propuestas };
+      await anotarEvento(db, charla.id, actualizada
+        ? `El cliente contó por qué eligió a otro: ${p.loQueDijo}${conQuien ? ` (${conQuien})` : ""}. Tomás lo sumó a la oportunidad perdida en Odoo${competidor ? " (campo «Competidor»)" : ""}.`
+        : cierra
+          ? `El cliente contestó el seguimiento: ${p.loQueDijo}${conQuien ? ` (${conQuien})` : ""}. Tomás marcó la oportunidad como perdida en Odoo («${NOMBRE_MOTIVO_ODOO[motivoPerdidaOdoo(p.resultado as "eligio_a_otro" | "no_sigue", motivo)]}»).`
+          : `El cliente contestó el seguimiento: ${p.loQueDijo}. Tomás agendó el próximo para el ${fecha.slice(8, 10)}/${fecha.slice(5, 7)}.`);
+      return { ok: true, propuestas, actualizada };
     },
     async registrarPendiente(p) {
       const fila = {

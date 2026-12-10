@@ -301,3 +301,19 @@ export function queHacerAlMandar(l: LeadAlMandar | null, primer: string): QueHac
 export function primerSeguimiento(hoy: string, feriados: Feriados): string {
   return siguienteDeOficina(sumarDias(hoy, DIAS_PRIMER_SEGUIMIENTO), feriados);
 }
+
+/**
+ * El motivo de pérdida de Odoo (crm.lost.reason) según lo que contestó el cliente al seguimiento
+ * (JS, 10/12): la obra no se hace → 13 «Obra no se ejecutó / postergada»; eligió a otro por el
+ * precio → 12 «El precio no cerró»; por los tiempos → 8 «Timing – llegamos tarde»; si no → 11
+ * «Ganó la competencia».
+ */
+export const MOTIVOS_PERDIDA = ["precio", "tiempos", "otro", "no_dijo"] as const;
+export type MotivoPerdida = (typeof MOTIVOS_PERDIDA)[number];
+
+export function motivoPerdidaOdoo(resultado: "eligio_a_otro" | "no_sigue", motivo: MotivoPerdida | null | undefined): number {
+  if (resultado === "no_sigue") return 13;
+  if (motivo === "precio") return 12;
+  if (motivo === "tiempos") return 8;
+  return 11;
+}

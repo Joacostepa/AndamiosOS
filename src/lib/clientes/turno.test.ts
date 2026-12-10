@@ -349,8 +349,34 @@ test("agendar_seguimiento: fecha imposible se rechaza; eligió a otro no lleva f
   )), m.charla.id);
   const r = resultadosDeHerramientas(m).join("\n");
   assert.match(r, /La fecha tiene que ser entre pasado mañana y dentro de seis meses/);
-  assert.match(r, /una persona del equipo decide si la cierra/);
+  // Queda perdida y le pregunta una vez con quién y qué pesó (JS, 10/12).
+  assert.match(r, /quedó como perdida en Odoo\. En el mismo mensaje .*preguntale UNA sola vez, sin presionar, con qué empresa lo hicieron/);
   assert.deepEqual(m.agendados.map((a) => [a.resultado, a.fecha]), [["eligio_a_otro", null]]);
+});
+
+test("agendar_seguimiento: eligió a otro y cuenta con quién y por qué (JS, 10/12)", async () => {
+  const m = crearMundo();
+  m.escribe("Al final la hicimos con Andamios Inventados, nos salía más barato");
+  await atenderCharla(m.deps(guion(
+    respuestaHerramientas(["agendar_seguimiento", { resultado: "eligio_a_otro", cuando: null, lo_que_dijo: "La hicieron con otra empresa, más barata", competidor: "Andamios Inventados", motivo: "precio" }]),
+    respuestaTexto("Gracias por avisarnos. Cualquier cosa que necesiten más adelante, acá estamos."),
+  )), m.charla.id);
+  const r = resultadosDeHerramientas(m).join("\n");
+  assert.match(r, /quedó como perdida en Odoo, con la empresa y el motivo/);
+  assert.doesNotMatch(r, /preguntale/);
+  assert.deepEqual(m.agendados.map((a) => [a.resultado, a.competidor, a.motivo]), [["eligio_a_otro", "Andamios Inventados", "precio"]]);
+});
+
+test("agendar_seguimiento: la obra no se hace queda perdida sin preguntar por qué", async () => {
+  const m = crearMundo();
+  m.escribe("Se suspendió la obra, gracias igual");
+  await atenderCharla(m.deps(guion(
+    respuestaHerramientas(["agendar_seguimiento", { resultado: "no_sigue", cuando: null, lo_que_dijo: "Se suspendió la obra", competidor: "X", motivo: "precio" }]),
+    respuestaTexto("Gracias por avisarnos. Cualquier cosa, acá estamos."),
+  )), m.charla.id);
+  assert.match(resultadosDeHerramientas(m).join("\n"), /quedó como perdida en Odoo \(la obra no se hace\)\. .*No preguntes por qué/);
+  // Lo de la competencia sólo vale con eligio_a_otro.
+  assert.deepEqual(m.agendados.map((a) => [a.competidor, a.motivo]), [[null, null]]);
 });
 
 test("el primer seguimiento desde el número de Tomás: Tomás sabe que venía hablando con Joaquín y tiene el contexto (JS, 08/12)", async () => {

@@ -24,7 +24,7 @@ import { validarCuit } from "../cotizador/cuit.ts";
 import type { ConsultaLote } from "../catastro/caba.ts";
 import type { Tarifas } from "../cotizador/tipos.ts";
 import { frenteDelLote } from "../asistente/borrador.ts";
-import { fechaParaAgendar } from "./seguimiento/reglas.ts";
+import { fechaParaAgendar, MOTIVOS_PERDIDA, type MotivoPerdida } from "./seguimiento/reglas.ts";
 import { leerInicio, mezclarDuracion, mezclarInicio } from "./vista.ts";
 import { armarBorradorFacil, esFacil, fichaVacia, type BanderaIA, type ContextoFacil, type FichaCliente, type ParametrosFacil, escanearPalabras } from "./facil.ts";
 import type { Asignacion } from "./asignacion.ts";
@@ -313,10 +313,11 @@ export type ServiciosSofia = {
   mandarFotoFachada?(lote: { smp: string; pisos: number | null }, trato: "vos" | "usted" | null): Promise<ResultadoFotoFachada>;
   /**
    * El cliente contestó el seguimiento de una propuesta (JS, 08/12): lo registra en la oportunidad
-   * de Odoo con el próximo seguimiento (`fecha`), o con una tarea para que una persona la cierre si
-   * eligió a otro o no sigue. Sin seguimiento en la charla, ok: false.
+   * de Odoo con el próximo seguimiento (`fecha`), o la marca perdida si eligió a otro o no sigue
+   * (JS, 10/12), con el competidor y el motivo si los dijo. Si ya estaba perdida y ahora cuenta con
+   * quién o por qué, sólo suma eso (`actualizada`). Sin seguimiento en la charla, ok: false.
    */
-  agendarSeguimiento?(p: { resultado: ResultadoRespuestaSeguimiento; fecha: string | null; loQueDijo: string }): Promise<{ ok: true; propuestas: string[] } | { ok: false; motivo: string }>;
+  agendarSeguimiento?(p: { resultado: ResultadoRespuestaSeguimiento; fecha: string | null; loQueDijo: string; competidor?: string | null; motivo?: MotivoPerdida | null }): Promise<{ ok: true; propuestas: string[]; actualizada?: boolean } | { ok: false; motivo: string }>;
   /** YYYY-MM-DD, hora de Buenos Aires. */
   hoy: string;
   /** El momento (para las 24 h del retiro). Sin esto, la hora del servidor. */
@@ -1496,6 +1497,8 @@ const esquemaAgendar = z.object({
   ),
   cuando: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().describe("YYYY-MM-DD del próximo seguimiento, según lo que dijo (ver «Seguimiento de propuestas»). null si eligió a otro o no sigue."),
   lo_que_dijo: texto(300).describe("Lo que dijo el cliente, en una frase, con sus palabras si se puede: va a la nota de Odoo."),
+  competidor: z.string().max(120).nullable().optional().describe("Sólo con eligio_a_otro: la empresa que eligió, como la dijo el cliente. null si no la dijo."),
+  motivo: z.enum(MOTIVOS_PERDIDA).nullable().optional().describe("Sólo con eligio_a_otro: qué pesó. precio: le salió más barato o no le cerró el precio. tiempos: el otro podía antes o llegamos tarde. otro: otra razón que dijo (ponela en lo_que_dijo). no_dijo: no lo dijo."),
 }).strict();
 
 async function agendarSeguimiento(i: z.infer<typeof esquemaAgendar>, { servicios }: ContextoHerramienta): Promise<ResultadoHerramienta> {
@@ -1506,11 +1509,22 @@ async function agendarSeguimiento(i: z.infer<typeof esquemaAgendar>, { servicios
     fecha = fechaParaAgendar(i.cuando, servicios.hoy, new Set(await servicios.feriados()));
     if (!fecha) return { contenido: `La fecha tiene que ser entre pasado mañana y dentro de seis meses (hoy es ${servicios.hoy}). Elegí otra según lo que dijo el cliente.`, esError: true };
   }
-  const r = await servicios.agendarSeguimiento({ resultado: i.resultado, fecha, loQueDijo: i.lo_que_dijo });
+  const competidor = i.resultado === "eligio_a_otro" ? i.competidor?.trim() || null : null;
+  const motivo = i.resultado === "eligio_a_otro" ? i.motivo ?? null : null;
+  const r = await servicios.agendarSeguimiento({ resultado: i.resultado, fecha, loQueDijo: i.lo_que_dijo, competidor, motivo });
   if (!r.ok) return { contenido: r.motivo };
   const cuales = r.propuestas.length ? ` (${r.propuestas.join(", ")})` : "";
+  if (r.actualizada) {
+    return { contenido: `Listo${cuales}: quedó anotado con quién lo hicieron y por qué. Agradecele en una línea y no preguntes nada más.` };
+  }
+  if (i.resultado === "no_sigue") {
+    return { contenido: `Listo${cuales}: quedó como perdida en Odoo (la obra no se hace). Agradecele con calidez y dejale la puerta abierta. No preguntes por qué ni insistas.` };
+  }
+  if (cierra && competidor && motivo && motivo !== "no_dijo") {
+    return { contenido: `Listo${cuales}: quedó como perdida en Odoo, con la empresa y el motivo. Agradecele con calidez, dejale la puerta abierta y no preguntes nada más.` };
+  }
   if (cierra) {
-    return { contenido: `Listo${cuales}: quedó anotado y una persona del equipo decide si la cierra. Agradecele con calidez, dejale la puerta abierta para la próxima y no insistas.` };
+    return { contenido: `Listo${cuales}: quedó como perdida en Odoo. En el mismo mensaje en que le agradecés y le dejás la puerta abierta, preguntale UNA sola vez, sin presionar, ${competidor ? "qué fue lo que más pesó (precio, tiempos, otra cosa)" : "con qué empresa lo hicieron y qué fue lo que más pesó (precio, tiempos, otra cosa)"}, aclarando que nos sirve para mejorar. Si contesta, volvé a usar agendar_seguimiento con eligio_a_otro, competidor y motivo. Si no contesta o lo esquiva, no insistas.` };
   }
   return { contenido: `Listo${cuales}: el próximo seguimiento quedó para el ${diaDeLaSemana(fecha!)} ${fecha!.slice(8, 10)}/${fecha!.slice(5, 7)}. Si viene al caso, decíselo con naturalidad («te escribo la semana que viene»), sin prometer nada más.` };
 }
@@ -1583,7 +1597,7 @@ const HERRAMIENTAS: Def[] = [
   },
   {
     nombre: "agendar_seguimiento",
-    descripcion: "Sólo cuando el cliente contesta el seguimiento de una propuesta que ya le mandamos: registra en Odoo lo que dijo y cuándo volver a escribirle (ver «Seguimiento de propuestas»), o que eligió a otro o no sigue. Si quiere avanzar o pregunta por montos o condiciones, no la uses: derivá.",
+    descripcion: "Sólo cuando el cliente contesta el seguimiento de una propuesta que ya le mandamos: registra en Odoo lo que dijo y cuándo volver a escribirle (ver «Seguimiento de propuestas»), o que eligió a otro o no sigue (la marca perdida). Si eligió a otro y después cuenta con qué empresa o por qué, usala otra vez con eligio_a_otro, competidor y motivo. Si quiere avanzar o pregunta por montos o condiciones, no la uses: derivá.",
     esquema: esquemaAgendar,
     ejecutar: agendarSeguimiento as Def["ejecutar"],
   },

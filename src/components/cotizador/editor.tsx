@@ -17,7 +17,7 @@ import {
 import { recalcular, type ResultadoBorrador } from "@/lib/asistente/borrador";
 import type { AccionVista, BorradorVista, PdfVista } from "@/lib/asistente/eventos";
 import {
-  aQuienSale, comoReintentar, errorDeGuardado, loQueSeCrea, nombreCorto, ocupado as panelOcupado, textosBotones, vuelveAListo, type PasoPanel,
+  aQuienSale, comoReintentar, errorDeGuardado, loQueSeCrea, loQueSeCreaCorto, nombreCorto, ocupado as panelOcupado, textosBotones, vuelveAListo, type PasoPanel,
 } from "@/lib/cotizador-rapido/guardar";
 import { avisoRecorte } from "@/lib/cotizador-rapido/pegado";
 import type { ClienteResumen } from "@/lib/odoo/comercial";
@@ -79,6 +79,9 @@ export function Editor({ id }: { id: string }) {
   const pasoRef = useRef<PasoPanel>(paso);
   const accionRef = useRef<AccionVista | null>(null);
   const [final, setFinal] = useState<{ pdf: PdfVista | null; whatsapp: string | null } | null>(null);
+  // El borrador lo cambió otro (el chat, otra pestaña: 409 al guardar lo de la pantalla) mientras
+  // se preparaba el guardado: lo que vio la persona arriba del botón ya no es lo que se guardaría.
+  const cambioAjeno = useRef(false);
   const ponerPaso = useCallback((p: PasoPanel) => {
     pasoRef.current = p;
     setPaso(p);
@@ -104,9 +107,17 @@ export function Editor({ id }: { id: string }) {
   useEffect(() => {
     if (!delServidor) return;
     if (!servidor || delServidor.id !== servidor.id || delServidor.version > versionRef.current) {
-      if (!pendiente.current || delServidor.id !== servidor?.id) adoptar(delServidor, delServidor.id !== servidor?.id);
+      if (!pendiente.current || delServidor.id !== servidor?.id) {
+        adoptar(delServidor, delServidor.id !== servidor?.id);
+        // Lo cambió el chat u otra pestaña con un error a la vista: «Reintentar» no puede guardar
+        // (y mandar) algo que la persona no vio. Vuelve a «Guardar y mandar» con lo nuevo arriba.
+        if (servidor && pasoRef.current.paso === "error") {
+          accionRef.current = null;
+          ponerPaso({ paso: "listo" });
+        }
+      }
     }
-  }, [delServidor, servidor, adoptar]);
+  }, [delServidor, servidor, adoptar, ponerPaso]);
 
   const persistir = useCallback((): Promise<void> => {
     if (enCurso.current) {
@@ -127,6 +138,7 @@ export function Editor({ id }: { id: string }) {
         } catch (e) {
           if (e instanceof ErrorConBorrador && e.status === 409 && e.borrador) {
             pendiente.current = false;
+            cambioAjeno.current = true;
             toast.warning(e.message);
             adoptar(e.borrador, true);
           } else {
@@ -445,8 +457,15 @@ export function Editor({ id }: { id: string }) {
       return void toast.warning(`Falta: ${faltantes[0].texto}`);
     }
     ponerPaso({ paso: "guardando", mandar });
+    cambioAjeno.current = false;
     try {
       await alDia();
+      if (cambioAjeno.current) {
+        // Lo de la pantalla se reemplazó por la versión del servidor: que lo vea antes de guardar.
+        accionRef.current = null;
+        ponerPaso({ paso: "listo" });
+        return void toast.warning("El presupuesto cambió mientras guardabas (el asistente u otra pestaña). Revisá lo que va a crearse y volvé a tocar.", { duration: 10_000 });
+      }
       if (pendiente.current) {
         return ponerPaso({ paso: "error", mandar, mensaje: "No se guardó en Odoo", detalle: "Lo último que cargaste todavía no se guardó acá (falló la conexión). Reintentá: no se perdió nada." });
       }
@@ -538,13 +557,15 @@ export function Editor({ id }: { id: string }) {
   const cliente = vista.b.datos.cliente;
   const botones = textosBotones({ odooVentaNombre: servidor.odooVentaNombre, faltan: faltantes.length });
   const congelado = bloqueado || panelOcupado(paso);
+  const paraResumen = {
+    odooVentaNombre: servidor.odooVentaNombre, odooVentaId: servidor.odooVentaId, origenVentaId: servidor.origenVentaId,
+    cliente: { razonSocial: cliente.razonSocial, esNuevo: cliente.esNuevo, partnerId: cliente.partnerId },
+    renglones: r?.lineas.filter((l) => l.seccion === "base").length ?? 0, neto: r?.totales.subtotal ?? 0,
+  };
+  const seCreaCorto = loQueSeCreaCorto(paraResumen);
   const datosPanel: DatosPanel = {
     paso,
-    seCrea: loQueSeCrea({
-      odooVentaNombre: servidor.odooVentaNombre, odooVentaId: servidor.odooVentaId, origenVentaId: servidor.origenVentaId,
-      cliente: { razonSocial: cliente.razonSocial, esNuevo: cliente.esNuevo, partnerId: cliente.partnerId },
-      renglones: r?.lineas.filter((l) => l.seccion === "base").length ?? 0, neto: r?.totales.subtotal ?? 0,
-    }),
+    seCrea: loQueSeCrea(paraResumen),
     destino: aQuienSale({ charla: vinculo, contacto: cliente.contacto, celular: cliente.celular }),
     nombre: nombreCorto({ charla: vinculo, contacto: cliente.contacto }),
     principal: botones.principal, secundario: botones.secundario, faltan: faltantes.length,
@@ -721,7 +742,8 @@ export function Editor({ id }: { id: string }) {
           va a crear y el detalle de cada paso) sube en una hoja. */}
       <div className="fixed inset-x-0 bottom-0 z-30 flex items-center gap-2 border-t border-border bg-background/95 px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] backdrop-blur xl:hidden">
         <button type="button" onClick={() => setVerResumen(true)} className="flex min-h-12 min-w-0 flex-1 flex-col items-start justify-center rounded-lg border border-border px-3 text-left">
-          {paso.paso === "listo" || panelOcupado(paso) ? <span className="text-[12px] text-muted-foreground">Total con IVA · ver</span> : <EstadoCorto paso={paso} />}
+          {paso.paso === "listo" && !faltantes.length ? <span className="truncate text-[12px] text-muted-foreground">{seCreaCorto}</span>
+            : paso.paso === "listo" || panelOcupado(paso) ? <span className="text-[12px] text-muted-foreground">Total con IVA · ver</span> : <EstadoCorto paso={paso} />}
           <span className="font-mono text-[15px] font-semibold tabular-nums">{pesos(r?.totales.total ?? 0)}</span>
         </button>
         <div className="min-w-0 flex-1"><PieGuardar d={datosPanel} a={accionesPanel} /></div>

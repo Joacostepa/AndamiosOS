@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  aQuienSale, comoReintentar, errorDeGuardado, loQueSeCrea, nombreCorto, ocupado, textosBotones, vuelveAListo, type DatosParaResumen,
+  aQuienSale, comoReintentar, errorDeGuardado, loQueSeCrea, loQueSeCreaCorto, nombreCorto, noSalio, ocupado, textosBotones, vuelveAListo, type DatosParaResumen,
 } from "./guardar.ts";
 import { avisoRecorte, recortarPegado, TOPE_PEGADO } from "./pegado.ts";
 
@@ -108,4 +108,30 @@ test("pegado: un texto sin renglones también se recorta sin pasarse", () => {
 
 test("pegado: el aviso dice cuánto era", () => {
   assert.equal(avisoRecorte(54210), "Era muy largo (54.210 caracteres): leí el principio y el final. Si falta algo del medio, pegalo aparte.");
+});
+
+test("reintentar: una propuesta vencida (30 minutos) se propone de nuevo, no se confirma para siempre", () => {
+  const ahora = Date.parse("2026-12-10T15:00:00Z");
+  const vencida = { id: "a", estado: "propuesta", reintentable: false, error: null, venceAt: "2026-12-10T14:59:00Z" };
+  const vigente = { ...vencida, venceAt: "2026-12-10T15:20:00Z" };
+  assert.equal(comoReintentar(vencida, ahora), "de_nuevo");
+  assert.equal(comoReintentar({ ...vencida, estado: "presentada" }, ahora), "de_nuevo");
+  assert.equal(comoReintentar(vigente, ahora), "confirmar");
+  // Ya ejecutada: confirmar devuelve cómo quedó aunque haya pasado la vigencia.
+  assert.equal(comoReintentar({ ...vencida, estado: "ok" }, ahora), "confirmar");
+});
+
+test("lo que se crea, corto (la barra del celular)", () => {
+  assert.equal(loQueSeCreaCorto(nuevo), "Cliente nuevo · 3 renglones · base $ 1.998.000 + IVA");
+  assert.equal(loQueSeCreaCorto({ ...nuevo, cliente: { razonSocial: "Consorcio Los Tilos", esNuevo: false, partnerId: 9001 } }), "3 renglones · base $ 1.998.000 + IVA");
+  assert.equal(loQueSeCreaCorto({ ...nuevo, odooVentaId: 77, odooVentaNombre: "S09230", origenVentaId: 77 }), "Edita S09230 · 3 renglones · base $ 1.998.000 + IVA");
+  assert.equal(loQueSeCreaCorto({ ...nuevo, origenVentaId: 55 }), "Re-emisión · 3 renglones · base $ 1.998.000 + IVA");
+});
+
+test("no salió: si ya había salido no dice «no salió»; si se cortó, que mire la charla", () => {
+  assert.equal(noSalio("No se volvió a mandar: esta misma propuesta ya salió (o estaba saliendo) a 11 5555-0123 hace menos de 10 minutos.").titulo, "Ya había salido por WhatsApp");
+  const cortada = noSalio("Failed to fetch");
+  assert.equal(cortada.titulo, "No sé si salió por WhatsApp");
+  assert.match(cortada.detalle, /Mirá la charla/);
+  assert.deepEqual(noSalio("No se mandó: la orden no tiene cliente."), { titulo: "No salió por WhatsApp", detalle: "No se mandó: la orden no tiene cliente." });
 });

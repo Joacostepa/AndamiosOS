@@ -5,7 +5,7 @@ import { AlertTriangle, Check, ExternalLink, FileText, Info, Loader2, MessageCir
 import { Button } from "@/components/ui/button";
 import { TarjetaMandar } from "@/components/asistente/tarjetas";
 import type { PdfVista } from "@/lib/asistente/eventos";
-import type { PasoPanel } from "@/lib/cotizador-rapido/guardar";
+import { noSalio, type PasoPanel } from "@/lib/cotizador-rapido/guardar";
 import { cn } from "@/lib/utils";
 
 // «Guardar y mandar con Tomás» en el panel Resumen (rediseño de Comercial, etapa 2; decisión 15
@@ -142,18 +142,20 @@ export function PanelGuardar({ d, a }: { d: DatosPanel; a: AccionesPanel }) {
           <span className="flex items-center gap-2"><Loader2 className="size-4 animate-spin" /> {p.numero ? `Quedó como ${p.numero}. ` : ""}Mandando con Tomás…</span>
         </Caja>
       );
-    case "no_salio":
+    case "no_salio": {
+      const ns = noSalio(p.mensaje);
       return (
         <Caja tono="rojo">
           <span className="flex items-center gap-2"><Check className="size-4 shrink-0 text-emerald-600" /> Quedó como <b>{p.numero ?? "presupuesto en Odoo"}</b></span>
-          <span className="flex items-start gap-2 font-semibold text-destructive"><AlertTriangle className="mt-0.5 size-4 shrink-0" /> No salió por WhatsApp</span>
-          <span className="text-[13px]">{p.mensaje}</span>
+          <span className="flex items-start gap-2 font-semibold text-destructive"><AlertTriangle className="mt-0.5 size-4 shrink-0" /> {ns.titulo}</span>
+          <span className="text-[13px]">{ns.detalle}</span>
           <div>
             <Button variant="outline" className="h-10 gap-1.5" onClick={a.onMandar}><RefreshCw className="size-3.5" /> Reintentar el envío</Button>
           </div>
           <Secundarias d={d} a={a} />
         </Caja>
       );
+    }
     case "enviado":
       return (
         <Caja tono="ok">
@@ -204,7 +206,7 @@ export function EstadoCorto({ paso }: { paso: PasoPanel }) {
   const t =
     paso.paso === "error" ? paso.mensaje
     : paso.paso === "guardado" ? `Quedó como ${paso.numero ?? "presupuesto en Odoo"}`
-    : paso.paso === "no_salio" ? `${paso.numero ?? "Guardado"}: no salió por WhatsApp`
+    : paso.paso === "no_salio" ? `${paso.numero ?? "Guardado"}: ${noSalio(paso.mensaje).titulo.replace(/^./, (c) => c.toLowerCase())}`
     : paso.paso === "enviado" ? `${paso.numero ?? "La propuesta"} salió por WhatsApp`
     : null;
   if (!t) return null;

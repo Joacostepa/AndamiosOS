@@ -63,8 +63,19 @@ export function nombreCorto(p: { charla: { nombre: string } | null; contacto: st
   return n;
 }
 
+/**
+ * El renglón corto de la barra de abajo en el celular («Nueva · 3 renglones · base $ … + IVA»):
+ * lo que se va a crear tiene que verse también ahí, sin abrir la hoja del resumen (decisión 15).
+ */
+export function loQueSeCreaCorto(d: DatosParaResumen): string {
+  const cola = `${plural(d.renglones, "renglón", "renglones")} · base ${pesos(d.neto)} + IVA`;
+  if (d.odooVentaId && d.odooVentaNombre) return `Edita ${d.odooVentaNombre} · ${cola}`;
+  if (d.origenVentaId && d.origenVentaId !== d.odooVentaId) return `Re-emisión · ${cola}`;
+  return d.cliente.esNuevo && !d.cliente.partnerId ? `Cliente nuevo · ${cola}` : cola;
+}
+
 /** Lo mínimo de la acción de guardar que propone el servidor (AccionVista). */
-export type AccionGuardar = { id: string; estado: string; reintentable: boolean; error: string | null };
+export type AccionGuardar = { id: string; estado: string; reintentable: boolean; error: string | null; venceAt?: string | null };
 
 /**
  * Qué hacer con «Reintentar» después de un guardado que no terminó bien:
@@ -74,10 +85,15 @@ export type AccionGuardar = { id: string; estado: string; reintentable: boolean;
  *   · «de_nuevo»: no hay acción o ya no sirve (vencida, rechazada, cambió el presupuesto):
  *     se propone otra con lo que está en pantalla.
  */
-export function comoReintentar(a: AccionGuardar | null): "reintentar" | "confirmar" | "de_nuevo" {
+export function comoReintentar(a: AccionGuardar | null, ahora = Date.now()): "reintentar" | "confirmar" | "de_nuevo" {
   if (!a) return "de_nuevo";
   if (a.reintentable) return "reintentar";
-  if (a.estado === "propuesta" || a.estado === "presentada" || a.estado === "ejecutando" || a.estado === "ok") return "confirmar";
+  // Una propuesta vencida (30 minutos) el servidor ya no la ejecuta ni la marca: confirmarla otra
+  // vez daría el mismo error para siempre. Se propone de nuevo.
+  if (a.estado === "propuesta" || a.estado === "presentada") {
+    return a.venceAt && new Date(a.venceAt).getTime() <= ahora ? "de_nuevo" : "confirmar";
+  }
+  if (a.estado === "ejecutando" || a.estado === "ok") return "confirmar";
   return "de_nuevo";
 }
 
@@ -100,6 +116,20 @@ export function errorDeGuardado(p: { mensaje: string; estadoAccion?: string | nu
   }
   if (esDeConexion(p.mensaje)) return { mensaje: "Odoo no respondió. No se perdió nada", detalle: null };
   return { mensaje: "No se guardó en Odoo", detalle: p.mensaje };
+}
+
+/**
+ * El encabezado y el detalle de «no salió por WhatsApp». Si el servidor no lo volvió a mandar
+ * porque ya había salido (el freno de 10 minutos de mandarPropuesta), no es «no salió»; si se
+ * cortó la conexión, puede haber salido igual: que mire la charla (reintentar no lo duplica
+ * dentro de esos 10 minutos).
+ */
+export function noSalio(mensaje: string): { titulo: string; detalle: string } {
+  if (/^No se volvió a mandar/i.test(mensaje)) return { titulo: "Ya había salido por WhatsApp", detalle: mensaje };
+  if (esDeConexion(mensaje)) {
+    return { titulo: "No sé si salió por WhatsApp", detalle: "Se cortó la conexión mientras mandaba: puede haber salido igual. Mirá la charla: reintentar dentro de los 10 minutos no lo manda dos veces." };
+  }
+  return { titulo: "No salió por WhatsApp", detalle: mensaje };
 }
 
 /** Los textos de los dos botones del paso «listo». */

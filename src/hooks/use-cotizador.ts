@@ -6,6 +6,7 @@ import type { Render } from "@/lib/parametros-cotizacion/tipos";
 import type { AccionVista, BorradorVista, Evento, PdfVista } from "@/lib/asistente/eventos";
 import type { Formulario } from "@/lib/cotizador-rapido/formulario";
 import type { PropuestaIA } from "@/lib/cotizador-rapido/interpretar";
+import { recortarPegado } from "@/lib/cotizador-rapido/pegado";
 
 // El cotizador rápido del lado de la pantalla: tarifas para calcular al instante, y las llamadas
 // a /api/comercial/asistente/cotizador (guardar el formulario, herramientas, interpretar, confirmar).
@@ -47,8 +48,29 @@ export function llamarHerramienta(conversacionId: string, nombre: string, input:
   return pedir<RespuestaAccion>(`${BASE}/${conversacionId}/accion`, { method: "POST", body: JSON.stringify({ nombre, input }) });
 }
 
-export function interpretar(conversacionId: string, texto: string, adjuntos: { path: string; tipo: string; nombre: string }[]) {
-  return pedir<{ propuesta: PropuestaIA; usoUsd: number }>(`${BASE}/${conversacionId}/interpretar`, { method: "POST", body: JSON.stringify({ texto, adjuntos }) });
+/**
+ * Lee lo pegado con la IA. Un texto más largo que el tope se recorta acá (el principio y el
+ * final) en lugar de fallar: `recortado` y `original` lo dicen para avisarle al vendedor.
+ */
+export async function interpretar(conversacionId: string, texto: string, adjuntos: { path: string; tipo: string; nombre: string }[]) {
+  const r = recortarPegado(texto);
+  const body = await pedir<{ propuesta: PropuestaIA; usoUsd: number; recortado?: boolean; original?: number }>(`${BASE}/${conversacionId}/interpretar`, { method: "POST", body: JSON.stringify({ texto: r.texto, adjuntos }) });
+  return { ...body, recortado: r.recortado || !!body.recortado, original: r.recortado ? r.original : body.original ?? texto.length };
+}
+
+/** Borra un presupuesto vacío (el que se creó para leer un pegado que falló). No falla nunca. */
+export async function borrarSiVacio(conversacionId: string): Promise<void> {
+  await fetch(`${BASE}/${conversacionId}`, { method: "DELETE" }).catch(() => null);
+}
+
+export type RespuestaMandar = { ok: boolean; texto: string; conversacionId?: string; etapa?: string; extra?: string; error?: string };
+
+/** «Mandar con Tomás»: la propuesta guardada, por el WhatsApp de clientes (o por la charla atada). */
+export async function mandarConTomas(conversacionId: string): Promise<RespuestaMandar> {
+  const res = await fetch(`${BASE}/${conversacionId}/whatsapp`, { method: "POST" });
+  const r = (await res.json().catch(() => null)) as RespuestaMandar | null;
+  if (!r) return { ok: false, texto: `No se pudo mandar por WhatsApp (error ${res.status}).` };
+  return { ...r, texto: r.texto ?? r.error ?? "No se pudo mandar por WhatsApp." };
 }
 
 /** «Mejorar con IA» del alcance del desglosado: el texto mejorado (no toca el borrador). */

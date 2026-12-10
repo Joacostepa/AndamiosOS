@@ -9,7 +9,8 @@ import { toast } from "sonner";
 import { Bot, Loader2, Paperclip, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { subirAdjunto, useConversaciones } from "@/hooks/use-asistente";
-import { crearCotizacion, dejarPropuesta, interpretar, llamarHerramienta } from "@/hooks/use-cotizador";
+import { borrarSiVacio, crearCotizacion, dejarPropuesta, interpretar, llamarHerramienta } from "@/hooks/use-cotizador";
+import { avisoRecorte } from "@/lib/cotizador-rapido/pegado";
 import type { Formulario } from "@/lib/cotizador-rapido/formulario";
 
 // La entrada del cotizador: pegar lo que se tenga (y la IA arma el presupuesto) o elegir el tipo.
@@ -47,16 +48,21 @@ export function Inicio() {
     const numero = venta.trim().toUpperCase().replace(/^S?0?(\d+)$/, (_, n) => `S${String(n).padStart(5, "0")}`);
     if (!/^S\d{4,6}$/.test(numero)) return void toast.error("Escribí el número del presupuesto: S01917.");
     setOcupado(`s0-${modo}`);
+    // Si no se pudo abrir, el presupuesto que se creó para esto se borra (quedó vacío).
+    let creado: string | null = null;
     try {
       const { conversacion } = await crearCotizacion("bandeja");
+      creado = conversacion.id;
       const r = await llamarHerramienta(conversacion.id, modo === "editar" ? "editar_presupuesto" : "nuevo_borrador", modo === "editar" ? { venta: numero } : { desdeVenta: numero });
       if (r.esError) {
+        void borrarSiVacio(conversacion.id);
         toast.error(typeof r.contenido === "string" ? r.contenido : `No pude abrir ${numero}.`);
         setOcupado(null);
         return;
       }
       abrir(conversacion.id);
     } catch (e) {
+      if (creado) void borrarSiVacio(creado);
       toast.error(e instanceof Error ? e.message : `No pude abrir ${numero}.`);
       setOcupado(null);
     }
@@ -67,14 +73,21 @@ export function Inicio() {
     if (!t && !archivos.length) return void toast.info("Pegá algo, adjuntá una captura o elegí el tipo.");
     if (/^S?0?\d{4,5}$/i.test(t) && !archivos.length) return void abrirS0(t, "editar");
     setOcupado("leer");
+    // Si la IA no puede leer, el presupuesto que se creó para esto se borra (estaba vacío) y lo
+    // pegado sigue en la caja para probar de nuevo: antes quedaba un presupuesto vacío tirado
+    // (rediseño de Comercial, etapa 2). Un texto largo ya no falla: se recorta (pegado.ts).
+    let creado: string | null = null;
     try {
       const { conversacion } = await crearCotizacion();
+      creado = conversacion.id;
       const adjuntos = await Promise.all(archivos.slice(0, 6).map((a) => subirAdjunto(conversacion.id, a)));
       const r = await interpretar(conversacion.id, t, adjuntos.map(({ path, tipo, nombre }) => ({ path, tipo, nombre })));
+      if (r.recortado) toast.info(avisoRecorte(r.original), { duration: 10_000 });
       dejarPropuesta(conversacion.id, r.propuesta);
       abrir(conversacion.id);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "No se pudo leer");
+      if (creado) void borrarSiVacio(creado);
+      toast.error(`${(e instanceof Error ? e.message : "No se pudo leer").replace(/\.$/, "")}. Lo que pegaste sigue acá: probá de nuevo o elegí el tipo.`);
       setOcupado(null);
     }
   };

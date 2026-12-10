@@ -69,6 +69,8 @@ JS probó el prototipo y pidió implementarlo. Las preguntas de abajo se resolvi
 
 **Al elegir el tipo** se abre un formulario por secciones con los campos del motor. A la derecha, un resumen que se recalcula en cada cambio: base, lo que va sólo en el PDF, IVA, total, renovación y faltantes como enlaces. Abajo, el botón «Guardar en Odoo» con un diálogo de confirmación.
 
+> **Desde el 10/12 (rediseño de Comercial, etapa 2, decisión 15):** sin diálogos. El panel Resumen muestra siempre lo que se va a crear («Se crea en Odoo · cliente nuevo … · 3 renglones · base … + IVA») y tiene **«Guardar y mandar con Tomás»** (un clic: guarda y manda la propuesta por WhatsApp) y **«Sólo guardar en Odoo»** como secundario. Cada paso se ve en el mismo lugar: guardando, «Quedó como S0» (con «Mandar con Tomás», «Desde mi WhatsApp», «Ver PDF» y «Ver en Odoo»), mandando, «salió por WhatsApp» o el error con «Reintentar». Mientras guarda, el formulario queda quieto. Las reglas y los textos están en `src/lib/cotizador-rapido/guardar.ts`. El pegado largo ya no falla: se recorta al principio y al final (`pegado.ts`), y si la IA no puede leer, el presupuesto vacío que se creó se borra.
+
 **El chat** pasa a ser un cajón lateral que trabaja sobre el mismo borrador. Lo que propone llega como un parche que se aplica o se descarta con un botón.
 
 **Lo que hace la IA:**

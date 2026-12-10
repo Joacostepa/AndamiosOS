@@ -36,18 +36,20 @@ export async function POST(_req: NextRequest, ctx: { params: Promise<{ id: strin
     const charlaId = conv.cli_conversacion_id ?? null;
     const yo = { id: quien.userId, nombre: (await nombresDe(db, [quien.userId])).get(quien.userId) ?? "Alguien" };
     const r = await enviarPropuestaDesdeOdoo(db, b.odoo_venta_id, charlaId ? { conversacionId: charlaId, quien: yo } : {});
+    // `extra`: lo que pasó con la tarjeta y la charla, aparte, para el panel Resumen (etapa 2).
+    let extra: string | null = null;
     if (r.ok && charlaId && r.conversacionId) {
       try {
-        const extra = await alMandarDesdeCotizador(db, {
+        extra = (await alMandarDesdeCotizador(db, {
           charlaId: r.conversacionId, quien: yo, venta: b.odoo_venta_nombre ?? "la propuesta", borradorId: b.id, iaActiva: await iaClientesActiva(db),
-        });
-        if (extra) r.texto = `${r.texto} ${extra}`;
+        })) || null;
       } catch (e) {
         // La propuesta ya salió: lo de la tarjeta y la charla se arregla a mano si falla.
-        r.texto = `${r.texto} (No se pudo cerrar la tarjeta ni pasar la charla a Tomás: ${e instanceof Error ? e.message : e}.)`;
+        extra = `No se pudo cerrar la tarjeta ni pasar la charla a Tomás: ${e instanceof Error ? e.message : e}.`;
       }
+      if (extra) r.texto = `${r.texto} ${extra}`;
     }
-    return NextResponse.json({ ...r, charla: charlaId }, { status: r.ok ? 200 : 422 });
+    return NextResponse.json({ ...r, charla: charlaId, extra }, { status: r.ok ? 200 : 422 });
   } catch (e) {
     return errorResponse(e);
   }

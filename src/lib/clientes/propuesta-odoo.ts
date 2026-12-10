@@ -35,7 +35,7 @@ const BASE_APP = "https://andamios-os.vercel.app";
 type Orden = { id: number; name: string; partner_id: [number, string] | false; user_id: [number, string] | false };
 type Adjunto = { id: number; name: string; datas: string | false };
 
-export type ResultadoEnvioOdoo = { ok: boolean; texto: string; conversacionId?: string };
+export type ResultadoEnvioOdoo = { ok: boolean; texto: string; conversacionId?: string; /** Si salió: en qué quedó la oportunidad («pasó a Propuesta Enviada; primer seguimiento…»). */ etapa?: string };
 
 /**
  * Desde el cotizador, con el presupuesto atado a una charla (rediseño de Comercial, etapa 1, JS
@@ -191,6 +191,7 @@ async function enviar(db: SupabaseClient, ordenId: number, o: OpcionesEnvio = {}
     ok: true,
     texto: `Propuesta enviada por WhatsApp al ${telefonoLegible(para.telefono)} (el teléfono ${para.de}), con el PDF «${pdf.name}». Si contesta, lo atiende Tomás en la bandeja de clientes. ${etapa.texto}`,
     conversacionId: charla.id,
+    etapa: etapa.texto,
   };
 }
 

@@ -4,18 +4,23 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { leerBorrador } from "@/lib/asistente/datos";
 import { resumenCortoBorrador } from "@/lib/asistente/herramientas";
 import { interpretarPegado } from "@/lib/cotizador-rapido/interpretar";
+import { recortarPegado, TOPE_PEGADO_RUTA } from "@/lib/cotizador-rapido/pegado";
 import { conversacionPropia } from "@/lib/cotizador-rapido/servidor";
 import { errorResponse, exigirModulo, invalido } from "../../../../_comun";
 
 // POST /api/comercial/asistente/cotizador/:conversacion/interpretar { texto, adjuntos } — lee lo
 // pegado y devuelve los campos que encontró (no toca el borrador: la pantalla los pone en los
 // campos vacíos y guarda como siempre).
+//
+// Un texto largo (una charla entera de WhatsApp) se recorta al tope de la IA en lugar de fallar
+// (rediseño de Comercial, etapa 2): el principio y el final, con una marca en el medio. La pantalla
+// ya lo manda recortado; esto es por si llega entero. Responde { recortado, original }.
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
 const schema = z.object({
-  texto: z.string().max(20_000),
+  texto: z.string().max(TOPE_PEGADO_RUTA),
   adjuntos: z.array(z.object({ path: z.string().max(300), tipo: z.string().max(80), nombre: z.string().max(200) })).max(6).default([]),
 });
 
@@ -37,8 +42,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     const actual = b?.resultado
       ? `${resumenCortoBorrador(b)}\nRenglones: ${b.resultado.lineas.map((l) => `${l.descripcion.split(" — ")[0]} ${l.importe}`).join(" · ")}`
       : null;
-    const r = await interpretarPegado({ db, texto: parsed.data.texto, adjuntos: parsed.data.adjuntos, actual });
-    return NextResponse.json(r);
+    const pegado = recortarPegado(parsed.data.texto);
+    const r = await interpretarPegado({ db, texto: pegado.texto, adjuntos: parsed.data.adjuntos, actual });
+    return NextResponse.json({ ...r, recortado: pegado.recortado, original: pegado.original });
   } catch (e) {
     return errorResponse(e);
   }

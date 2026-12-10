@@ -1,22 +1,25 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ArrowLeft, Bot, Check, ExternalLink, FileText, Loader2, MessageCircle, Paperclip, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Hilo, useSeguirAbajo } from "@/components/asistente/hilo";
 import { Compositor } from "@/components/asistente/compositor";
-import { TarjetaAccion, TarjetaMandar, TarjetaPdf } from "@/components/asistente/tarjetas";
+import { TarjetaAccion, TarjetaPdf } from "@/components/asistente/tarjetas";
 import { subirAdjunto, useChat, useConversacion, type Adjunto } from "@/hooks/use-asistente";
 import {
-  decidirAccion, ErrorConBorrador, guardarFormulario, interpretar, llamarHerramienta, mejorarAlcance, tomarPropuesta, useContextoCotizador,
+  decidirAccion, ErrorConBorrador, guardarFormulario, interpretar, llamarHerramienta, mandarConTomas, mejorarAlcance, tomarPropuesta, useContextoCotizador,
 } from "@/hooks/use-cotizador";
 import { recalcular, type ResultadoBorrador } from "@/lib/asistente/borrador";
 import type { AccionVista, BorradorVista, PdfVista } from "@/lib/asistente/eventos";
+import {
+  aQuienSale, comoReintentar, errorDeGuardado, loQueSeCrea, nombreCorto, ocupado as panelOcupado, textosBotones, vuelveAListo, type PasoPanel,
+} from "@/lib/cotizador-rapido/guardar";
+import { avisoRecorte } from "@/lib/cotizador-rapido/pegado";
 import type { ClienteResumen } from "@/lib/odoo/comercial";
 import type { Vecina } from "@/lib/catastro/caba";
 import { agregarRender, aplicarFormulario, formularioDesdeBorrador, seccionDeFaltante, type Formulario } from "@/lib/cotizador-rapido/formulario";
@@ -25,6 +28,7 @@ import type { PropuestaIA } from "@/lib/cotizador-rapido/interpretar";
 import { cn } from "@/lib/utils";
 import { FaltasContext, OrigenesContext, pesos } from "./campos";
 import { AvisosCharla, BandaCharla, TiraCharla } from "./de-la-charla";
+import { EstadoCorto, PanelGuardar, PieGuardar, type AccionesPanel, type DatosPanel } from "./panel-guardar";
 import { etiquetasVigentes } from "@/lib/cotizador-rapido/origenes";
 import {
   loteVigente, SeccionCliente, SeccionCondiciones, SeccionJornadas, SeccionObra, SeccionTextos, SeccionTipo, setTarifasPlantillas, type EstadoCatastro,
@@ -43,57 +47,6 @@ type Faltante = { texto: string; seccion: string };
 /** El nombre de un dato que completó la IA, para el aviso y la lista de lo que falta. */
 function etiquetaIa(clave: string): string {
   return (ETIQUETAS as Record<string, string>)[clave] ?? (clave.startsWith("fila:") ? "un renglón" : clave);
-}
-
-/**
- * «Mandar con Tomás» (JS, 08/12): la propuesta por el WhatsApp de clientes con la plantilla de
- * Meta y el PDF adjunto a la orden, como «Enviar propuesta por WhatsApp» de Odoo. La oportunidad
- * pasa a Propuesta Enviada y, si el cliente contesta, lo atiende Tomás.
- */
-function MandarConTomas({ id, numero, compacto = false, charla = null }: { id: string; numero: string | null; compacto?: boolean; charla?: { id: string; nombre: string } | null }) {
-  const router = useRouter();
-  const qc = useQueryClient();
-  const [mandando, setMandando] = useState(false);
-  const mandar = async () => {
-    setMandando(true);
-    try {
-      const res = await fetch(`/api/comercial/asistente/cotizador/${id}/whatsapp`, { method: "POST" });
-      const r = (await res.json().catch(() => ({}))) as { ok?: boolean; texto?: string; conversacionId?: string; error?: string };
-      if (r.ok) {
-        void qc.invalidateQueries({ queryKey: ["asistente-conversacion", id] });
-        toast.success(`${numero ?? "La propuesta"} salió por WhatsApp con Tomás`, {
-          description: r.texto,
-          action: r.conversacionId ? { label: "Ver la charla", onClick: () => router.push(`/comercial/clientes?c=${r.conversacionId}`) } : undefined,
-        });
-      } else {
-        toast.error(r.texto ?? r.error ?? "No se pudo mandar por WhatsApp.");
-      }
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "No se pudo mandar por WhatsApp.");
-    } finally {
-      setMandando(false);
-    }
-  };
-  if (compacto) {
-    return (
-      <Button variant="outline" className="h-11 gap-2" onClick={() => void mandar()} disabled={mandando}>
-        {mandando ? <Loader2 className="size-4 animate-spin" /> : <MessageCircle className="size-4" />} Mandar con Tomás
-      </Button>
-    );
-  }
-  return (
-    <div className="rounded-xl border border-border p-3.5 text-[14px]">
-      <p className="mb-1 flex items-center gap-2 font-semibold"><MessageCircle className="size-4 text-primary" /> O mandarla con Tomás</p>
-      <p className="mb-3 text-[13px] text-muted-foreground">
-        {charla
-          ? `Sale por la charla de ${charla.nombre}, con la plantilla de Meta y el PDF, aunque no haya escrito. La oportunidad pasa a Propuesta Enviada, la tarjeta de Tomás (si había) queda tomada y la charla vuelve a Tomás, que la sigue.`
-          : "Sale desde el WhatsApp de clientes con la plantilla de Meta y el PDF, aunque el cliente no haya escrito. La oportunidad pasa a Propuesta Enviada, arranca el seguimiento y, si contesta, lo atiende Tomás."}
-      </p>
-      <Button variant="outline" className="h-11 w-full gap-2" onClick={() => void mandar()} disabled={mandando}>
-        {mandando ? <Loader2 className="size-4 animate-spin" /> : <MessageCircle className="size-4" />} {mandando ? "Mandando…" : "Mandar con Tomás"}
-      </Button>
-    </div>
-  );
 }
 
 export function Editor({ id }: { id: string }) {
@@ -119,6 +72,17 @@ export function Editor({ id }: { id: string }) {
   const otraVez = useRef(false);
   const reloj = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [guardandoForm, setGuardandoForm] = useState(false);
+
+  // El panel de guardar (etapa 2): en qué paso está, la acción de guardar en curso (para
+  // «Reintentar») y el PDF final con el texto para mandarlo desde el WhatsApp propio.
+  const [paso, setPaso] = useState<PasoPanel>({ paso: "listo" });
+  const pasoRef = useRef<PasoPanel>(paso);
+  const accionRef = useRef<AccionVista | null>(null);
+  const [final, setFinal] = useState<{ pdf: PdfVista | null; whatsapp: string | null } | null>(null);
+  const ponerPaso = useCallback((p: PasoPanel) => {
+    pasoRef.current = p;
+    setPaso(p);
+  }, []);
 
   useEffect(() => {
     if (tarifas) setTarifasPlantillas(tarifas);
@@ -191,10 +155,15 @@ export function Editor({ id }: { id: string }) {
     formRef.current = nuevo;
     setForm(nuevo);
     pendiente.current = true;
+    // Lo guardado (o mandado) ya no es lo de la pantalla: el panel vuelve a «Guardar y mandar».
+    if (vuelveAListo(pasoRef.current)) {
+      accionRef.current = null;
+      ponerPaso({ paso: "listo" });
+    }
     if (enCurso.current) otraVez.current = true;
     if (reloj.current) clearTimeout(reloj.current);
     reloj.current = setTimeout(() => void persistir(), 700);
-  }, [persistir]);
+  }, [persistir, ponerPaso]);
 
   /** Antes de llamar al servidor por otra cosa: lo cargado tiene que estar guardado. */
   const alDia = useCallback(async () => {
@@ -389,6 +358,7 @@ export function Editor({ id }: { id: string }) {
     try {
       const todos = [...adjuntos.map(({ path, tipo, nombre }) => ({ path, tipo, nombre })), ...deLaTira.filter((a) => !adjuntos.some((x) => x.path === a.path))].slice(0, 6);
       const r = await interpretar(id, pegado, todos);
+      if (r.recortado) toast.info(avisoRecorte(r.original), { duration: 10_000 });
       setPegado("");
       setAdjuntos([]);
       setParaIa(new Set());
@@ -461,67 +431,81 @@ export function Editor({ id }: { id: string }) {
     }
   };
 
-  const [accion, setAccion] = useState<AccionVista | null>(null);
-  const [preparando, setPreparando] = useState(false);
-  const [confirmando, setConfirmando] = useState(false);
-  const [listo, setListo] = useState<{ numero: string | null; pdf: PdfVista | null; whatsapp: string | null } | null>(null);
   const [intento, setIntento] = useState(false);
-
   const irA = (seccion: string) => document.getElementById(seccion)?.scrollIntoView({ behavior: "smooth", block: "start" });
 
-  const guardarEnOdoo = async () => {
+  // «Guardar y mandar con Tomás» en un clic (etapa 2, decisión 15): sin «Lo guardo en Odoo?» ni
+  // «Quedó como S0…» encima. La acción de guardar se propone y se confirma en el mismo clic (la
+  // persona que toca el botón es el OK), y cada paso se ve en el panel Resumen.
+  const guardarEnOdoo = async (mandar: boolean, modo: "proponer" | "confirmar" | "reintentar" = "proponer") => {
+    if (panelOcupado(pasoRef.current)) return;
     if (faltantes.length) {
       setIntento(true);
       irA(faltantes[0].seccion);
-      return toast.warning(`Falta: ${faltantes[0].texto}`);
+      return void toast.warning(`Falta: ${faltantes[0].texto}`);
     }
-    setPreparando(true);
-    await alDia();
+    ponerPaso({ paso: "guardando", mandar });
     try {
-      // El conflicto de canal se revisa siempre; si no se pudo al salir de la dirección, ahora.
-      if (!servidor?.datos.conflictoCanal.revisado && formRef.current?.obra.direccion) {
-        const c = await llamarHerramienta(id, "verificar_conflicto_canal", { direccion: formRef.current.obra.direccion });
-        tomarBorrador(c.borrador);
+      await alDia();
+      if (pendiente.current) {
+        return ponerPaso({ paso: "error", mandar, mensaje: "No se guardó en Odoo", detalle: "Lo último que cargaste todavía no se guardó acá (falló la conexión). Reintentá: no se perdió nada." });
       }
-      const r = await llamarHerramienta(id, "guardar_presupuesto_odoo");
-      tomarBorrador(r.borrador);
-      const e = r.eventos.find((x) => x.t === "accion");
-      if (r.esError || !e || e.t !== "accion") {
-        const c = r.contenido as { faltan?: string[] } | string;
-        return void toast.error(typeof c === "string" ? c : c?.faltan?.join(" · ") ?? "No se pudo preparar el guardado.");
+      let accion = accionRef.current;
+      if (modo === "proponer" || !accion) {
+        // El conflicto de canal se revisa siempre; si no se pudo al salir de la dirección, ahora.
+        if (!servidor?.datos.conflictoCanal.revisado && formRef.current?.obra.direccion) {
+          const c = await llamarHerramienta(id, "verificar_conflicto_canal", { direccion: formRef.current.obra.direccion });
+          tomarBorrador(c.borrador);
+        }
+        const r = await llamarHerramienta(id, "guardar_presupuesto_odoo");
+        tomarBorrador(r.borrador);
+        const e = r.eventos.find((x) => x.t === "accion");
+        if (r.esError || !e || e.t !== "accion") {
+          const c = r.contenido as { faltan?: string[] } | string;
+          const motivo = typeof c === "string" ? c : c?.faltan?.join(" · ") ?? "No se pudo preparar el guardado.";
+          return ponerPaso({ paso: "error", mandar, ...errorDeGuardado({ mensaje: motivo }) });
+        }
+        accion = e.accion;
+        accionRef.current = accion;
       }
-      setAccion(e.accion);
+      const r = await decidirAccion(accion.id, modo === "reintentar" ? "reintentar" : "confirmar");
+      accionRef.current = r.accion;
+      if (r.borrador) adoptar(r.borrador, true);
+      if (!r.ok) {
+        return ponerPaso({ paso: "error", mandar, ...errorDeGuardado({ mensaje: r.motivo ?? r.accion.error ?? "No se pudo guardar en Odoo.", estadoAccion: r.accion.estado }) });
+      }
+      accionRef.current = null;
+      setFinal({ pdf: r.pdf, whatsapp: r.whatsapp });
+      void qc.invalidateQueries({ queryKey: ["asistente-conversaciones"] });
+      const numero = r.borrador?.odooVentaNombre ?? null;
+      if (!mandar) return ponerPaso({ paso: "guardado", numero });
+      await mandarAhora(numero);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "No se pudo preparar el guardado.");
-    } finally {
-      setPreparando(false);
+      ponerPaso({ paso: "error", mandar, ...errorDeGuardado({ mensaje: e instanceof Error ? e.message : "No se pudo guardar en Odoo." }) });
     }
   };
 
-  const decidir = async (decision: "confirmar" | "rechazar" | "reintentar") => {
-    if (!accion) return;
-    if (decision === "rechazar") {
-      setAccion(null);
-      void decidirAccion(accion.id, "rechazar").catch(() => {});
-      return;
-    }
-    setConfirmando(true);
+  /** «Mandar con Tomás»: la propuesta ya guardada (con su PDF en la orden), por WhatsApp. */
+  const mandarAhora = async (numero: string | null) => {
+    ponerPaso({ paso: "mandando", numero });
     try {
-      const r = await decidirAccion(accion.id, decision);
-      setAccion(r.accion);
-      if (r.borrador) adoptar(r.borrador, true);
+      const r = await mandarConTomas(id);
       if (r.ok) {
-        setAccion(null);
-        setListo({ numero: r.borrador?.odooVentaNombre ?? null, pdf: r.pdf, whatsapp: r.whatsapp });
-        void qc.invalidateQueries({ queryKey: ["asistente-conversaciones"] });
+        void qc.invalidateQueries({ queryKey: ["asistente-conversacion", id] });
+        ponerPaso({ paso: "enviado", numero, detalle: [r.etapa, r.extra].filter(Boolean).join(" ") || null, charlaId: r.conversacionId ?? null });
       } else {
-        toast.error(r.motivo ?? r.accion.error ?? "No se pudo guardar en Odoo.");
+        ponerPaso({ paso: "no_salio", numero, mensaje: r.texto });
       }
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "No se pudo guardar en Odoo.");
-    } finally {
-      setConfirmando(false);
+      ponerPaso({ paso: "no_salio", numero, mensaje: e instanceof Error ? e.message : "No se pudo mandar por WhatsApp." });
     }
+  };
+
+  const reintentar = () => {
+    const p = pasoRef.current;
+    if (p.paso !== "error") return;
+    const como = comoReintentar(accionRef.current);
+    void guardarEnOdoo(p.mandar, como === "de_nuevo" ? "proponer" : como);
   };
 
   // ── El chat al costado ─────────────────────────────────────────────────────────────────
@@ -550,9 +534,40 @@ export function Editor({ id }: { id: string }) {
     ? { ...Object.fromEntries(precarga.archivos.filter((a) => a.url).map((a) => [a.path, a.url!])), ...vistasPropias }
     : vistasPropias;
 
+  // El panel de guardar y mandar: lo que se va a crear, a quién sale y el paso en que está.
+  const cliente = vista.b.datos.cliente;
+  const botones = textosBotones({ odooVentaNombre: servidor.odooVentaNombre, faltan: faltantes.length });
+  const congelado = bloqueado || panelOcupado(paso);
+  const datosPanel: DatosPanel = {
+    paso,
+    seCrea: loQueSeCrea({
+      odooVentaNombre: servidor.odooVentaNombre, odooVentaId: servidor.odooVentaId, origenVentaId: servidor.origenVentaId,
+      cliente: { razonSocial: cliente.razonSocial, esNuevo: cliente.esNuevo, partnerId: cliente.partnerId },
+      renglones: r?.lineas.filter((l) => l.seccion === "base").length ?? 0, neto: r?.totales.subtotal ?? 0,
+    }),
+    destino: aQuienSale({ charla: vinculo, contacto: cliente.contacto, celular: cliente.celular }),
+    nombre: nombreCorto({ charla: vinculo, contacto: cliente.contacto }),
+    principal: botones.principal, secundario: botones.secundario, faltan: faltantes.length,
+    total: `${pesos(r?.totales.subtotal ?? 0)} + IVA`,
+    odooUrl: servidor.odooVentaUrl, final, telefono: cliente.celular, contacto: cliente.contacto,
+    bloqueado,
+  };
+  const accionesPanel: AccionesPanel = {
+    onGuardar: (mandar) => void guardarEnOdoo(mandar),
+    onMandar: () => {
+      if (panelOcupado(pasoRef.current)) return;
+      const p = pasoRef.current;
+      void mandarAhora(p.paso === "guardado" || p.paso === "no_salio" ? p.numero : servidor.odooVentaNombre);
+    },
+    onReintentar: reintentar,
+    onCharla: (c) => router.push(`/comercial/clientes?c=${c}`),
+    onOtro: () => router.push("/comercial/asistente/cotizar"),
+    onFaltan: () => void guardarEnOdoo(true),
+  };
+
   const resumen = (
-    <Resumen r={r} faltantes={faltantes} intento={intento} onIr={(s) => { setVerResumen(false); irA(s); }} servidor={servidor}
-      onGuardar={guardarEnOdoo} preparando={preparando} onPdf={vistaPrevia} haciendoPdf={haciendoPdf} pdf={pdf} />
+    <Resumen r={r} faltantes={faltantes} intento={intento} onIr={(s) => { setVerResumen(false); irA(s); }}
+      panel={<PanelGuardar d={datosPanel} a={accionesPanel} />} onPdf={vistaPrevia} haciendoPdf={haciendoPdf} pdf={pdf} />
   );
 
   return (
@@ -575,7 +590,12 @@ export function Editor({ id }: { id: string }) {
         {servidor.odooVentaUrl && (
           <a href={servidor.odooVentaUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1 px-2 text-[14px] text-primary hover:underline">Ver en Odoo <ExternalLink className="size-3.5" /></a>
         )}
-        {servidor.odooVentaNombre && <MandarConTomas id={id} numero={servidor.odooVentaNombre} compacto charla={vinculo} />}
+        {servidor.odooVentaNombre && paso.paso === "listo" && (
+          <Button variant="outline" className="h-11 gap-2" onClick={accionesPanel.onMandar} disabled={congelado}
+            title={`Manda ${servidor.odooVentaNombre} como está guardada en Odoo. Si cambiaste algo, usá «Guardar y mandar con Tomás».`}>
+            <MessageCircle className="size-4" /> Mandar con Tomás
+          </Button>
+        )}
         {puedeChat && (
           <Button variant={verChat ? "default" : "outline"} className="h-11 gap-2" onClick={() => setVerChat(true)}>
             <Bot className="size-4" /> Asistente
@@ -588,9 +608,14 @@ export function Editor({ id }: { id: string }) {
           <Loader2 className="size-4 animate-spin text-primary" /> El asistente está trabajando en este presupuesto: el formulario se actualiza cuando termine.
         </div>
       )}
+      {!bloqueado && congelado && (
+        <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-[14px]">
+          <Loader2 className="size-4 animate-spin text-muted-foreground" /> {paso.paso === "mandando" ? "Mandando con Tomás…" : "Guardando en Odoo…"} El formulario se puede tocar cuando termine.
+        </div>
+      )}
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start">
-        <div className={cn("flex min-w-0 flex-col gap-4", bloqueado && "pointer-events-none opacity-60")}>
+        <div className={cn("flex min-w-0 flex-col gap-4", congelado && "pointer-events-none opacity-60")}>
           {precarga && <AvisosCharla precarga={precarga} f={form} cambiar={cambiar} />}
 
           {/* Pegar más datos o escribir un cambio */}
@@ -692,15 +717,14 @@ export function Editor({ id }: { id: string }) {
         <aside className="hidden xl:sticky xl:top-4 xl:block">{resumen}</aside>
       </div>
 
-      {/* Celular: el total y Guardar en la zona del pulgar; el resumen sube en una hoja. */}
+      {/* Celular: el total y «Guardar y mandar» en la zona del pulgar; el resumen (con lo que se
+          va a crear y el detalle de cada paso) sube en una hoja. */}
       <div className="fixed inset-x-0 bottom-0 z-30 flex items-center gap-2 border-t border-border bg-background/95 px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] backdrop-blur xl:hidden">
-        <button type="button" onClick={() => setVerResumen(true)} className="flex min-h-12 flex-1 flex-col items-start justify-center rounded-lg border border-border px-3 text-left">
-          <span className="text-[12px] text-muted-foreground">Total con IVA · ver</span>
+        <button type="button" onClick={() => setVerResumen(true)} className="flex min-h-12 min-w-0 flex-1 flex-col items-start justify-center rounded-lg border border-border px-3 text-left">
+          {paso.paso === "listo" || panelOcupado(paso) ? <span className="text-[12px] text-muted-foreground">Total con IVA · ver</span> : <EstadoCorto paso={paso} />}
           <span className="font-mono text-[15px] font-semibold tabular-nums">{pesos(r?.totales.total ?? 0)}</span>
         </button>
-        <Button className={cn("h-12 flex-1 text-[15px]", faltantes.length ? "" : "bg-hd-boton text-white hover:bg-hd-boton-hover")} variant={faltantes.length ? "secondary" : "default"} onClick={guardarEnOdoo} disabled={preparando}>
-          {preparando ? <Loader2 className="animate-spin" /> : faltantes.length ? `Faltan ${faltantes.length}` : servidor.odooVentaNombre ? "Guardar cambios" : "Guardar en Odoo"}
-        </Button>
+        <div className="min-w-0 flex-1"><PieGuardar d={datosPanel} a={accionesPanel} /></div>
       </div>
       <Sheet open={verResumen} onOpenChange={setVerResumen}>
         <SheetContent side="bottom" className="max-h-[85dvh] overflow-y-auto rounded-t-2xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
@@ -716,50 +740,14 @@ export function Editor({ id }: { id: string }) {
         </SheetContent>
       </Sheet>
 
-      <Dialog open={!!accion || !!listo} onOpenChange={(o) => { if (!o && !confirmando) { if (accion) void decidir("rechazar"); setListo(null); } }}>
-        {/* grid-cols-[minmax(0,1fr)]: sin esto, la columna del diálogo crece con el nombre largo del PDF
-            (el truncate no corta dentro de una grilla) y la tarjeta y los botones se salían del cuadro. */}
-        <DialogContent className="grid-cols-[minmax(0,1fr)] sm:max-w-xl">
-          {listo ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>{listo.numero ? `Quedó como ${listo.numero}` : "Guardado en Odoo"}</DialogTitle>
-                <DialogDescription>Con el PDF final adjunto en la orden.</DialogDescription>
-              </DialogHeader>
-              {listo.pdf && listo.whatsapp ? (
-                <TarjetaMandar pdf={listo.pdf} texto={listo.whatsapp} telefono={servidor.datos.cliente.celular} nombre={servidor.datos.cliente.contacto} />
-              ) : listo.pdf ? <TarjetaPdf pdf={listo.pdf} /> : null}
-              {listo.numero && <MandarConTomas id={id} numero={listo.numero} charla={vinculo} />}
-              <DialogFooter>
-                <Button variant="outline" className="h-11" onClick={() => setListo(null)}>Seguir acá</Button>
-                <Button className="h-11 bg-hd-boton text-white hover:bg-hd-boton-hover" onClick={() => router.push("/comercial/asistente/cotizar")}>Cotizar otro</Button>
-              </DialogFooter>
-            </>
-          ) : accion ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>{accion.tipo === "reemitir_presupuesto" ? "¿Re-emito el presupuesto?" : servidor.odooVentaNombre ? `¿Guardo los cambios en ${servidor.odooVentaNombre}?` : "¿Lo guardo en Odoo?"}</DialogTitle>
-                <DialogDescription>Revisá el resumen: se escribe en Odoo recién cuando confirmás.</DialogDescription>
-              </DialogHeader>
-              <pre className="max-h-[50dvh] overflow-y-auto whitespace-pre-wrap rounded-lg bg-muted/50 p-3 font-sans text-[14px] leading-relaxed">{accion.resumen}</pre>
-              {accion.estado === "error" || accion.estado === "incierto" ? <p className="text-[14px] text-destructive">{accion.error}</p> : null}
-              <DialogFooter>
-                <Button variant="outline" className="h-11" disabled={confirmando} onClick={() => decidir("rechazar")}>Mejor no</Button>
-                <Button className="h-11 bg-hd-boton text-white hover:bg-hd-boton-hover" disabled={confirmando} onClick={() => decidir(accion.reintentable ? "reintentar" : "confirmar")}>
-                  {confirmando ? <><Loader2 className="animate-spin" /> Guardando en Odoo…</> : accion.reintentable ? "Reintentar" : "Confirmar"}
-                </Button>
-              </DialogFooter>
-            </>
-          ) : null}
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }
 
-function Resumen({ r, faltantes, intento, onIr, servidor, onGuardar, preparando, onPdf, haciendoPdf, pdf }: {
-  r: ResultadoBorrador | null; faltantes: Faltante[]; intento: boolean; onIr: (s: string) => void; servidor: BorradorVista;
-  onGuardar: () => void; preparando: boolean; onPdf: () => void; haciendoPdf: boolean; pdf: PdfVista | null;
+function Resumen({ r, faltantes, intento, onIr, panel, onPdf, haciendoPdf, pdf }: {
+  r: ResultadoBorrador | null; faltantes: Faltante[]; intento: boolean; onIr: (s: string) => void;
+  /** El pie con «Guardar y mandar con Tomás» y el paso en que está (panel-guardar.tsx). */
+  panel: ReactNode; onPdf: () => void; haciendoPdf: boolean; pdf: PdfVista | null;
 }) {
   const base = r?.lineas.filter((l) => l.seccion === "base") ?? [];
   const otras = r?.lineas.filter((l) => l.seccion !== "base") ?? [];
@@ -789,7 +777,7 @@ function Resumen({ r, faltantes, intento, onIr, servidor, onGuardar, preparando,
           {avisos.map((a) => <p key={a.codigo}>{a.texto}</p>)}
         </div>
       )}
-      {faltantes.length ? (
+      {faltantes.length > 0 && (
         <section className={cn("rounded-xl border bg-card", intento ? "border-destructive/60" : "border-amber-500/50")}>
           <div className="border-b border-border px-4 py-2.5 text-[14px] font-semibold">Faltan {faltantes.length} para guardar</div>
           <div className="flex flex-col px-4 py-2">
@@ -798,12 +786,8 @@ function Resumen({ r, faltantes, intento, onIr, servidor, onGuardar, preparando,
             ))}
           </div>
         </section>
-      ) : (
-        <p className="rounded-lg border border-emerald-600/40 bg-emerald-500/10 px-3 py-2.5 text-[14px] text-emerald-800 dark:text-emerald-200">Listo para guardar: no falta nada.</p>
       )}
-      <Button className={cn("h-12 w-full text-[16px]", !faltantes.length && "bg-hd-boton text-white hover:bg-hd-boton-hover")} variant={faltantes.length ? "secondary" : "default"} onClick={onGuardar} disabled={preparando}>
-        {preparando ? <Loader2 className="animate-spin" /> : faltantes.length ? `Faltan ${faltantes.length} para guardar` : servidor.odooVentaNombre ? `Guardar cambios en ${servidor.odooVentaNombre}` : "Guardar en Odoo"}
-      </Button>
+      {panel}
       <Button variant="outline" className="h-11 w-full gap-2" onClick={onPdf} disabled={haciendoPdf}>
         {haciendoPdf ? <Loader2 className="animate-spin" /> : <FileText className="size-4" />} Vista previa del PDF
       </Button>

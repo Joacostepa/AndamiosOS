@@ -277,7 +277,7 @@ async function unGrupo(
     const base = { pregunta: pregunta.texto, resumen: decision.resumen, proximo };
     if (c.simular) return g.leads.map((l) => filaDe(l, { ...base, resultado: "simulado_envio" }));
     try {
-      await mandarSeguimiento(db, charla.id, telefono, { nombre, obra, pregunta: pregunta.texto, leads: g.leads.map((l) => l.id), fecha: c.hoy, contexto: decision.resumen, propuestas: g.leads.map((l) => propuestaDelTitulo(l.name)).filter((x): x is string => !!x) });
+      await mandarSeguimiento(db, charla.id, telefono, { nombre, obra, pregunta: pregunta.texto, leads: g.leads.map((l) => l.id), fecha: c.hoy, intento, contexto: decision.resumen, propuestas: g.leads.map((l) => propuestaDelTitulo(l.name)).filter((x): x is string => !!x) });
     } catch (e) {
       if (e instanceof YaSalio) return g.leads.map((l) => filaDe(l, { ...base, resultado: "salteado", motivo: "ya le salió un seguimiento hoy" }));
       const m = e instanceof Error ? e.message : String(e);
@@ -379,7 +379,7 @@ async function unGrupoNuevo(
     if (partner) cambios.partner_id = partner[0];
     await db.from("cli_conversaciones").update(cambios).eq("id", charla.id).then(() => {}, () => {});
     try {
-      await mandarSeguimiento(db, charla.id, telefono, { nombre, obra, pregunta: pregunta.texto, leads: g.leads.map((l) => l.id), fecha: c.hoy, numeroNuevo: true, contexto: decision.resumen, propuestas: g.leads.map((l) => propuestaDelTitulo(l.name)).filter((x): x is string => !!x) });
+      await mandarSeguimiento(db, charla.id, telefono, { nombre, obra, pregunta: pregunta.texto, leads: g.leads.map((l) => l.id), fecha: c.hoy, intento: 1, numeroNuevo: true, contexto: decision.resumen, propuestas: g.leads.map((l) => propuestaDelTitulo(l.name)).filter((x): x is string => !!x) });
     } catch (e) {
       // Si no salió, la charla creada para esto se cierra (salvo que el cliente haya escrito justo).
       await db.from("cli_conversaciones").update({ estado: "cerrada", cerrada_at: new Date().toISOString() }).eq("id", charla.id).is("ultimo_entrante_at", null).then(() => {}, () => {});

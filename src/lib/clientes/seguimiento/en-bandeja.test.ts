@@ -144,3 +144,34 @@ test("gruposSeguimiento: cada grupo en su orden", () => {
   assert.deepEqual(g.hoy.map((x) => x.id), ["f"]);
   assert.deepEqual(g.pasadas.map((x) => x.id), ["g"]);
 });
+
+test("revisión 1b: si después de la respuesta la atendió una persona o salió otra propuesta, vuelve a las vistas de siempre", () => {
+  const s = seg(hace(2));
+  const respondio = cli(hace(1, 3), "y si lo hacemos en enero?");
+  const persona: FilaDespues = { direccion: "saliente", autor: "persona", tipo: "text", texto: "Te paso los precios de enero", estado: "enviado", momento: hace(1, 2) };
+  // Sandra le contestó y la cerró: no queda en «Contestaron» con «Nadie le contestó».
+  assert.equal(seguimientoEnBandeja({ charla: charla({ ultimoEntranteAt: hace(1, 3) }), seguimientos: [s], despues: [respondio, persona], ahora }), null);
+  // La devolvió a Tomás después de contestarle: sigue en «Todas».
+  assert.equal(seguimientoEnBandeja({ charla: charla({ estado: "bot", ultimoEntranteAt: hace(1, 3) }), seguimientos: [s], despues: [respondio, persona], ahora }), null);
+  // Salió otra propuesta con la plantilla.
+  const propuesta: FilaDespues = { direccion: "saliente", autor: "plantilla", tipo: "document", texto: null, estado: "enviado", plantilla: "propuesta_lista", momento: hace(1, 1) };
+  assert.equal(seguimientoEnBandeja({ charla: charla({ estado: "bot", ultimoEntranteAt: hace(1, 3) }), seguimientos: [s], despues: [respondio, propuesta], ahora }), null);
+  // Un mensaje de una persona que no salió no cuenta: sigue en «Contestaron».
+  const fallo = seguimientoEnBandeja({ charla: charla({ ultimoEntranteAt: hace(1, 3) }), seguimientos: [s], despues: [respondio, { ...persona, estado: "error" }], ahora });
+  assert.equal(fallo?.grupo, "contestaron");
+  assert.equal(fallo?.accion?.texto, "Nadie le contestó");
+});
+
+test("revisión 1b: el intento que guardó la corrida manda sobre la estimación (una reacción no lo baja)", () => {
+  const r = seguimientoEnBandeja({
+    // Reaccionó con un 👍 después del último: la estimación daría 1.
+    charla: charla({ ultimoEntranteAt: hace(0, 20) }),
+    seguimientos: [seg(hace(15), { intento: "2" }), seg(hace(1), { intento: "3" })],
+    despues: [cli(hace(0, 20), "👍", { tipo: "reaction" })],
+    ahora,
+  });
+  assert.equal(r?.grupo, "esperando");
+  assert.equal(r?.intento, 3);
+  const sinGuardar = seguimientoEnBandeja({ charla: charla({ ultimoEntranteAt: hace(0, 20) }), seguimientos: [seg(hace(15)), seg(hace(1))], despues: [cli(hace(0, 20), "👍", { tipo: "reaction" })], ahora });
+  assert.equal(sinGuardar?.intento, 1);
+});

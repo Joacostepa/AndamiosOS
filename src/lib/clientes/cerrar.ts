@@ -15,7 +15,21 @@ import { esAcuse, ultimoDelCliente, type ItemSeguimiento } from "./seguimiento/r
 /** Las tarjetas que se vencen al cerrar la charla. */
 export const ESTADOS_QUE_VENCEN_AL_CERRAR: EstadoAprobacion[] = ["pendiente", "error"];
 
-export type TarjetaAlCerrar = { numero: number; estado: string };
+export type TarjetaAlCerrar = { numero: number; estado: string; pasos?: Record<string, unknown> | null };
+
+/**
+ * Una «error» que salió a medias (el texto o una parte del precio le llegó y falló el PDF o la
+ * segunda parte): no se vence, porque «Reintentar» manda sólo lo que falta.
+ */
+function salioAMedias(t: TarjetaAlCerrar): boolean {
+  const p = t.pasos ?? {};
+  return !!p.textoEnviado || !!p.pdfEnviado || !!p.plantillaEnviada || (typeof p.partesEnviadas === "number" && p.partesEnviadas > 0);
+}
+
+/** Las que se vencen al cerrar: las «pendiente» y las «error» que no salieron. */
+export function tarjetasQueVencen<T extends TarjetaAlCerrar>(tarjetas: T[]): T[] {
+  return tarjetas.filter((t) => t.estado === "pendiente" || (t.estado === "error" && !salioAMedias(t)));
+}
 
 /** El AVISO del WhatsApp programado a las 8 (bandeja.ts, AVISO_PROGRAMADO). */
 export const AVISO_PROGRAMADO = "Esta charla tiene un WhatsApp programado para las 8 (la consulta que llegó por mail): si la cerrás, no sale.";
@@ -43,8 +57,9 @@ export function avisosAlCerrar(o: { hilo: ItemSeguimiento[]; tarjetas: TarjetaAl
   if (o.mailProgramado) avisos.push(AVISO_PROGRAMADO);
   const sinContestar = avisoSinContestar(o.hilo);
   if (sinContestar) avisos.push(sinContestar);
-  const pendientes = o.tarjetas.filter((t) => t.estado === "pendiente");
-  const conError = o.tarjetas.filter((t) => t.estado === "error");
+  const vencen = tarjetasQueVencen(o.tarjetas);
+  const pendientes = vencen.filter((t) => t.estado === "pendiente");
+  const conError = vencen.filter((t) => t.estado === "error");
   if (pendientes.length) avisos.push(`${pendientes.length > 1 ? "Tiene las" : "Tiene la"} ${numeros(pendientes)} esperando el OK: si la cerrás, ${pendientes.length > 1 ? "se vencen" : "se vence"}.`);
   if (conError.length) avisos.push(`${conError.length > 1 ? "Las" : "La"} ${numeros(conError)} no ${conError.length > 1 ? "salieron" : "salió"} (falló al mandar): si la cerrás, ${conError.length > 1 ? "se vencen" : "se vence"}.`);
   return avisos;

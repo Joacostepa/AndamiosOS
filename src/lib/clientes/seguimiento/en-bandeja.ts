@@ -51,6 +51,11 @@ export type FilaSeguimientoHilo = {
   fecha?: string | null;
   propuestas?: unknown;
   obra?: string | null;
+  /**
+   * El número de intento que calculó la corrida al mandarlo (1 a 4; los de antes de la revisión de
+   * la etapa 1b no lo guardan y se estima con el último mensaje del cliente).
+   */
+  intento?: string | number | null;
   /** Lo que registró Tomás cuando el cliente contestó (agente.ts → agendarSeguimiento), por oportunidad. */
   agendado?: unknown;
 };
@@ -63,8 +68,18 @@ export type FilaDespues = {
   texto?: string | null;
   transcripcion?: string | null;
   estado?: string | null;
+  /** adjunto.plantilla, si salió con una plantilla («propuesta_lista»: otra propuesta). */
+  plantilla?: string | null;
   momento: string;
 };
+
+/**
+ * Después del seguimiento la charla siguió por otro lado: le escribió alguien del equipo o le
+ * llegó otra propuesta (el mismo criterio que agendarSeguimiento en agente.ts).
+ */
+function siguioPorOtroLado(f: FilaDespues): boolean {
+  return f.direccion === "saliente" && f.estado !== "error" && (f.autor === "persona" || f.plantilla === "propuesta_lista");
+}
 
 export type CharlaParaSeguimiento = {
   estado: EstadoCharla;
@@ -170,6 +185,9 @@ export function seguimientoEnBandeja(o: {
   if (respuestas.length) {
     const primera = respuestas[0];
     if (o.ahora.getTime() - ms(primera.momento) > DIAS_CONTESTARON * DIA) return null;
+    // La atendió una persona o salió otra propuesta: ya no es un seguimiento de Tomás (si quedó
+    // cerrada, va a «Cerradas»; si no, a las vistas de siempre).
+    if (despues.some(siguioPorOtroLado)) return null;
     const contesto = { texto: recortar(textoDe(primera), 140), at: primera.momento };
     if (CON_PERSONA.includes(o.charla.estado)) return { ...base, grupo: "pasada", intento: null, proximo: null, contesto, accion: null };
     const agendada = accionAgendada(s.agendado);
@@ -187,8 +205,12 @@ export function seguimientoEnBandeja(o: {
   if (despues.some((f) => f.direccion === "saliente" && f.estado !== "error")) return null;
   if (CON_PERSONA.includes(o.charla.estado)) return null;
   // Sin respuesta: cuántos van desde lo último del cliente (la respuesta de antes del primero).
+  // El que guardó la corrida; si no está (los de antes), se estima con lo último del cliente.
+  const guardado = Number(s.intento);
   const desdeCliente = ms(o.charla.ultimoEntranteAt);
-  const intento = Math.min(Math.max(o.seguimientos.filter((f) => !(ms(f.momento) <= desdeCliente)).length, 1), INTENTO_DESPEDIDA);
+  const intento = Number.isInteger(guardado) && guardado >= 1
+    ? Math.min(guardado, INTENTO_DESPEDIDA)
+    : Math.min(Math.max(o.seguimientos.filter((f) => !(ms(f.momento) <= desdeCliente)).length, 1), INTENTO_DESPEDIDA);
   const aviso = eventos.map((e) => proximoDelAviso(e.texto, diaSeguimiento)).filter((x): x is string => !!x).at(-1) ?? null;
   return { ...base, grupo: diaSeguimiento === hoy ? "hoy" : "esperando", intento, proximo: vigente(aviso), contesto: null, accion: null };
 }

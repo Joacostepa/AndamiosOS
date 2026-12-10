@@ -2,7 +2,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AVISO_PROGRAMADO, ESTADOS_QUE_VENCEN_AL_CERRAR, avisoSinContestar, avisosAlCerrar, eventoAlCerrar } from "./cerrar.ts";
+import { AVISO_PROGRAMADO, ESTADOS_QUE_VENCEN_AL_CERRAR, avisoSinContestar, avisosAlCerrar, eventoAlCerrar, tarjetasQueVencen } from "./cerrar.ts";
 import type { ItemSeguimiento } from "./seguimiento/reglas.ts";
 
 const m = (min: number) => new Date(Date.UTC(2026, 11, 10, 13, min)).toISOString();
@@ -48,4 +48,18 @@ test("eventoAlCerrar: dice qué tarjetas se vencieron", () => {
   assert.equal(eventoAlCerrar("Joaquín", []), "Joaquín cerró la charla.");
   assert.equal(eventoAlCerrar("Joaquín", [9072]), "Joaquín cerró la charla. Se venció la #9072.");
   assert.equal(eventoAlCerrar("Sandra", [9070, 9072]), "Sandra cerró la charla. Se vencieron las #9070 y #9072.");
+});
+
+test("revisión 1b: una «error» que salió a medias no se vence (Reintentar manda lo que falta)", () => {
+  const tarjetas = [
+    { numero: 9070, estado: "error", pasos: { guardado: { venta: "S09999" } } },
+    { numero: 9071, estado: "error", pasos: { textoEnviado: "2026-12-10T13:00:00Z" } },
+    { numero: 9073, estado: "error", pasos: { partesEnviadas: 1 } },
+    { numero: 9072, estado: "pendiente", pasos: null },
+  ];
+  assert.deepEqual(tarjetasQueVencen(tarjetas).map((t) => t.numero), [9070, 9072]);
+  assert.deepEqual(avisosAlCerrar({ hilo: [], tarjetas, mailProgramado: false }), [
+    "Tiene la #9072 esperando el OK: si la cerrás, se vence.",
+    "La #9070 no salió (falló al mandar): si la cerrás, se vence.",
+  ]);
 });

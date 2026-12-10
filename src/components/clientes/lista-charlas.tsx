@@ -23,10 +23,11 @@ import { useBuscarCharlas } from "@/hooks/use-clientes-whatsapp";
 // seguimiento de propuesta de Tomás, en Contestaron / Salieron hoy / Esperando respuesta. No se
 // mezclan en «Todas» ni en «Cerradas».
 
-const FILTROS: { id: Filtro; texto: string }[] = [
+// `corto`: en el celular las cuatro no entran con el nombre entero (como en la maqueta).
+const FILTROS: { id: Filtro; texto: string; corto?: string }[] = [
   { id: "vos", texto: "Para vos" },
   { id: "todas", texto: "Todas" },
-  { id: "seguimientos", texto: "Seguimientos" },
+  { id: "seguimientos", texto: "Seguimientos", corto: "Seguim." },
   { id: "cerradas", texto: "Cerradas" },
 ];
 
@@ -148,7 +149,14 @@ export function ListaCharlas({
                 filtro === f.id && "bg-background text-foreground shadow-sm",
               )}
             >
-              {f.texto}
+              {f.corto ? (
+                <>
+                  <span className="sm:hidden" aria-hidden>{f.corto}</span>
+                  <span className="max-sm:sr-only">{f.texto}</span>
+                </>
+              ) : (
+                f.texto
+              )}
               <span className="text-[12px] tabular-nums opacity-70">{cuentas[f.id]}</span>
             </button>
           ))}

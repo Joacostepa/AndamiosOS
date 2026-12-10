@@ -11,7 +11,7 @@ import { anotarEvento } from "./webhook";
 import { coincide, digitosDe, limpiarBusqueda, normalizar, patronFlexible, recorte } from "./busqueda";
 import { PLANTILLAS_SEGUIMIENTO } from "./seguimiento/reglas";
 import { DIAS_EN_SEGUIMIENTOS, descartarSinHilo, seguimientoEnBandeja, ultimoSeguimiento, type FilaDespues, type FilaSeguimientoHilo } from "./seguimiento/en-bandeja";
-import { ESTADOS_QUE_VENCEN_AL_CERRAR, avisosAlCerrar, eventoAlCerrar, type TarjetaAlCerrar } from "./cerrar";
+import { ESTADOS_QUE_VENCEN_AL_CERRAR, avisosAlCerrar, eventoAlCerrar, tarjetasQueVencen, type TarjetaAlCerrar } from "./cerrar";
 import type { ItemSeguimiento } from "./seguimiento/reglas";
 
 /** Las cerradas que se muestran de entrada (las más recientes); las abiertas, todas. «Ver más» suma de a 60. */
@@ -122,7 +122,7 @@ export async function listarSeguimientos(db: SupabaseClient, ahora: Date = new D
   const desde = new Date(ahora.getTime() - DIAS_EN_SEGUIMIENTOS * 86_400_000).toISOString();
   const { data, error } = await db
     .from("cli_hilo")
-    .select("conversacion_id, momento, texto, fecha:adjunto->>fecha, propuestas:adjunto->propuestas, obra:adjunto->>obra, agendado:adjunto->agendado")
+    .select("conversacion_id, momento, texto, fecha:adjunto->>fecha, propuestas:adjunto->propuestas, obra:adjunto->>obra, agendado:adjunto->agendado, intento:adjunto->>intento")
     .eq("autor", "plantilla")
     .eq("direccion", "saliente")
     .neq("estado", "error")
@@ -151,7 +151,7 @@ export async function listarSeguimientos(db: SupabaseClient, ahora: Date = new D
   await Promise.all(lotes(candidatas, LOTE_HILO).map(async (lote) => {
     const { data: hs, error: e } = await db
       .from("cli_hilo")
-      .select("conversacion_id, direccion, autor, tipo, texto, transcripcion, estado, momento")
+      .select("conversacion_id, direccion, autor, tipo, texto, transcripcion, estado, momento, plantilla:adjunto->>plantilla")
       .or(lote.map(({ f, ultimo }) => `and(conversacion_id.eq.${f.id},momento.gt."${ultimo.momento}")`).join(","))
       .order("momento", { ascending: true })
       .limit(1000);
@@ -474,9 +474,16 @@ export async function cambiarEstado(
   // Antes de cerrar se pregunta (JS, 09/12 y rediseño §2.1): un WhatsApp de una consulta por mail
   // esperando las 8 (cerrada, el cron no la manda), una pregunta del cliente que nadie contestó y
   // las tarjetas que se van a vencer.
+  const { data: tarjetasLeidas, error: eT } = await db
+    .from("cli_aprobaciones")
+    .select("id, numero, estado, pasos")
+    .eq("conversacion_id", charla.id)
+    .in("estado", ESTADOS_QUE_VENCEN_AL_CERRAR)
+    .order("numero");
+  if (eT) throw new Error(eT.message);
+  const tarjetas = (tarjetasLeidas ?? []) as (TarjetaAlCerrar & { id: string })[];
   if (!forzar) {
-    const [{ data: tarjetas, error: eT }, { count }, { data: ultimos }] = await Promise.all([
-      db.from("cli_aprobaciones").select("numero, estado").eq("conversacion_id", charla.id).in("estado", ESTADOS_QUE_VENCEN_AL_CERRAR).order("numero"),
+    const [{ count }, { data: ultimos }] = await Promise.all([
       db.from("cli_mails").select("id", { count: "exact", head: true }).eq("conversacion_id", charla.id).eq("estado", "espera_8"),
       db.from("cli_hilo")
         .select("direccion, autor, tipo, texto, transcripcion, estado, momento")
@@ -485,12 +492,7 @@ export async function cambiarEstado(
         .order("momento", { ascending: false })
         .limit(30),
     ]);
-    if (eT) throw new Error(eT.message);
-    const avisos = avisosAlCerrar({
-      hilo: ((ultimos ?? []) as ItemSeguimiento[]).reverse(),
-      tarjetas: (tarjetas ?? []) as TarjetaAlCerrar[],
-      mailProgramado: !!count,
-    });
+    const avisos = avisosAlCerrar({ hilo: ((ultimos ?? []) as ItemSeguimiento[]).reverse(), tarjetas, mailProgramado: !!count });
     if (avisos.length) return { confirmar: avisos.join(" ") };
   }
   const { data, error } = await db
@@ -501,16 +503,22 @@ export async function cambiarEstado(
     .select("id");
   if (error) throw new Error(error.message);
   if (!data?.length) return "Alguien la cambió recién. Volvé a mirar.";
-  // Las tarjetas que esperaban el OK y las que fallaron sin salir se vencen (las «falta_plantilla»
-  // quedan vivas y las «ejecutando» tienen el candado puesto). Condicionado al estado: si alguien
-  // la aprobó recién, queda como está.
-  const { data: vencidas } = await db
-    .from("cli_aprobaciones")
-    .update({ estado: "vencida", decidido_por: yo.id, decidido_at: ahora, updated_at: ahora })
-    .eq("conversacion_id", charla.id)
-    .in("estado", ESTADOS_QUE_VENCEN_AL_CERRAR)
-    .select("numero");
-  await anotarEvento(db, charla.id, eventoAlCerrar(yo.nombre, ((vencidas ?? []) as { numero: number }[]).map((v) => Number(v.numero)).sort((a, b) => a - b)), yo.id);
+  // Las tarjetas que esperaban el OK y las «error» que no salieron se vencen (tarjetasQueVencen:
+  // las que salieron a medias, las «falta_plantilla» y las «ejecutando» quedan como están).
+  // Condicionado al estado: si alguien la aprobó recién, queda como está.
+  const ids = tarjetasQueVencen(tarjetas).map((t) => t.id);
+  let vencidas: { numero: number }[] = [];
+  if (ids.length) {
+    const { data: v, error: eV } = await db
+      .from("cli_aprobaciones")
+      .update({ estado: "vencida", decidido_por: yo.id, decidido_at: ahora, updated_at: ahora })
+      .in("id", ids)
+      .in("estado", ESTADOS_QUE_VENCEN_AL_CERRAR)
+      .select("numero");
+    if (eV) console.error("[clientes] vencer las tarjetas al cerrar", eV);
+    vencidas = (v ?? []) as { numero: number }[];
+  }
+  await anotarEvento(db, charla.id, eventoAlCerrar(yo.nombre, vencidas.map((v) => Number(v.numero)).sort((a, b) => a - b)), yo.id);
   return null;
 }
 

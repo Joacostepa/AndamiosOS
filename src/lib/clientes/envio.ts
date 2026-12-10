@@ -245,7 +245,7 @@ export async function mandarSeguimiento(
   db: SupabaseClient,
   conversacionId: string,
   telefono: string,
-  p: { nombre: string; obra: string; pregunta: string; leads: number[]; fecha: string; numeroNuevo?: boolean; contexto?: string; propuestas?: string[] },
+  p: { nombre: string; obra: string; pregunta: string; leads: number[]; fecha: string; numeroNuevo?: boolean; contexto?: string; propuestas?: string[]; intento?: number },
 ) {
   const desde = numero();
   const params = [limpiarParametro(p.nombre) || "cómo estás", limpiarParametro(p.obra, 80), limpiarParametro(p.pregunta, 160)];
@@ -258,8 +258,8 @@ export async function mandarSeguimiento(
     {
       tipo: "text",
       texto,
-      // propuestas y obra: para la pestaña «Seguimientos» de la bandeja (seguimiento/en-bandeja.ts).
-      adjunto: { plantilla: plantilla.nombre, lead: p.leads[0], leads: p.leads, fecha: p.fecha, obra: params[1], ...(p.propuestas?.length ? { propuestas: p.propuestas } : {}), ...(p.contexto ? { contexto: p.contexto.slice(0, 1200) } : {}) },
+      // propuestas, obra e intento: para la pestaña «Seguimientos» de la bandeja (seguimiento/en-bandeja.ts).
+      adjunto: { plantilla: plantilla.nombre, lead: p.leads[0], leads: p.leads, fecha: p.fecha, obra: params[1], ...(p.intento ? { intento: p.intento } : {}), ...(p.propuestas?.length ? { propuestas: p.propuestas } : {}), ...(p.contexto ? { contexto: p.contexto.slice(0, 1200) } : {}) },
     },
     texto.replace(/\s+/g, " "),
     () => enviarPlantilla(telefono, plantilla, { cuerpo: params }, desde),

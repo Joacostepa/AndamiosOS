@@ -657,17 +657,30 @@ export async function desarchivar(db: SupabaseClient, id: string, yo: { id: stri
     throw new Error(error.message);
   }
   if (!data?.length) return "Alguien la cambió recién. Volvé a mirar.";
-  // Las tarjetas que venció este archivo (mismo momento y misma persona) vuelven a esperar.
-  const { data: vueltas, error: eT } = await db
-    .from("cli_aprobaciones")
-    .update({ estado: "pendiente", decidido_por: null, decidido_at: null, updated_at: ahora })
-    .eq("conversacion_id", id)
-    .eq("estado", "vencida")
-    .eq("decidido_por", yo.id)
-    .eq("decidido_at", c.cerrada_at)
-    .select("numero");
-  if (eT) console.error("[clientes] devolver las tarjetas al deshacer el archivo", eT);
-  const numeros = ((vueltas ?? []) as { numero: number }[]).map((v) => `#${v.numero}`);
+  // Las tarjetas que venció este archivo (mismo momento y misma persona) vuelven como estaban: las
+  // que esperaban el OK, a esperarlo; las «error» que no salieron (guardan su error), a «error»,
+  // para que se reintenten y no se vuelvan a aprobar de cero (revisión de la etapa 4).
+  const vencidasPorEste = () =>
+    db.from("cli_aprobaciones")
+      .update({ estado: "pendiente", decidido_por: null, decidido_at: null, updated_at: ahora })
+      .eq("conversacion_id", id)
+      .eq("estado", "vencida")
+      .eq("decidido_por", yo.id)
+      .eq("decidido_at", c.cerrada_at);
+  const [pend, err] = await Promise.all([
+    vencidasPorEste().is("error", null).select("numero"),
+    db.from("cli_aprobaciones")
+      .update({ estado: "error", updated_at: ahora })
+      .eq("conversacion_id", id)
+      .eq("estado", "vencida")
+      .eq("decidido_por", yo.id)
+      .eq("decidido_at", c.cerrada_at)
+      .not("error", "is", null)
+      .select("numero"),
+  ]);
+  if (pend.error) console.error("[clientes] devolver las tarjetas al deshacer el archivo", pend.error);
+  if (err.error) console.error("[clientes] devolver las tarjetas con error al deshacer el archivo", err.error);
+  const numeros = [...((pend.data ?? []) as { numero: number }[]), ...((err.data ?? []) as { numero: number }[])].map((v) => `#${v.numero}`);
   await anotarEvento(db, id, `${yo.nombre} deshizo el archivo: la charla vuelve como estaba.${numeros.length ? ` ${numeros.length === 1 ? "La tarjeta" : "Las tarjetas"} ${numeros.join(", ")} ${numeros.length === 1 ? "vuelve" : "vuelven"} a esperar el OK.` : ""}`, yo.id);
   return null;
 }

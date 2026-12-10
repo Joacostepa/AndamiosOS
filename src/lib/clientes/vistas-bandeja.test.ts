@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   armarConTomas, armarNecesitan, armarTodo, clienteEscribioUltimo, cuantasNecesitan, cuentasTodo, duracionCorta, esDe, esUrgente, etapaDe,
-  grupoNecesitan, leDebemosRespuesta, leerQuien, leerVista, lineaNecesitan, montoDeFila, necesita, pastillasNecesitan, type Persona,
+  grupoNecesitan, leDebemosRespuesta, leerQuien, leerVista, lineaNecesitan, montoDeFila, necesita, pastillasNecesitan, unirSeguimientos, type Persona,
 } from "./vistas-bandeja.ts";
 import type { CharlaListada } from "./vista.ts";
 
@@ -151,4 +151,21 @@ test("duracionCorta", () => {
   assert.equal(duracionCorta(10_000), "1 min");
   assert.equal(duracionCorta(3 * 3_600_000 + 5), "3 h");
   assert.equal(duracionCorta(50 * 3_600_000), "2 días");
+});
+
+test("revisión: una tarjeta en una charla de Tomás dice «Con Tomás», no «Sin tomar»", () => {
+  const deTomas = charla({ estado: "bot", okDesde: hace(1), tarjeta: { numero: 9110, tipo: "precio", carril: "simple", monto: 85000, resumen: null, cuantas: 1 } });
+  assert.deepEqual(pastillasNecesitan(deTomas, YO.id, AHORA)[0], { texto: "Con Tomás", tono: "gris" });
+});
+
+test("revisión: unirSeguimientos suma las archivadas que sólo vienen en «Seguimientos» (la lista y el título cuentan lo mismo)", () => {
+  const abierta = charla({ estado: "humano", asistente: { id: YO.id, nombre: "Rocío" }, ultimoEntranteAt: hace(1), ultimoMensajeAt: hace(1), ultimoResumen: "Y para el sábado?" });
+  const enLaLista = charla({ estado: "bot" });
+  const soloEnSeguimientos = charla({ estado: "cerrada", ultimoEntranteAt: hace(3), ultimoMensajeAt: hace(3), ultimoResumen: "Cuánto sale con la lona?" });
+  const conSeg = (c: CharlaListada, grupo: "esperando" | "pasada") => ({ ...c, seguimiento: { grupo } as CharlaListada["seguimiento"] });
+  const { todas, enSeguimiento } = unirSeguimientos([abierta, enLaLista], [conSeg(enLaLista, "esperando"), conSeg(soloEnSeguimientos, "pasada")], (c) => c.seguimiento?.grupo !== "pasada");
+  assert.deepEqual(todas.map((c) => c.id), [abierta.id, enLaLista.id, soloEnSeguimientos.id]);
+  assert.equal(todas[1].seguimiento?.grupo, "esperando", "la de la lista se queda con su seguimiento");
+  assert.deepEqual([...enSeguimiento], [enLaLista.id]);
+  assert.equal(cuantasNecesitan(todas, { quien: "equipo", yo: YO, enSeguimiento, ahora: AHORA }), 2, "la mía y la archivada sin contestar");
 });

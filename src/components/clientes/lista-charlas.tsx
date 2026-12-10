@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { conTarjetaAtrasada, momentoDeOrden, telefonoLegible, type CharlaListada } from "@/lib/clientes/vista";
 import {
   armarConTomas, armarNecesitan, armarTodo, cuantasNecesitan, cuentasTodo, esAlquilerSimple, esDe, esperaDesde, etapaDe, ETAPAS, lineaNecesitan, montoDeFila,
-  pastillasNecesitan, VISTAS, type FiltroTodo, type Persona, type PastillaFila, type Quien, type Vista,
+  pastillasNecesitan, unirSeguimientos, VISTAS, type FiltroTodo, type Persona, type PastillaFila, type Quien, type Vista,
 } from "@/lib/clientes/vistas-bandeja";
 import {
   deQuePropuesta, diaBA, diaCorto, enPestanaSeguimientos, gruposSeguimiento, lineaSalteo, lineaSeguimiento, resumenCorrida, type SeguimientoEnBandeja,
@@ -105,15 +105,7 @@ export function ListaCharlas({
   const [cuantasTodo, setCuantasTodo] = useState(DE_A);
 
   // Las charlas con su seguimiento (las archivadas que sólo vienen en `seguimientos` también).
-  const todas = useMemo(() => {
-    const m = new Map(charlas.map((c) => [c.id, c]));
-    for (const s of seguimientos) {
-      const c = m.get(s.id);
-      m.set(s.id, c ? { ...c, seguimiento: s.seguimiento } : s);
-    }
-    return [...m.values()];
-  }, [charlas, seguimientos]);
-  const enSeguimiento = useMemo(() => new Set(seguimientos.filter((c) => enPestanaSeguimientos(c.seguimiento)).map((c) => c.id)), [seguimientos]);
+  const { todas, enSeguimiento } = useMemo(() => unirSeguimientos(charlas, seguimientos, (c) => enPestanaSeguimientos(c.seguimiento)), [charlas, seguimientos]);
   const o = useMemo(() => ({ quien, yo, personas, enSeguimiento, ahora }), [quien, yo, personas, enSeguimiento, ahora]);
 
   const necesitan = useMemo(() => armarNecesitan(todas, o), [todas, o]);
@@ -234,7 +226,8 @@ export function ListaCharlas({
           <>
             <li className="flex flex-wrap gap-1.5 border-b border-border px-2 py-2">
               {[...ETAPAS.map((e) => ({ id: e.id as FiltroTodo, texto: e.plural })), { id: "alquiler" as FiltroTodo, texto: "Alquiler simple" }].map((f) => {
-                const n = f.id === "archivada" ? Math.max(cuentasEtapa.archivada, totalCerradas - seguimientos.filter((s) => s.estado === "cerrada" && enSeguimiento.has(s.id)).length) : cuentasEtapa[f.id];
+                // Las archivadas que no se cargaron todavía sólo se pueden contar con «Todo el equipo».
+                const n = f.id === "archivada" && quien === "equipo" ? Math.max(cuentasEtapa.archivada, totalCerradas - seguimientos.filter((s) => s.estado === "cerrada" && enSeguimiento.has(s.id)).length) : cuentasEtapa[f.id];
                 return (
                   <button
                     key={f.id}

@@ -20,7 +20,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { PastillaCanal, PastillaEstado, PastillaGamaAlta, PastillaInicio, PastillaVentana, useAhora } from "@/components/clientes/pastillas";
 import { useAprobaciones, useBorrarCharla, useCambiarEstado, useCharla, useCharlas, useEquipoBandeja, useFranjaPresupuesto, usePrefetchCharla } from "@/hooks/use-clientes-whatsapp";
 import { PLAZOS_INICIO, diaDe, telefonoLegible, type ItemHilo } from "@/lib/clientes/vista";
-import { cuantasNecesitan, leerVista, type Persona, type Quien, type Vista } from "@/lib/clientes/vistas-bandeja";
+import { cuantasNecesitan, leerVista, unirSeguimientos, type Persona, type Quien, type Vista } from "@/lib/clientes/vistas-bandeja";
 import { enPestanaSeguimientos, type SeguimientoEnBandeja } from "@/lib/clientes/seguimiento/en-bandeja";
 
 // Comercial → WhatsApp de clientes (docs/sofia/crm-propuesta.md §7, etapa 0).
@@ -83,9 +83,13 @@ function Bandeja() {
 
   // El número del título de la pestaña cuenta sólo «Te necesitan» (avisa aunque la pestaña esté
   // en el fondo cuando vuelve a consultar).
+  // Con las mismas charlas que la lista (también las archivadas que sólo vienen en «Seguimientos»).
   const seguimientos = lista.data?.seguimientos;
-  const enSeguimiento = useMemo(() => new Set((seguimientos ?? []).filter((c) => enPestanaSeguimientos(c.seguimiento)).map((c) => c.id)), [seguimientos]);
-  const necesitan = lista.data ? cuantasNecesitan(lista.data.charlas, { quien, yo: yoPersona, personas, enSeguimiento, ahora }) : 0;
+  const unidas = useMemo(
+    () => unirSeguimientos(lista.data?.charlas ?? [], seguimientos ?? [], (c) => enPestanaSeguimientos(c.seguimiento)),
+    [lista.data?.charlas, seguimientos],
+  );
+  const necesitan = lista.data ? cuantasNecesitan(unidas.todas, { quien, yo: yoPersona, personas, enSeguimiento: unidas.enSeguimiento, ahora }) : 0;
   useEffect(() => {
     const antes = document.title;
     document.title = necesitan ? `(${necesitan}) WhatsApp de clientes` : "WhatsApp de clientes";

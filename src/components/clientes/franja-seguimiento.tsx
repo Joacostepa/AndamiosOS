@@ -20,7 +20,8 @@ export function FranjaSeguimiento({ charlaId, s, puedeEditar, ahora }: { charlaI
   const [abierta, setAbierta] = useState(false);
   const [paso, setPaso] = useState<"fecha" | "mandar" | "deshacer" | null>(null);
   const hoy = diaBA(new Date(ahora));
-  const [fecha, setFecha] = useState(() => s.proximo ?? sumarDia(hoy, 7));
+  // De mañana en adelante (hoy es «Mandar ya»): si el próximo es hoy, una semana.
+  const [fecha, setFecha] = useState(() => (s.proximo && s.proximo > hoy ? s.proximo : sumarDia(hoy, 7)));
   const accion = useAccionSeguimiento(charlaId);
   const deQue = deQuePropuesta(s);
 

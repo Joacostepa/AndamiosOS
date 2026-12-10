@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  accionAgendada, agendadoPorLead, decisionDePersona, descartarSinHilo, deQuePropuesta, EVENTO_SEGUIMIENTO, gruposSeguimiento, lineaSalteo, lineaSeguimiento, obraDelTexto,
+  accionAgendada, agendadoPorLead, decisionDePersona, decisionVigente, descartarSinHilo, enLaCorrida, deQuePropuesta, EVENTO_SEGUIMIENTO, gruposSeguimiento, lineaSalteo, lineaSeguimiento, obraDelTexto,
   proximoDelAviso, resumenCorrida, seguimientoEnBandeja, ultimaCorreccion, ultimoSalteo,
   type CharlaParaSeguimiento, type FilaDespues, type FilaSeguimientoHilo, type SeguimientoEnBandeja,
 } from "./en-bandeja.ts";
@@ -246,4 +246,24 @@ test("4b: si Tomás sólo contestó, no hay nada que deshacer", () => {
     ahora,
   });
   assert.equal(r?.puedeDeshacer, false);
+});
+
+test("revisión 4b: la corrida sólo mira lo que decidió una persona después de la última propuesta", () => {
+  const ev = (h: number, texto: string) => ({ direccion: "evento", texto, momento: hace(0, h) });
+  const noSeguir = ev(30, EVENTO_SEGUIMIENTO.noSeguir("Sandra"));
+  assert.equal(decisionVigente([noSeguir]).noSeguir?.nombre, "Sandra");
+  const pdf = { direccion: "saliente", tipo: "document", estado: "enviado", adjunto: { nombre: "Propuesta S09312.pdf" }, momento: hace(0, 5) };
+  assert.equal(decisionVigente([noSeguir, pdf]).noSeguir, null, "una propuesta nueva arranca de cero");
+  const plantilla = { direccion: "saliente", tipo: "template", adjunto: { plantilla: "propuesta_lista" }, momento: hace(0, 5) };
+  assert.equal(decisionVigente([ev(30, EVENTO_SEGUIMIENTO.pausa("Rocío")), plantilla]).pausa, null);
+  assert.equal(decisionVigente([{ ...pdf, estado: "error" }, noSeguir]).noSeguir?.nombre, "Sandra", "la que no salió no cuenta");
+  assert.equal(decisionVigente([pdf, ev(2, EVENTO_SEGUIMIENTO.pausa("Rocío"))]).pausa?.nombre, "Rocío", "lo de después de la propuesta vale");
+});
+
+test("revisión 4b: «Mandar ya» no corre mientras anda la corrida de las 10", () => {
+  assert.equal(enLaCorrida(new Date("2026-12-10T12:57:00Z")), false, "9:57");
+  assert.equal(enLaCorrida(new Date("2026-12-10T12:58:00Z")), true, "9:58");
+  assert.equal(enLaCorrida(new Date("2026-12-10T13:30:00Z")), true, "10:30");
+  assert.equal(enLaCorrida(new Date("2026-12-10T13:55:00Z")), false, "10:55");
+  assert.equal(enLaCorrida(ahora), false, "11:30");
 });

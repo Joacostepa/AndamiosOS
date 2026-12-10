@@ -65,6 +65,20 @@ export function esDe(c: Pick<CharlaListada, "asistente" | "pareja">, quien: Quie
   return !!p && deLaPersona(c, p);
 }
 
+/**
+ * Las charlas de la lista con su seguimiento (las archivadas que sólo vienen en `seguimientos`
+ * también), y cuáles están en «Seguimientos». La usan la lista y el número del título de la
+ * pestaña: así cuentan lo mismo (revisión de la etapa 4).
+ */
+export function unirSeguimientos<T extends CharlaListada>(charlas: readonly T[], seguimientos: readonly T[], enPestana: (c: T) => boolean): { todas: T[]; enSeguimiento: Set<string> } {
+  const m = new Map(charlas.map((c) => [c.id, c]));
+  for (const s of seguimientos) {
+    const c = m.get(s.id);
+    m.set(s.id, c ? { ...c, seguimiento: s.seguimiento } : s);
+  }
+  return { todas: [...m.values()], enSeguimiento: new Set(seguimientos.filter(enPestana).map((c) => c.id)) };
+}
+
 // ── «Te necesitan» ─────────────────────────────────────────────────────────────────────
 
 const DIA = 86_400_000;
@@ -264,7 +278,9 @@ export function duracionCorta(ms: number): string {
 export function pastillasNecesitan(c: CharlaListada, yo: string, ahora: number = Date.now()): PastillaFila[] {
   const duenio: PastillaFila = c.estado === "humano" && c.asistente
     ? { texto: c.asistente.id === yo ? "Tuya" : `La tiene ${c.asistente.nombre}`, tono: "coral" }
-    : { texto: "Sin tomar", tono: "ambar" };
+    : c.estado === "bot"
+      ? { texto: "Con Tomás", tono: "gris" }
+      : { texto: "Sin tomar", tono: "ambar" };
   const espera = Math.max(0, ahora - t(esperaDesde(c)));
   const reloj: PastillaFila = { texto: `espera hace ${duracionCorta(espera)}`, tono: espera >= DIA ? "rojo" : espera >= 4 * 3_600_000 ? "ambar" : "gris", icono: "reloj" };
   return [duenio, reloj, terceraPastilla(c, ahora)].filter((p): p is PastillaFila => !!p).slice(0, 3);

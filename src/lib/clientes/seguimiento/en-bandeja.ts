@@ -133,6 +133,36 @@ export function decisionDePersona(eventos: readonly Evento[]): { pausa: QuienYCu
   return { pausa, noSeguir };
 }
 
+/**
+ * La corrida de las 10 está andando: de 9:58 a 10:55 de Buenos Aires (vercel.json: 10, 10:15,
+ * 10:30 y 10:45, cada una hasta 5 minutos).
+ */
+export function enLaCorrida(ahora: Date): boolean {
+  const hm = ahora.toLocaleTimeString("en-GB", { timeZone: "America/Argentina/Buenos_Aires", hour: "2-digit", minute: "2-digit", hour12: false });
+  return hm >= "09:58" && hm < "10:55";
+}
+
+/** Un renglón del hilo, como lo lee la corrida (correr.ts). */
+type ItemDelHilo = { direccion: string; tipo?: string | null; texto?: string | null; estado?: string | null; adjunto?: { plantilla?: unknown; nombre?: unknown } | null; momento: string };
+
+/** Salió una propuesta nueva: el PDF «Propuesta …» o la plantilla «propuesta_lista». */
+function esPropuestaEnviada(it: ItemDelHilo): boolean {
+  if (it.direccion !== "saliente" || it.estado === "error") return false;
+  const nombre = typeof it.adjunto?.nombre === "string" ? it.adjunto.nombre : "";
+  return it.adjunto?.plantilla === "propuesta_lista" || (it.tipo === "document" && /^Propuesta /i.test(nombre));
+}
+
+/**
+ * Lo que decidió una persona y sigue valiendo para la corrida (revisión de la etapa 4b): sólo los
+ * avisos posteriores a la última propuesta que salió. Una propuesta nueva arranca su seguimiento
+ * de cero: un «No seguir» de la anterior no la puede frenar en silencio (la corrida no lo avisa y
+ * la bandeja no lo muestra, porque la fila de la anterior ya no está).
+ */
+export function decisionVigente(items: readonly ItemDelHilo[]): { pausa: QuienYCuando | null; noSeguir: QuienYCuando | null } {
+  const desde = items.filter(esPropuestaEnviada).reduce((a, it) => Math.max(a, ms(it.momento)), -Infinity);
+  return decisionDePersona(items.filter((it) => it.direccion === "evento" && ms(it.momento) > desde).map((it) => ({ texto: it.texto, momento: it.momento })));
+}
+
 /** El último salteo de la corrida entre estos avisos: el día (AAAA-MM-DD) y el motivo. */
 export function ultimoSalteo(eventos: readonly Evento[]): { fecha: string; motivo: string } | null {
   const e = [...eventos].sort((a, b) => ms(a.momento) - ms(b.momento)).filter((x) => PATRON.salteo.test((x.texto ?? "").trim())).at(-1);

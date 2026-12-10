@@ -13,7 +13,7 @@ import { feriadosDelRango } from "@/lib/feriados/argentina";
 import { hoyBA, sumarDias } from "@/lib/tablero/dias-habiles";
 import { anotarEvento } from "../webhook";
 import { seguimientoActivo } from "../interruptor";
-import { accionAgendada, agendadoPorLead, decisionDePersona, EVENTO_SEGUIMIENTO, leadsDe } from "./en-bandeja";
+import { accionAgendada, agendadoPorLead, decisionDePersona, diaBA, enLaCorrida, EVENTO_SEGUIMIENTO, leadsDe, ultimaCorreccion } from "./en-bandeja";
 import { DIAS_DESPUES_DE_ESCRIBIR, esDiaDeOficina, PLANTILLAS_SEGUIMIENTO, proximoContacto } from "./reglas";
 import { cambiarProximo, reabrirPerdida, sigueEnSeguimiento } from "./odoo";
 import { correrSeguimiento } from "./correr";
@@ -134,7 +134,10 @@ async function mandarYa(
 ): Promise<ResultadoAccion> {
   if (!(await seguimientoActivo(db))) return mal("El seguimiento automático está apagado en Parámetros: no sale nada.");
   if (!esDiaDeOficina(c.hoy, await feriados(c.hoy))) return mal("Hoy no es día de oficina: el seguimiento sale el próximo día hábil.");
-  if ((c.ultimo.fecha ?? c.ultimo.momento.slice(0, 10)) === c.hoy) return mal("Ya le salió un seguimiento hoy.");
+  // Mientras anda la corrida de las 10 (cuatro vueltas, hasta las 10:45 y unos minutos más), las
+  // dos podrían leer la misma charla a la vez y mandarle dos mensajes (revisión de la etapa 4b).
+  if (enLaCorrida(c.ahora)) return mal("Está andando la corrida de las 10: probá de nuevo después de las 10:55.");
+  if ((c.ultimo.fecha ?? diaBA(new Date(c.ultimo.momento))) === c.hoy) return mal("Ya le salió un seguimiento hoy.");
   const vigentes: number[] = [];
   try {
     for (const l of c.leads) if (await sigueEnSeguimiento(l)) vigentes.push(l);
@@ -164,9 +167,25 @@ async function mandarYa(
  * «No es así» en «Contestaron»: deshace lo que marcó Tomás. Una perdida se vuelve a abrir en
  * Odoo y vuelve el seguimiento; una fecha que agendó vuelve al ritmo de siempre (7 días).
  */
-async function noEsAsi(_db: SupabaseClient, c: Ctx & { ultimo: UltimoSeguimiento }): Promise<ResultadoAccion> {
+async function noEsAsi(db: SupabaseClient, c: Ctx & { ultimo: UltimoSeguimiento }): Promise<ResultadoAccion> {
   const marcado = agendadoPorLead(c.ultimo.agendado);
   if (!marcado.length) return mal("Tomás no marcó nada en este seguimiento: no hay nada que deshacer.");
+  // Ya lo deshizo alguien (dos personas a la vez, o dos clics) y el cliente no volvió a escribir:
+  // no se reabre dos veces ni se dejan dos notas en Odoo.
+  const { data: despues, error: eD } = await db
+    .from("cli_hilo")
+    .select("direccion, texto, momento")
+    .eq("conversacion_id", c.charlaId)
+    .in("direccion", ["entrante", "evento"])
+    .gt("momento", c.ultimo.momento)
+    .order("momento", { ascending: true })
+    .limit(500);
+  if (eD) throw new Error(eD.message);
+  const filas = (despues ?? []) as { direccion: string; texto: string | null; momento: string }[];
+  const ya = ultimaCorreccion(filas.filter((f) => f.direccion === "evento"));
+  if (ya && !filas.some((f) => f.direccion === "entrante" && Date.parse(f.momento) > Date.parse(ya.at))) {
+    return { ok: true, texto: `Ya lo había deshecho ${ya.nombre}.` };
+  }
   const que = accionAgendada(c.ultimo.agendado)?.texto ?? "lo que marcó";
   const proximo = proximoContacto(c.hoy, DIAS_DESPUES_DE_ESCRIBIR, await feriados(c.hoy));
   const nota = `${c.yo.nombre} dijo «No es así» desde la bandeja de WhatsApp: deshizo lo que marcó Tomás (${que}).`;

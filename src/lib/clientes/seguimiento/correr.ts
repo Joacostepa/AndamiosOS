@@ -34,7 +34,7 @@ import {
   bloqueos as calcularBloqueos, esDiaDeOficina, fechaParaPosponer, intentoDeHoy, obraDelTitulo, proximoContacto, propuestaDelTitulo,
   TEXTO_BLOQUEO, validarPregunta, DIAS_DESPUES_DE_ESCRIBIR, INTENTO_DESPEDIDA, DIAS_NUESTRO_RECIENTE, DIAS_RESPUESTA_RECIENTE, PLANTILLA_NUMERO_NUEVO, TOPE_PRESENTACIONES_DIA, esSeguimiento, type Bloqueo, type ItemSeguimiento,
 } from "./reglas";
-import { decisionDePersona, EVENTO_SEGUIMIENTO } from "./en-bandeja";
+import { decisionVigente, EVENTO_SEGUIMIENTO } from "./en-bandeja";
 import { cerrarPerdida, contactoDelTelefono, crearTarea, datosDelCliente, leadsParaHoy, notasDelLead, registrarEnviado, registrarSalteo, sigueEnSeguimiento, type LeadSeguimiento } from "./odoo";
 
 /** Por ahora, sólo las de JS (08/12: «arrancamos con las mías»). */
@@ -237,7 +237,9 @@ async function unGrupo(
 
   // Una persona lo pausó o dijo que Tomás no lo siga (etapa 4b): no se le escribe ni se toca Odoo.
   // La oportunidad sigue vencida en Odoo: si la reanudan, sale en la corrida siguiente.
-  const persona = decisionDePersona(items.filter((it) => it.direccion === "evento").map((it) => ({ texto: it.texto, momento: it.momento })));
+  // Sólo lo decidido después de la última propuesta que salió (decisionVigente): una propuesta
+  // nueva no queda frenada por un «No seguir» de la anterior.
+  const persona = decisionVigente(items);
   if (persona.noSeguir) return g.leads.map((l) => filaDe(l, { resultado: "no_sigue", motivo: `no la sigue: lo decidió ${persona.noSeguir!.nombre}` }));
   if (persona.pausa) return g.leads.map((l) => filaDe(l, { resultado: "en_pausa", motivo: `en pausa: la pausó ${persona.pausa!.nombre}` }));
 

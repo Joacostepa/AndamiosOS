@@ -8,7 +8,7 @@ import { formularioDesdeBorrador } from "./formulario.ts";
 import { aplicarPropuesta, claveDeCampo } from "./propuesta.ts";
 import type { PropuestaIA } from "./interpretar.ts";
 import {
-  alternarParaIa, charlaParaIa, filtrarParaCharla, leeSola, MAX_PARA_IA, mismasFotos, nuevosDesde, paraIaPorDefecto, sumarPropuestas,
+  ajustarAlTipo, alternarParaIa, charlaParaIa, filtrarParaCharla, leeSola, MAX_PARA_IA, mismasFotos, nuevosDesde, paraIaPorDefecto, sumarCambios, sumarPropuestas,
   textoLectura, textoNuevos, textoTraido, type RenglonHilo,
 } from "./leer-charla.ts";
 
@@ -176,4 +176,33 @@ test("los textos del renglón de arriba", () => {
   assert.equal(textoLectura({ archivos: 3, completados: 1, cambios: 0 }), "Leyó la charla y 3 fotos: propone 1 dato que faltaba. No pisó nada de lo que juntó Tomás.");
   assert.equal(textoLectura({ archivos: 0, completados: 0, cambios: 2 }), "Leyó la charla: no encontró datos que falten y 2 cambios para revisar. No pisó nada de lo que juntó Tomás.");
   assert.equal(textoTraido(1), "Leyó lo nuevo de la charla: 1 cambio para revisar.");
+});
+
+test("lo que manda el cliente sin texto igual queda leído (no deja «Traer» colgado)", () => {
+  const hilo = [...HILO, r("8", "entrante", "cliente", null, "2026-12-09T21:20:00Z", { tipo: "contacts" })];
+  const c = charlaParaIa(hilo, "2026-12-09T21:16:00Z");
+  assert.equal(c.mensajes, 0);
+  assert.equal(c.hasta, "2026-12-09T21:20:00Z");
+});
+
+test("en una bandeja los renglones sueltos van a la nota (en el desglosado se proponen)", () => {
+  const p: PropuestaIA = { ...vacia(), filas: [{ concepto: "Escalera de 6 m", monto: null, porPeriodo: true, reemplaza: null }], nota: "Quiere factura A." };
+  const b = ajustarAlTipo(p, "bandeja");
+  assert.equal(b.filas.length, 0);
+  assert.equal(b.nota, "Quiere factura A. Pidió además: Escalera de 6 m.");
+  assert.equal(ajustarAlTipo(p, "desglosado"), p);
+  assert.equal(ajustarAlTipo({ ...p, tipo: "desglosado" }, "bandeja").filas.length, 1, "si propone pasar a desglosado, quedan");
+});
+
+test("las claves se recortan (un alcance largo no se pierde al resolverlo)", () => {
+  const largo = "Armado de andamio ".repeat(40);
+  assert.ok(claveDeCampo("trabajo", largo).length <= 400);
+  assert.equal(claveDeCampo("trabajo", largo), claveDeCampo("trabajo", `  ${largo.toUpperCase()}`));
+});
+
+test("lo nuevo para un campo reemplaza lo propuesto antes para ese campo", () => {
+  const c = (clave: string) => ({ clave });
+  const antes = [c("campo:metros=10"), c("campo:syh=no"), c("tipo:fachada"), c("fila:escalera")];
+  const s = sumarCambios(antes, [c("campo:metros=9"), c("tipo:desglosado"), c("fila:media sombra")]);
+  assert.deepEqual(s.map((x) => x.clave), ["campo:syh=no", "fila:escalera", "campo:metros=9", "tipo:desglosado", "fila:media sombra"]);
 });

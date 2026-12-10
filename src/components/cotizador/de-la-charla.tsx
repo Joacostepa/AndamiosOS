@@ -140,14 +140,31 @@ export type EstadoLectura =
   | { estado: "error"; mensaje: string };
 
 /** El renglón de arriba: «Leyendo la charla y 3 fotos…» y después lo que hizo, con «Volver a leer». */
-export function LineaLectura({ lectura, cambiaronFotos, onDeNuevo, ocupado }: {
+export function LineaLectura({ lectura, cambiaronFotos, onDeNuevo, ocupado, puedeLeer, fotos }: {
   lectura: EstadoLectura;
   /** Las fotos con tilde no son las que leyó: «Volver a leer» se destaca. */
   cambiaronFotos: boolean;
   onDeNuevo: () => void;
   ocupado: boolean;
+  /** Salió de una charla: aunque la IA no la lea sola (un S0, un alquiler simple), se puede pedir. */
+  puedeLeer: boolean;
+  /** Cuántas fotos de la tira tienen tilde. */
+  fotos: number;
 }) {
-  if (lectura.estado === "nada") return null;
+  if (lectura.estado === "nada") {
+    // Sin esto, en un S0 o un alquiler simple los tildes «Leer con IA» de la tira no hacían nada.
+    if (!puedeLeer) return null;
+    return (
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border px-3 py-2 text-[14px]">
+        <Sparkles className="size-4 shrink-0 text-muted-foreground" />
+        <span className="min-w-[200px] flex-1 text-muted-foreground">La IA no leyó la charla sola: este presupuesto ya vino armado.</span>
+        <Button variant="outline" className="h-10 gap-1.5" onClick={onDeNuevo} disabled={ocupado}
+          title="Lee la charla y las fotos con tilde. Sólo propone: lo cargado no se pisa.">
+          <Sparkles className="size-4" /> Leer la charla{fotos ? ` y ${fotos} foto${fotos === 1 ? "" : "s"}` : ""}
+        </Button>
+      </div>
+    );
+  }
   if (lectura.estado === "leyendo") {
     const que = lectura.que === "traer" ? "lo nuevo de la charla" : `la charla${lectura.archivos ? ` y ${lectura.archivos} foto${lectura.archivos === 1 ? "" : "s"}` : ""}`;
     return (

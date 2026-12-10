@@ -31,7 +31,7 @@ import { cn } from "@/lib/utils";
 import { FaltasContext, OrigenesContext, pesos } from "./campos";
 import { AvisosCharla, BandaCharla, LineaLectura, NuevosCharla, PropuestasIa, TiraCharla, type EstadoLectura } from "./de-la-charla";
 import {
-  alternarParaIa, horaCorta, leeSola, mismasFotos, paraIaPorDefecto, sirveParaPdf, textoLectura, textoNuevos, textoTraido, type LecturaCharla,
+  ajustarAlTipo, alternarParaIa, horaCorta, leeSola, sumarCambios, mismasFotos, paraIaPorDefecto, sirveParaPdf, textoLectura, textoNuevos, textoTraido, type LecturaCharla,
 } from "@/lib/cotizador-rapido/leer-charla";
 import type { ModoLectura } from "@/lib/cotizador-rapido/charla";
 import { EstadoCorto, PanelGuardar, PieGuardar, type AccionesPanel, type DatosPanel } from "./panel-guardar";
@@ -248,15 +248,19 @@ export function Editor({ id }: { id: string }) {
     return { b: { ...servidor, datos, resultado: r }, r };
   }, [servidor, form, tarifas]);
 
+  // Lo que leyó la IA de la charla (etapa 6; más abajo, «La IA lee la charla sola al abrir»).
+  const [lectura, setLectura] = useState<EstadoLectura>({ estado: "nada" });
+  const leyoLaCharla = lectura.estado !== "nada" || !!precarga?.ia;
+
   const faltantes: Faltante[] = useMemo(() => {
     const out: Faltante[] = (vista?.r?.faltantes ?? []).map((x) => ({ texto: x.texto.replace(/\s*\((verificar_frente_lote|usar_foto_como_render)[^)]*\)/g, "").replace(/con usar_foto_como_render/g, "con «Subir foto»"), seccion: `s-${seccionDeFaltante(x)}` }));
     // La fecha y la duración van sólo a la oportunidad del CRM: no frenan el guardado (09/12).
     const deducidos = Object.entries(form?.ia ?? {}).filter(([k, v]) => v.deducido && k !== "fechaNecesidad" && k !== "duracion").map(([k]) => etiquetaIa(k));
     // Lleva al aviso de arriba, que tiene cada dato con su ✓ y «Confirmar todo» (JS, 12/11: antes
     // llevaba a la sección del tipo, y un dato deducido de otra sección no tenía botón).
-    if (deducidos.length) out.unshift({ texto: `${precarga?.ia ? "Aceptá lo que propuso la IA" : "Confirmá lo que dedujo la IA"}: ${deducidos.join(", ")}`, seccion: "ia-confirmar" });
+    if (deducidos.length) out.unshift({ texto: `${leyoLaCharla ? "Aceptá lo que propuso la IA" : "Confirmá lo que dedujo la IA"}: ${deducidos.join(", ")}`, seccion: "ia-confirmar" });
     return out;
-  }, [vista, form?.ia, precarga?.ia]);
+  }, [vista, form?.ia, leyoLaCharla]);
   const seccionesConFalta = new Set(faltantes.map((x) => x.seccion));
   // Lo que falta, por sección, para pintarla en rojo (Seccion lo lee de FaltasContext). El render
   // está en la sección de las jornadas.
@@ -424,7 +428,6 @@ export function Editor({ id }: { id: string }) {
   // Sólo propone, nunca pisa: lo vacío se llena marcado «IA» para aceptar con un clic (✓) y lo
   // que choca con lo que juntó Tomás va a «La IA propone cambiar», de a uno. Una vez por
   // presupuesto: lo leído queda guardado y al recargar vuelve lo que falta resolver.
-  const [lectura, setLectura] = useState<EstadoLectura>({ estado: "nada" });
   const [propuestasIa, setPropuestasIa] = useState<Cambio[]>([]);
   /** Las fotos que leyó la última vez: si el tilde cambia, «Leer con estas fotos». */
   const [leidas, setLeidas] = useState<string[] | null>(null);
@@ -436,21 +439,18 @@ export function Editor({ id }: { id: string }) {
     for (const k of l.resueltos) resueltos.current.add(k);
     // Al recargar (ya leída) y con «Traer lo nuevo», todo es propuesta: lo vacío también.
     const soloCambios = o.ya || o.modo === "traer";
-    const r = aplicarPropuesta(f, prop, `charla-${Date.now().toString(36)}`, { paraAceptar: true, filasComoCambio: true, soloCambios, resueltos: resueltos.current });
+    const p = ajustarAlTipo(prop, f.tipo);
+    const r = aplicarPropuesta(f, p, `charla-${Date.now().toString(36)}`, { paraAceptar: true, filasComoCambio: true, soloCambios, resueltos: resueltos.current });
     if (r.completados) cambiar(() => r.formulario);
     if (r.llenados.length) {
       for (const k of r.llenados) resueltos.current.add(k);
       void resolverPropuestasIa(id, r.llenados);
     }
-    setPropuestasIa((xs) => {
-      const m = new Map(xs.map((c) => [c.clave, c]));
-      for (const c of r.cambios) m.set(c.clave, c);
-      return [...m.values()];
-    });
+    setPropuestasIa((xs) => sumarCambios(xs, r.cambios));
     const texto = o.modo === "traer" ? textoTraido(r.cambios.length)
       : o.ya ? `La IA leyó la charla${l.archivos ? ` y ${l.archivos} foto${l.archivos === 1 ? "" : "s"}` : ""} el ${horaCorta(l.at)}: lo que propuso está marcado «IA». No pisó nada de lo que juntó Tomás.`
       : textoLectura({ archivos: o.archivos, completados: r.completados, cambios: r.cambios.length });
-    setLectura({ estado: "listo", texto, nota: prop.nota });
+    setLectura({ estado: "listo", texto, nota: p.nota });
     if (r.formulario.obra.direccion && r.formulario.obra.direccion !== f.obra.direccion) setTimeout(() => void verificarDireccion(true), 50);
   }, [cambiar, id, verificarDireccion]);
 
@@ -472,13 +472,18 @@ export function Editor({ id }: { id: string }) {
 
   const lecturaIniciada = useRef(false);
   useEffect(() => {
-    if (!form || !servidor || !precarga || lecturaIniciada.current || !leeSola(precarga)) return;
-    lecturaIniciada.current = true;
+    if (!form || !servidor || !precarga || lecturaIniciada.current) return;
     const porDefecto = paraIaPorDefecto(precarga.archivos);
+    // Lo ya leído vuelve siempre (también si se leyó con «Leer la charla» en un S0 o un alquiler
+    // simple); sola, la primera vez, lee sólo desde la ficha o la tarjeta.
     if (precarga.ia) {
+      lecturaIniciada.current = true;
       setLeidas(porDefecto);
       tomarLectura(precarga.ia.propuesta, precarga.ia, { modo: "inicial", archivos: precarga.ia.archivos, ya: true });
-    } else void correrLectura("inicial", porDefecto);
+    } else if (leeSola(precarga)) {
+      lecturaIniciada.current = true;
+      void correrLectura("inicial", porDefecto);
+    }
   }, [form, servidor, precarga, tomarLectura, correrLectura]);
 
   /** Aplicar o descartar lo que propuso la IA: queda resuelto (no vuelve a aparecer). */
@@ -758,7 +763,7 @@ export function Editor({ id }: { id: string }) {
           {precarga && <AvisosCharla precarga={precarga} f={form} cambiar={cambiar} />}
           {avisoNuevos && lecturaLista && <NuevosCharla texto={avisoNuevos} onTraer={() => void correrLectura("traer", [])} trayendo={false} />}
           <LineaLectura lectura={lectura} ocupado={lectura.estado === "leyendo"} cambiaronFotos={!!leidas && !mismasFotos(leidas, paraIa)}
-            onDeNuevo={() => void correrLectura("de_nuevo", paraIa)} />
+            puedeLeer={!!precarga && !leeSola(precarga)} fotos={paraIa.length} onDeNuevo={() => { lecturaIniciada.current = true; void correrLectura("de_nuevo", paraIa); }} />
           <PropuestasIa cambios={propuestasIa} onAplicar={(c) => resolverIa([c], true)} onDescartar={(c) => resolverIa([c], false)} onTodo={() => resolverIa(propuestasIa, true)} />
 
           {/* La única caja de IA del presupuesto (etapa 5): un dato o una corrección llena los

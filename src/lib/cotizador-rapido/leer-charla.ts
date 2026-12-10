@@ -98,15 +98,15 @@ export function charlaParaIa(filas: readonly RenglonHilo[], desde: string | null
   let hasta: string | null = null;
   for (const r of orden) {
     if (desde && r.momento <= desde) continue;
+    // Todo lo que mandó el cliente queda leído, aunque no diga nada (un contacto, un tipo que no
+    // se muestra): si no, «1 mensaje nuevo · Traer» no se iba nunca.
+    if (r.direccion === "entrante" && (!hasta || r.momento > hasta)) hasta = r.momento;
     if (NO_DICE.has(r.tipo)) continue;
     const q = quien(r);
     const t = dicho(r);
     if (!q || !t) continue;
     lineas.push(`[${horaCorta(r.momento)}] ${q}: ${t.replace(/\s*\n\s*/g, " / ")}`);
-    if (q === "CLIENTE") {
-      mensajes++;
-      if (!hasta || r.momento > hasta) hasta = r.momento;
-    }
+    if (q === "CLIENTE") mensajes++;
   }
   const r = recortarPegado(lineas.join("\n"), tope);
   return { texto: r.texto, mensajes, hasta, recortado: r.recortado };
@@ -153,6 +153,16 @@ export function filtrarParaCharla(p: PropuestaIA): PropuestaIA {
 }
 
 /**
+ * Los renglones sueltos sólo existen en el desglosado: en una bandeja o una fachada «Aplicar» no
+ * mostraba nada (el renglón quedaba escondido). Ahí van a la nota («Además: …»), para el vendedor.
+ */
+export function ajustarAlTipo(p: PropuestaIA, tipo: string): PropuestaIA {
+  if (!p.filas.length || tipo === "desglosado" || p.tipo === "desglosado") return p;
+  const pide = `Pidió además: ${p.filas.map((f) => f.concepto.trim()).filter(Boolean).join(", ")}.`;
+  return { ...p, filas: [], nota: p.nota ? `${p.nota} ${pide}` : pide };
+}
+
+/**
  * Suma lo de «Traer lo nuevo» a lo que ya se había leído: un campo nuevo reemplaza al anterior
  * del mismo nombre; los renglones se suman sin repetir.
  */
@@ -162,6 +172,23 @@ export function sumarPropuestas(antes: PropuestaIA, nueva: PropuestaIA): Propues
   const conceptos = new Set(antes.filas.map((f) => f.concepto.trim().toLowerCase()));
   const filas = [...antes.filas, ...nueva.filas.filter((f) => !conceptos.has(f.concepto.trim().toLowerCase()))];
   return { tipo: nueva.tipo ?? antes.tipo, s0: null, campos: [...campos.values()], filas, nota: nueva.nota ?? antes.nota };
+}
+
+/** De qué es un cambio propuesto: el campo («campo:metros»), el tipo, o el renglón (su clave entera). */
+function deQueEs(clave: string): string {
+  if (clave.startsWith("tipo:")) return "tipo";
+  if (clave.startsWith("campo:")) return clave.split("=")[0];
+  return clave;
+}
+
+/**
+ * Suma los cambios de una lectura nueva a los que están a la vista: lo nuevo para un campo
+ * reemplaza lo propuesto antes para ese mismo campo («al final 9» después de «son 10»). Si no,
+ * quedaban los dos y «Aplicar todo» aplicaba el último de la lista, que podía ser el viejo.
+ */
+export function sumarCambios<T extends { clave: string }>(antes: readonly T[], nuevos: readonly T[]): T[] {
+  const tapados = new Set(nuevos.map((c) => deQueEs(c.clave)));
+  return [...antes.filter((c) => !tapados.has(deQueEs(c.clave))), ...nuevos];
 }
 
 // ── La tira «De la charla»: qué fotos lee la IA (decisión 19) ───────────────────────────

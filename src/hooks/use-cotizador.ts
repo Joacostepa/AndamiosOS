@@ -70,15 +70,30 @@ export async function interpretar(conversacionId: string, texto: string, adjunto
   return { ...body, recortado: r.recortado || !!body.recortado, original: r.recortado ? r.original : body.original ?? texto.length };
 }
 
+// La lectura y lo resuelto escriben los dos la precarga entera (leer, sumar, guardar): de a una
+// por presupuesto, si no dos «Aplicar» seguidos (o un «Aplicar» mientras trae lo nuevo) se pisan
+// y lo descartado vuelve a aparecer al recargar.
+const colaCharla = new Map<string, Promise<unknown>>();
+function enCola<T>(conversacionId: string, fn: () => Promise<T>): Promise<T> {
+  const antes = colaCharla.get(conversacionId) ?? Promise.resolve();
+  const esta = antes.catch(() => null).then(fn);
+  const fin = esta.catch(() => null);
+  colaCharla.set(conversacionId, fin);
+  void fin.then(() => { if (colaCharla.get(conversacionId) === fin) colaCharla.delete(conversacionId); });
+  return esta;
+}
+
 /** La lectura de la charla por la IA (etapa 6): inicial al abrir, de nuevo con otras fotos o «Traer lo nuevo». */
 export function leerCharla(conversacionId: string, modo: ModoLectura, paths: string[] = []) {
-  return pedir<ResultadoLectura>(`${BASE}/${conversacionId}/charla`, { method: "POST", body: JSON.stringify({ modo, paths }) });
+  return enCola(conversacionId, () => pedir<ResultadoLectura>(`${BASE}/${conversacionId}/charla`, { method: "POST", body: JSON.stringify({ modo, paths }) }));
 }
 
 /** Lo ya aplicado o descartado de lo que propuso la IA (no se vuelve a proponer). No falla nunca. */
 export async function resolverPropuestasIa(conversacionId: string, resueltos: string[]): Promise<void> {
   if (!resueltos.length) return;
-  await fetch(`${BASE}/${conversacionId}/charla`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ resueltos: resueltos.slice(0, 100) }) }).catch(() => null);
+  await enCola(conversacionId, () =>
+    fetch(`${BASE}/${conversacionId}/charla`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ resueltos: resueltos.slice(0, 100) }) }),
+  ).catch(() => null);
 }
 
 /** Lo que el cliente dijo después de la última lectura («2 mensajes nuevos de Marcela · Traer»). */

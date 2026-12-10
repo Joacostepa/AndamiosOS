@@ -14,9 +14,13 @@ import { duracionDeDias, esFecha, type DuracionObra } from "../odoo/oportunidad.
  */
 export type Cambio = { campo: string; de: string; a: string; aplicar: (f: Formulario) => Formulario; clave: string; cita?: string };
 
-/** La clave de un dato propuesto: el campo con su valor (otro valor para el mismo campo es otra propuesta). */
-export const claveDeCampo = (campo: string, valor: string) => `campo:${campo}=${valor.trim().toLowerCase()}`;
-export const claveDeFila = (concepto: string) => `fila:${concepto.trim().toLowerCase()}`;
+/**
+ * La clave de un dato propuesto: el campo con su valor (otro valor para el mismo campo es otra
+ * propuesta). El valor va recortado: un alcance largo no entra en lo que guarda la ruta (400) y
+ * lo resuelto se perdía (volvía a proponerse al recargar).
+ */
+export const claveDeCampo = (campo: string, valor: string) => `campo:${campo}=${valor.trim().toLowerCase().slice(0, 200)}`;
+export const claveDeFila = (concepto: string) => `fila:${concepto.trim().toLowerCase().slice(0, 200)}`;
 
 export type OpcionesPropuesta = {
   /** Todo vuelve como cambio para aplicar, también lo que llenaría un campo vacío («Traer lo nuevo»). */

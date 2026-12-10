@@ -57,6 +57,27 @@ export function tieneContenido(p: { cliente: string | null; obra: string | null;
   return !!(p.cliente?.trim() || p.obra?.trim() || p.venta || (p.total ?? 0) > 0);
 }
 
+/**
+ * ¿Este borrador es el que abre la conversación? Una conversación puede tener varios: el chat
+ * arranca otro en la misma conversación con nuevo_borrador (re-emitir, «otro trabajo») o al
+ * editar un S0 (editar_presupuesto), y el anterior queda guardado. El formulario (?c=) abre
+ * siempre el vigente (asistente_conversaciones.borrador_id), así que la lista muestra sólo ése:
+ * si no, la misma conversación salía dos veces y las dos abrían el mismo presupuesto.
+ */
+export function esElVigente(borradorId: string, conv: { borrador_id?: string | null }): boolean {
+  return !conv.borrador_id || conv.borrador_id === borradorId;
+}
+
+/** Una fila por conversación (la de actividad más nueva), por las dudas: la clave de la fila es la conversación. */
+export function unaPorConversacion<T extends Pick<FilaPresupuesto, "id" | "actividad">>(filas: readonly T[]): T[] {
+  const porId = new Map<string, T>();
+  for (const f of filas) {
+    const otra = porId.get(f.id);
+    if (!otra || Date.parse(f.actividad) > Date.parse(otra.actividad)) porId.set(f.id, f);
+  }
+  return [...porId.values()];
+}
+
 /** Minúsculas y sin tildes, para buscar «Peña» con «pena». */
 function plano(s: string): string {
   return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();

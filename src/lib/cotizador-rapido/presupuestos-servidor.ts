@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { prolijo } from "@/lib/asistente/mensaje-cliente";
 import { nombresDe } from "@/lib/clientes/bandeja";
-import { origenDe, tieneContenido, type FilaPresupuesto } from "./presupuestos";
+import { esElVigente, origenDe, tieneContenido, unaPorConversacion, type FilaPresupuesto } from "./presupuestos";
 
 // Lee la lista única de Presupuestos (rediseño de Comercial, etapa 5). Cada presupuesto es una
 // conversación del asistente con su borrador (cotizacion_borradores).
@@ -57,10 +57,10 @@ async function enTandas<T>(ids: string[], leer: (tanda: string[]) => Promise<T[]
 /** Las conversaciones de estos ids, con la charla si la columna existe. */
 async function leerConversaciones(db: Db, ids: string[]): Promise<FilaConv[]> {
   return enTandas(ids, async (tanda) => {
-    const con = await db.from("asistente_conversaciones").select("id, usuario_id, estado, ultimo_mensaje_at, created_at, cli_conversacion_id").in("id", tanda);
+    const con = await db.from("asistente_conversaciones").select("id, usuario_id, estado, ultimo_mensaje_at, created_at, borrador_id, cli_conversacion_id").in("id", tanda);
     if (!con.error) return (con.data ?? []) as FilaConv[];
     if (!faltaColumna(con.error)) falla("No se pudieron leer los presupuestos", con.error);
-    const sin = await db.from("asistente_conversaciones").select("id, usuario_id, estado, ultimo_mensaje_at, created_at").in("id", tanda);
+    const sin = await db.from("asistente_conversaciones").select("id, usuario_id, estado, ultimo_mensaje_at, created_at, borrador_id").in("id", tanda);
     if (sin.error) falla("No se pudieron leer los presupuestos", sin.error);
     return (sin.data ?? []) as FilaConv[];
   });
@@ -100,6 +100,8 @@ async function propios(db: Db, yo: string): Promise<FilaPresupuesto[]> {
     const c = convs.get(b.conversacion_id!);
     // La conversación es de otra persona (un borrador que quedó con el dueño viejo): no va.
     if (!c || c.usuario_id !== yo) return [];
+    // Un borrador viejo de la conversación (el chat arrancó otro): el formulario abre el vigente.
+    if (!esElVigente(b.id, c)) return [];
     const f = aFila(b, c, null);
     return f ? [f] : [];
   });
@@ -140,5 +142,5 @@ async function delEquipo(db: Db, yo: string): Promise<FilaPresupuesto[]> {
 /** `equipo`: suma los de las charlas que tienen otras personas (quien atiende la bandeja). */
 export async function listarPresupuestos(db: Db, yo: string, o: { equipo: boolean }): Promise<FilaPresupuesto[]> {
   const [mios, otros] = await Promise.all([propios(db, yo), o.equipo ? delEquipo(db, yo) : Promise.resolve([])]);
-  return [...mios, ...otros];
+  return unaPorConversacion([...mios, ...otros]);
 }

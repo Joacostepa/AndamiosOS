@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  coincide, cuentasPorPestana, filtrarPresupuestos, leerPestana, origenDe, pestanaDe, tieneContenido, tituloFila, type FilaPresupuesto,
+  coincide, cuentasPorPestana, esElVigente, filtrarPresupuestos, leerPestana, origenDe, pestanaDe, tieneContenido, tituloFila, unaPorConversacion, type FilaPresupuesto,
 } from "./presupuestos.ts";
 import { destinoDeLaCaja } from "./caja.ts";
 
@@ -67,6 +67,21 @@ test("filtrar: sin buscar, la pestaña elegida y lo más nuevo primero", () => {
   // Buscando, en las tres pestañas.
   assert.deepEqual(filtrarPresupuestos(filas, { pestana: "curso", q: "9230" }).map((f) => f.id), ["d"]);
   assert.deepEqual(cuentasPorPestana(filas), { curso: 2, guardados: 1, enviados: 1 });
+});
+
+test("una conversación con varios borradores sale una vez: el vigente, el que abre el formulario", () => {
+  // El chat arrancó otro presupuesto en la misma conversación (nuevo_borrador): el viejo queda guardado.
+  assert.equal(esElVigente("b2", { borrador_id: "b2" }), true);
+  assert.equal(esElVigente("b1", { borrador_id: "b2" }), false);
+  // Sin el vínculo (no debería pasar), no se esconde nada.
+  assert.equal(esElVigente("b1", { borrador_id: null }), true);
+  assert.equal(esElVigente("b1", {}), true);
+  const filas = [
+    fila({ id: "c1", cliente: "Viejo", actividad: "2026-12-09T10:00:00Z" }),
+    fila({ id: "c2", cliente: "Otra", actividad: "2026-12-08T10:00:00Z" }),
+    fila({ id: "c1", cliente: "Nuevo", actividad: "2026-12-10T10:00:00Z" }),
+  ];
+  assert.deepEqual(unaPorConversacion(filas).map((f) => f.cliente), ["Nuevo", "Otra"]);
 });
 
 test("título de la fila: S0 y cliente, o la obra", () => {

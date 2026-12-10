@@ -3,7 +3,7 @@ import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { esAdmin, nivelEn } from "@/lib/auth/acceso";
 import { marcarLeido, numeroClientes } from "@/lib/whatsapp/api";
-import { borrarCharla, cambiarEstado, equipoBandeja, leerCharla, leerHilo, nombresDe, ultimoEntrante } from "@/lib/clientes/bandeja";
+import { borrarCharla, cambiarEstado, desarchivar, equipoBandeja, leerCharla, leerHilo, nombresDe, ultimoEntrante } from "@/lib/clientes/bandeja";
 import { reintentarPendientes } from "@/lib/clientes/webhook";
 import { atenderConSofia } from "@/lib/clientes/agente";
 import { iaClientesActiva } from "@/lib/clientes/interruptor";
@@ -19,6 +19,8 @@ import { errorResponse, exigirModulo, invalido } from "../../../_comun";
 //       con una nota opcional para ella; Sofía sigue después de responder (after), por eso la
 //       ruta tiene el plazo largo (un turno puede llevar hasta 265 s). «pasar» (con `para`, el id
 //       de alguien con la bandeja en «editar»): la charla queda con esa persona.
+//       «desarchivar» (con `antes`: cómo estaba): el «Deshacer» de «Archivar» (rediseño de
+//       Comercial, etapa 4), sólo quien la archivó y en los 2 minutos siguientes.
 // DELETE /api/comercial/clientes/conversaciones/:id — borra la charla entera para volver a
 //       probar desde cero (sólo admin). Ver borrarCharla en bandeja.ts.
 
@@ -69,7 +71,12 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
 }
 
 const schema = z.object({
-  accion: z.enum(["tomar", "soltar", "cerrar", "devolver", "pasar"]),
+  accion: z.enum(["tomar", "soltar", "cerrar", "devolver", "pasar", "desarchivar"]),
+  antes: z.object({
+    estado: z.enum(["bot", "espera_ok", "humano", "derivada"]),
+    asistenteId: z.string().uuid().nullable(),
+    motivo: z.string().max(300).nullable(),
+  }).optional(),
   para: z.string().uuid().optional(),
   forzar: z.boolean().optional(),
   nota: z.string().trim().max(500, "La nota para Tomás no puede pasar de 500 caracteres.").optional(),
@@ -86,11 +93,16 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     const db = createAdminClient();
     const charla = await leerCharla(db, id);
     if (!charla) return NextResponse.json({ error: "No existe esa charla." }, { status: 404 });
-    const { accion, forzar, nota, para } = parsed.data;
+    const { accion, forzar, nota, para, antes } = parsed.data;
     if (accion === "devolver" && !(await iaClientesActiva(db))) {
       return NextResponse.json({ error: "Tomás está apagado (clientes_ia_activa en Parámetros): la charla sigue con una persona." }, { status: 409 });
     }
     const yo = { id: quien.userId, nombre: (await nombresDe(db, [quien.userId])).get(quien.userId) ?? "Alguien" };
+    if (accion === "desarchivar") {
+      if (!antes) return invalido("Falta cómo estaba la charla antes de archivarla.");
+      const motivoDes = await desarchivar(db, id, yo, antes);
+      return motivoDes ? NextResponse.json({ error: motivoDes }, { status: 409 }) : NextResponse.json({ ok: true });
+    }
     let destino = null;
     if (accion === "pasar") {
       destino = (await equipoBandeja(db)).find((p) => p.id === para) ?? null;

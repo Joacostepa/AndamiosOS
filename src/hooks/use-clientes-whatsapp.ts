@@ -104,8 +104,29 @@ function refrescar(qc: ReturnType<typeof useQueryClient>, id: string) {
 
 export function useCambiarEstado(id: string | null) {
   const qc = useQueryClient();
-  return useMutation<{ ok: true }, ErrorPedido, { accion: "tomar" | "soltar" | "cerrar" | "devolver" | "pasar"; forzar?: boolean; nota?: string; para?: string }>({
+  return useMutation<{ ok: true }, ErrorPedido, {
+    accion: "tomar" | "soltar" | "cerrar" | "devolver" | "pasar" | "desarchivar";
+    forzar?: boolean;
+    nota?: string;
+    para?: string;
+    /** «desarchivar» (el Deshacer de «Archivar»): cómo estaba la charla. */
+    antes?: { estado: "bot" | "espera_ok" | "humano" | "derivada"; asistenteId: string | null; motivo: string | null };
+  }>({
     mutationFn: (b) => pedir(`${BASE}/conversaciones/${id}`, { method: "PATCH", body: JSON.stringify(b) }),
+    onSettled: () => id && refrescar(qc, id),
+  });
+}
+
+export type AccionSeguimiento = "pausar" | "reanudar" | "no_seguir" | "retomar" | "fecha" | "mandar_ya" | "no_es_asi";
+
+/**
+ * Lo que hace una persona con el seguimiento de Tomás (rediseño de Comercial, etapa 4b): pausar,
+ * cambiar la fecha, mandar ya, no seguir y «No es así». Devuelve el texto para mostrar.
+ */
+export function useAccionSeguimiento(id: string | null) {
+  const qc = useQueryClient();
+  return useMutation<{ ok: true; texto: string }, ErrorPedido, { accion: AccionSeguimiento; fecha?: string }>({
+    mutationFn: (b) => pedir(`${BASE}/conversaciones/${id}/seguimiento`, { method: "POST", body: JSON.stringify(b) }),
     onSettled: () => id && refrescar(qc, id),
   });
 }

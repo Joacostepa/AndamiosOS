@@ -11,6 +11,11 @@
 //      porqué, y una tarea para JS si hay algo que hacer;
 //   5. al final, un aviso a JS con lo que pasó.
 // Con `simular`, hace 1 a 3 y devuelve lo que haría, sin mandar ni escribir nada.
+//
+// Etapa 4b del rediseño de Comercial: si una persona pausó el seguimiento o dijo que Tomás no lo
+// siga (avisos del hilo, en-bandeja.ts → decisionDePersona), no se le escribe ni se toca Odoo; y
+// cada salteo queda en la charla con su motivo y el próximo contacto (EVENTO_SEGUIMIENTO.salteo).
+// «Mandar ya» desde la bandeja corre esto mismo sólo para sus oportunidades (`soloLeads`).
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { crearAlertas } from "@/lib/alertas/servicio";
@@ -29,6 +34,7 @@ import {
   bloqueos as calcularBloqueos, esDiaDeOficina, fechaParaPosponer, intentoDeHoy, obraDelTitulo, proximoContacto, propuestaDelTitulo,
   TEXTO_BLOQUEO, validarPregunta, DIAS_DESPUES_DE_ESCRIBIR, INTENTO_DESPEDIDA, DIAS_NUESTRO_RECIENTE, DIAS_RESPUESTA_RECIENTE, PLANTILLA_NUMERO_NUEVO, TOPE_PRESENTACIONES_DIA, esSeguimiento, type Bloqueo, type ItemSeguimiento,
 } from "./reglas";
+import { decisionDePersona, EVENTO_SEGUIMIENTO } from "./en-bandeja";
 import { cerrarPerdida, contactoDelTelefono, crearTarea, datosDelCliente, leadsParaHoy, notasDelLead, registrarEnviado, registrarSalteo, sigueEnSeguimiento, type LeadSeguimiento } from "./odoo";
 
 /** Por ahora, sólo las de JS (08/12: «arrancamos con las mías»). */
@@ -40,7 +46,8 @@ export type FilaSeguimiento = {
   titulo: string;
   telefono: string | null;
   conversacionId: string | null;
-  resultado: "enviado" | "salteado" | "sin_charla" | "error" | "cerrada" | "simulado_envio" | "simulado_salteo";
+  /** en_pausa / no_sigue: una persona lo pausó o dijo que Tomás no lo siga (no se toca Odoo). */
+  resultado: "enviado" | "salteado" | "sin_charla" | "error" | "cerrada" | "simulado_envio" | "simulado_salteo" | "en_pausa" | "no_sigue";
   pregunta?: string | null;
   texto?: string | null;
   motivo?: string | null;
@@ -113,7 +120,10 @@ async function nombreDelCelular(g: Grupo, ficha: { contacto?: string | null; nom
   );
 }
 
-export async function correrSeguimiento(db: SupabaseClient, o: { simular?: boolean; hoy?: string; soloLead?: number; ahora?: Date } = {}): Promise<ResultadoSeguimiento> {
+export async function correrSeguimiento(
+  db: SupabaseClient,
+  o: { simular?: boolean; hoy?: string; soloLead?: number; soloLeads?: number[]; sinAviso?: boolean; ahora?: Date } = {},
+): Promise<ResultadoSeguimiento> {
   const inicio = Date.now();
   const ahora = o.ahora ?? new Date();
   const hoy = o.hoy ?? hoyBA(ahora);
@@ -125,7 +135,7 @@ export async function correrSeguimiento(db: SupabaseClient, o: { simular?: boole
 
   // 1. A qué charla va cada oportunidad, y un grupo por charla: un solo mensaje por cliente
   //    aunque tenga varias propuestas vencidas (la skill: «varias propuestas, un solo mensaje»).
-  const leads = (await leadsParaHoy(TECNICO, hoy)).filter((l) => !o.soloLead || l.id === o.soloLead);
+  const leads = (await leadsParaHoy(TECNICO, hoy)).filter((l) => (!o.soloLead || l.id === o.soloLead) && (!o.soloLeads || o.soloLeads.includes(l.id)));
   const filas: FilaSeguimiento[] = [];
   const grupos = new Map<string, Grupo>();
   const resueltos = await Promise.all(leads.map((lead, i) => new Promise<void>((r) => setTimeout(r, Math.floor(i / 5) * 50)).then(async () => {
@@ -188,7 +198,7 @@ export async function correrSeguimiento(db: SupabaseClient, o: { simular?: boole
       }
     }
   }));
-  if (!o.simular) await avisarResumen(db, hoy, filas, grupos.size - siguiente).catch((e) => console.error("[seguimiento] aviso", e));
+  if (!o.simular && !o.sinAviso) await avisarResumen(db, hoy, filas, grupos.size - siguiente).catch((e) => console.error("[seguimiento] aviso", e));
   return { fecha: hoy, habil, filas };
 }
 
@@ -224,6 +234,12 @@ async function unGrupo(
     const resto = g.leads.filter((l) => !sinRegistrar.includes(l));
     return resto.length ? [...out, ...(await unGrupo(db, { ...g, leads: resto }, c))] : out;
   }
+
+  // Una persona lo pausó o dijo que Tomás no lo siga (etapa 4b): no se le escribe ni se toca Odoo.
+  // La oportunidad sigue vencida en Odoo: si la reanudan, sale en la corrida siguiente.
+  const persona = decisionDePersona(items.filter((it) => it.direccion === "evento").map((it) => ({ texto: it.texto, momento: it.momento })));
+  if (persona.noSeguir) return g.leads.map((l) => filaDe(l, { resultado: "no_sigue", motivo: `no la sigue: lo decidió ${persona.noSeguir!.nombre}` }));
+  if (persona.pausa) return g.leads.map((l) => filaDe(l, { resultado: "en_pausa", motivo: `en pausa: la pausó ${persona.pausa!.nombre}` }));
 
   const notasOdoo = notasPorLead.flat();
   const seguimientosOdoo = notasOdoo.filter((n) => /mensaje de seguimiento enviado/i.test(n.texto)).map((n) => `${n.fecha.replace(" ", "T")}:00Z`);
@@ -300,11 +316,12 @@ async function unGrupo(
     return out;
   }
 
-  return saltear(g.leads, { telefono, conversacionId: charla.id }, decision, bloqueos, pregunta && !pregunta.ok ? pregunta.motivo : null, sinNombre && decision.enviar && !bloqueos.length, c);
+  return saltear(db, g.leads, { telefono, conversacionId: charla.id }, decision, bloqueos, pregunta && !pregunta.ok ? pregunta.motivo : null, sinNombre && decision.enviar && !bloqueos.length, c);
 }
 
 /** No se le escribe hoy: la fecha nueva, la nota y, si hace falta, una tarea (una por cliente). */
 async function saltear(
+  db: SupabaseClient,
   leads: LeadSeguimiento[],
   donde: { telefono: string; conversacionId: string | null },
   decision: DecisionSeguimiento,
@@ -322,9 +339,11 @@ async function saltear(
   const base = { motivo, resumen: decision.resumen, proximo, tarea };
   if (c.simular) return leads.map((l) => filaDe(l, { ...base, resultado: "simulado_salteo" }));
   const out: FilaSeguimiento[] = [];
+  let registrado = false;
   for (const [i, l] of leads.entries()) {
     try {
       await registrarSalteo(l.id, { motivo, resumen: decision.resumen, proximo });
+      registrado = true;
       if (tarea && i === 0) {
         const propuestas = leads.map((x) => propuestaDelTitulo(x.name)).filter(Boolean).join(", ");
         await crearTarea(l.id, { resumen: `${propuestas ? `${propuestas}: ` : ""}${tarea}`, detalle: `${tarea}\n\nLo que leyó Tomás: ${decision.resumen}\nTeléfono: ${telefonoLegible(telefono)}.`, fecha: proximoContacto(c.hoy, 1, c.feriados), usuarioId: l.user_id ? l.user_id[0] : null });
@@ -334,6 +353,9 @@ async function saltear(
       out.push(filaDe(l, { ...base, resultado: "error", error: `No se pudo registrar en Odoo: ${e instanceof Error ? e.message : String(e)}` }));
     }
   }
+  // El salteo queda en la charla, con el motivo y el próximo contacto (etapa 4b): la bandeja lo
+  // muestra en «Seguimientos» sin ir a Odoo.
+  if (registrado && donde.conversacionId) await anotarEvento(db, donde.conversacionId, EVENTO_SEGUIMIENTO.salteo(motivo, proximo)).catch(() => {});
   return out;
 }
 
@@ -401,7 +423,7 @@ async function unGrupoNuevo(
     }
     return out;
   }
-  return saltear(g.leads, { telefono, conversacionId: null }, decision, bloqueos, pregunta && !pregunta.ok ? pregunta.motivo : null, sinNombre && decision.enviar && !bloqueos.length, c);
+  return saltear(db, g.leads, { telefono, conversacionId: null }, decision, bloqueos, pregunta && !pregunta.ok ? pregunta.motivo : null, sinNombre && decision.enviar && !bloqueos.length, c);
 }
 
 function motivoDe(b: Bloqueo[], d: DecisionSeguimiento, preguntaMala: string | null, sinNombre: boolean): string {
@@ -418,7 +440,8 @@ function tareaDe(b: Bloqueo[], d: DecisionSeguimiento): string | null {
 }
 
 async function avisarResumen(db: SupabaseClient, hoy: string, filas: FilaSeguimiento[], quedaron: number): Promise<void> {
-  const conCharla = filas.filter((f) => f.resultado !== "sin_charla");
+  // Las que una persona dijo que Tomás no siga no se avisan todos los días; las pausadas, sí.
+  const conCharla = filas.filter((f) => f.resultado !== "sin_charla" && f.resultado !== "no_sigue");
   if (!conCharla.length) return;
   const js = await usuarioJS(db);
   const enviados = conCharla.filter((f) => f.resultado === "enviado");
@@ -429,6 +452,7 @@ async function avisarResumen(db: SupabaseClient, hoy: string, filas: FilaSeguimi
   const lineas = [
     ...enviados.map((f) => `✉️ ${corto(f.titulo)}: «${f.pregunta}»`),
     ...salteados.map((f) => `⏭️ ${corto(f.titulo)}: no se le escribió (${f.motivo}). Próximo: ${f.proximo?.slice(8, 10)}/${f.proximo?.slice(5, 7)}${f.tarea ? `. Tarea: ${f.tarea}` : ""}`),
+    ...conCharla.filter((f) => f.resultado === "en_pausa").map((f) => `⏸️ ${corto(f.titulo)}: ${f.motivo}`),
     ...cerradas.map((f) => `🗂️ ${corto(f.titulo)}: no contestó ${INTENTO_DESPEDIDA} mensajes, quedó perdida («No contestó»)`),
     ...errores.map((f) => `⚠️ ${corto(f.titulo)}: ${f.error}`),
     ...(quedaron > 0 ? [`⏳ Quedaron ${quedaron} ${quedaron === 1 ? "cliente" : "clientes"} para mañana (tope de la corrida).`] : []),

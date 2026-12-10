@@ -1,23 +1,27 @@
 "use client";
 
-import { memo, Suspense, useCallback, useEffect, useState } from "react";
+import { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Bot, ClipboardCheck, Copy, Download, Hand, Link2, Loader2, Lock, MessageCircle, Trash2, TriangleAlert, Undo2, UserPlus } from "lucide-react";
+import { Archive, ArrowLeft, Bot, Calculator, ClipboardCheck, Copy, Download, Hand, Link2, Loader2, MessageCircle, MoreHorizontal, NotebookPen, Pencil, Trash2, TriangleAlert, Undo2, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { useSeguirAbajo } from "@/components/asistente/hilo";
-import { ListaCharlas } from "@/components/clientes/lista-charlas";
+import { ListaCharlas, type Elegir } from "@/components/clientes/lista-charlas";
 import { HiloCharla } from "@/components/clientes/hilo-charla";
 import { CajaRespuesta } from "@/components/clientes/caja-respuesta";
 import { BarraDecision, useModoPanel } from "@/components/clientes/tarjeta-aprobacion";
 import { AsignarCharla, textoPareja } from "@/components/clientes/asignar-charla";
 import { BotonNotificaciones } from "@/components/clientes/notificaciones";
 import { CompartirLink } from "@/components/clientes/compartir-link";
-import { FranjaPresupuesto } from "@/components/clientes/franja-presupuesto";
+import { FranjaPresupuesto, useAbrirCotizador } from "@/components/clientes/franja-presupuesto";
+import { FranjaSeguimiento } from "@/components/clientes/franja-seguimiento";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { PastillaCanal, PastillaEstado, PastillaGamaAlta, PastillaInicio, PastillaVentana, useAhora } from "@/components/clientes/pastillas";
-import { useAprobaciones, useBorrarCharla, useCambiarEstado, useCharla, useCharlas, usePrefetchCharla } from "@/hooks/use-clientes-whatsapp";
-import { PLAZOS_INICIO, diaDe, telefonoLegible, type Filtro, type ItemHilo } from "@/lib/clientes/vista";
+import { useAprobaciones, useBorrarCharla, useCambiarEstado, useCharla, useCharlas, useEquipoBandeja, useFranjaPresupuesto, usePrefetchCharla } from "@/hooks/use-clientes-whatsapp";
+import { PLAZOS_INICIO, diaDe, telefonoLegible, type ItemHilo } from "@/lib/clientes/vista";
+import { cuantasNecesitan, leerVista, type Persona, type Quien, type Vista } from "@/lib/clientes/vistas-bandeja";
+import { enPestanaSeguimientos, type SeguimientoEnBandeja } from "@/lib/clientes/seguimiento/en-bandeja";
 
 // Comercial → WhatsApp de clientes (docs/sofia/crm-propuesta.md §7, etapa 0).
 //
@@ -35,35 +39,66 @@ import { PLAZOS_INICIO, diaDe, telefonoLegible, type Filtro, type ItemHilo } fro
 // JS 10/12) va en una barra fija arriba de la caja de respuesta, no en el medio del hilo, con el
 // detalle en un panel al costado (en la compu grande) o en una hoja. «Revisar charlas» (sólo
 // admin) es el auditor.
+//
+// Etapa 4 del rediseño (propuesta §2.1): la lista en cuatro vistas (lista-charlas.tsx), con la
+// vista en la dirección de la página (`?v=necesitan&c=…`) y el selector «Mías / Todo el equipo /
+// por persona». El número del título cuenta sólo «Te necesitan». El encabezado de la charla tiene
+// una sola acción principal («Tomar», «Pasar a Tomás» o ninguna si espera un OK) y el resto en el
+// menú «⋯»; «Cerrar» pasa a ser «Archivar», con Deshacer. Para escribir, primero se toma.
+
+const NADIE: Persona[] = [];
 
 function Bandeja() {
   const params = useSearchParams();
   const actual = params.get("c");
-  const [filtro, setFiltro] = useState<Filtro>("vos");
+  const vista = leerVista(params.get("v"));
   const ahora = useAhora();
   const [cerradas, setCerradas] = useState(60);
   const lista = useCharlas(cerradas);
   const yo = lista.data?.yo ?? "";
+  const yoPersona = useMemo<Persona>(() => ({ id: yo, nombre: lista.data?.yoNombre ?? "" }), [yo, lista.data?.yoNombre]);
+  const equipo = useEquipoBandeja(!!lista.data);
+  const personas = equipo.data?.personas ?? NADIE;
+  // El selector arranca según el rol (decisión 1: vendedoras «Mías», socios «Todo el equipo»).
+  const [quienElegido, setQuien] = useState<Quien | null>(null);
+  const quien: Quien = quienElegido ?? lista.data?.quienInicial ?? "mias";
+  // Al tocar una fila de «Para aprobar», en la compu se abren la charla y el detalle juntos.
+  const [detalleDe, setDetalleDe] = useState<string | null>(null);
 
-  // Cambiar de charla sólo cambia la URL en el navegador (replaceState, que Next sincroniza con
-  // useSearchParams): router.replace le pedía la página de nuevo al servidor en cada clic
-  // (JS, 25/11: tardaba en cambiar de charla).
-  const elegir = useCallback((id: string | null) => {
-    window.history.replaceState(null, "", id ? `/comercial/clientes?c=${id}` : "/comercial/clientes");
+  // Cambiar de charla o de vista sólo cambia la URL en el navegador (replaceState, que Next
+  // sincroniza con useSearchParams): router.replace le pedía la página de nuevo al servidor en
+  // cada clic (JS, 25/11: tardaba en cambiar de charla). La vista queda en la URL (?v=).
+  const ir = useCallback((v: Vista, c: string | null) => {
+    const q = new URLSearchParams({ v });
+    if (c) q.set("c", c);
+    window.history.replaceState(null, "", `/comercial/clientes?${q}`);
   }, []);
-  const volver = useCallback(() => elegir(null), [elegir]);
+  const elegir = useCallback<Elegir>((id, o) => {
+    setDetalleDe(o?.detalle ? id : null);
+    ir(vista, id);
+  }, [ir, vista]);
+  const volver = useCallback(() => ir(vista, null), [ir, vista]);
+  const cambiarVista = useCallback((v: Vista) => ir(v, actual), [ir, actual]);
   const prefetch = usePrefetchCharla();
 
-  // Las que nadie abrió, en el título de la pestaña (avisa aunque la pestaña esté en el fondo
-  // cuando vuelve a consultar).
-  const sinLeer = (lista.data?.charlas ?? []).reduce((n, c) => n + (c.estado !== "cerrada" ? c.sinLeer : 0), 0);
+  // El número del título de la pestaña cuenta sólo «Te necesitan» (avisa aunque la pestaña esté
+  // en el fondo cuando vuelve a consultar).
+  const seguimientos = lista.data?.seguimientos;
+  const enSeguimiento = useMemo(() => new Set((seguimientos ?? []).filter((c) => enPestanaSeguimientos(c.seguimiento)).map((c) => c.id)), [seguimientos]);
+  const necesitan = lista.data ? cuantasNecesitan(lista.data.charlas, { quien, yo: yoPersona, personas, enSeguimiento, ahora }) : 0;
   useEffect(() => {
     const antes = document.title;
-    document.title = sinLeer ? `(${sinLeer}) WhatsApp de clientes` : "WhatsApp de clientes";
+    document.title = necesitan ? `(${necesitan}) WhatsApp de clientes` : "WhatsApp de clientes";
     return () => {
       document.title = antes;
     };
-  }, [sinLeer]);
+  }, [necesitan]);
+
+  // El seguimiento de la charla abierta (para la franja «Seguimiento»), estable entre consultas
+  // para no volver a pintar el hilo cada 8 s.
+  const segActual = (seguimientos ?? []).find((c) => c.id === actual)?.seguimiento ?? null;
+  const segClave = segActual ? JSON.stringify(segActual) : null;
+  const seguimiento = useMemo(() => (segClave ? (JSON.parse(segClave) as SeguimientoEnBandeja) : null), [segClave]);
 
   const listaCharlas = lista.isLoading ? (
     <div className="flex h-full items-center justify-center"><Loader2 className="size-6 animate-spin text-muted-foreground" /></div>
@@ -74,10 +109,13 @@ function Bandeja() {
   ) : (
     <ListaCharlas
       charlas={lista.data?.charlas ?? []}
-      seguimientos={lista.data?.seguimientos ?? []}
-      yo={yo}
-      filtro={filtro}
-      onFiltro={setFiltro}
+      seguimientos={seguimientos ?? []}
+      yo={yoPersona}
+      personas={personas}
+      vista={vista}
+      onVista={cambiarVista}
+      quien={quien}
+      onQuien={setQuien}
       actual={actual}
       onElegir={elegir}
       onAsomar={prefetch}
@@ -85,6 +123,7 @@ function Bandeja() {
       totalCerradas={lista.data?.totalCerradas ?? 0}
       onMasCerradas={() => setCerradas((n) => n + 60)}
       cargandoMas={lista.isPlaceholderData}
+      puedeEditar={!!lista.data?.puedeEditar}
     />
   );
 
@@ -112,7 +151,7 @@ function Bandeja() {
 
       <section className={`${actual ? "flex" : "hidden lg:flex"} min-w-0 flex-1 flex-col`}>
         {actual ? (
-          <Charla key={actual} id={actual} ahora={ahora} onVolver={volver} />
+          <Charla key={actual} id={actual} ahora={ahora} onVolver={volver} seguimiento={seguimiento} abrirDetalle={detalleDe === actual} />
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-muted-foreground">
             <MessageCircle className="size-10 opacity-50" />
@@ -171,15 +210,24 @@ async function bajarArchivos(archivos: { url: string; nombre: string }[]) {
   }
 }
 
-// memo: cambiar de filtro o el refresco de la lista no vuelven a pintar el hilo entero.
-const Charla = memo(function Charla({ id, ahora, onVolver }: { id: string; ahora: number; onVolver: () => void }) {
+// memo: cambiar de vista o el refresco de la lista no vuelven a pintar el hilo entero.
+const Charla = memo(function Charla({ id, ahora, onVolver, seguimiento, abrirDetalle }: {
+  id: string;
+  ahora: number;
+  onVolver: () => void;
+  /** El seguimiento de Tomás de esta charla, si está en «Seguimientos» (etapa 4b). */
+  seguimiento: SeguimientoEnBandeja | null;
+  /** Se abrió desde «Para aprobar»: en la compu grande, con el detalle de la tarjeta al costado. */
+  abrirDetalle: boolean;
+}) {
   const detalle = useCharla(id);
   // Las tarjetas se piden junto con el hilo, no después de que se pinta (mismo pedido que
   // usa BarraDecision: react-query no lo repite).
-  useAprobaciones(id);
+  const aprobaciones = useAprobaciones(id);
   // El detalle de la tarjeta: en la compu grande, un panel al costado de la charla (la barra lo
-  // pone ahí por portal); si no, una hoja.
-  const [detalleAbierto, setDetalleAbierto] = useState(false);
+  // pone ahí por portal); si no, una hoja. Desde «Para aprobar», abierto de entrada (sólo en la
+  // compu grande: en el celular la hoja taparía la charla).
+  const [detalleAbierto, setDetalleAbierto] = useState(() => abrirDetalle && typeof window !== "undefined" && window.matchMedia("(min-width: 1280px)").matches);
   const [panelEl, setPanelEl] = useState<HTMLElement | null>(null);
   const modoPanel = useModoPanel();
   // «Tomarla igual» cuando la tiene otra persona: un renglón que queda hasta que se decide.
@@ -187,7 +235,7 @@ const Charla = memo(function Charla({ id, ahora, onVolver }: { id: string; ahora
   const cambiar = useCambiarEstado(id);
   const [cajaRef, contenidoRef] = useSeguirAbajo(id, cambiar.isPending);
   const d = detalle.data;
-  // «Devolver a Sofía»: se abre un renglón para dejarle una nota (opcional).
+  // «Pasar a Tomás» con una nota (opcional): un renglón para dejársela.
   const [devolviendo, setDevolviendo] = useState(false);
   const [nota, setNota] = useState("");
   // Borrar la charla (sólo admin, para pruebas): se confirma en un renglón, no con confirm().
@@ -201,38 +249,70 @@ const Charla = memo(function Charla({ id, ahora, onVolver }: { id: string; ahora
   const [asignando, setAsignando] = useState(false);
   // «Compartir link»: la página pública de la charla, por 30 días (JS, 16/11).
   const [compartiendo, setCompartiendo] = useState(false);
-  // «Cerrar» con algo para confirmar (una pregunta sin contestar, tarjetas que se vencen, un
+  // «Archivar» con algo para confirmar (una pregunta sin contestar, tarjetas que se vencen, un
   // WhatsApp de las 8): un renglón en el encabezado que queda hasta que se decide.
-  const [confirmarCierre, setConfirmarCierre] = useState<string | null>(null);
+  const [confirmarArchivo, setConfirmarArchivo] = useState<string | null>(null);
+  // «Datos» en el celular: la ficha corta (trabajo, para cuándo, pareja) se abre con el menú.
+  const [verDatos, setVerDatos] = useState(false);
+  // «Contestar» en una charla que no es tuya: la toma y después pone el foco en la caja.
+  const enfocar = useRef(false);
+  const cajaEl = useRef<HTMLDivElement>(null);
+  // «Cotizar con estos datos» también desde el menú «⋯» (la franja «Presupuesto» es su casa).
+  const franja = useFranjaPresupuesto(id);
+  const cotizador = useAbrirCotizador(id);
 
-  const accion = (a: "tomar" | "soltar" | "cerrar" | "devolver", forzar = false) =>
+  const c0 = d?.charla;
+  const mia0 = c0?.estado === "humano" && c0.asistente?.id === d?.yo;
+  useEffect(() => {
+    if (!mia0 || !enfocar.current) return;
+    enfocar.current = false;
+    cajaEl.current?.querySelector("textarea")?.focus();
+  }, [mia0]);
+
+  const accion = (a: "tomar" | "soltar" | "cerrar" | "devolver", forzar = false, o: { conNota?: boolean } = {}) => {
+    // Cómo estaba antes de archivar, para «Deshacer».
+    const antes = a === "cerrar" && c0 && c0.estado !== "cerrada" ? { estado: c0.estado, asistenteId: c0.asistente?.id ?? null, motivo: c0.motivo } : null;
     cambiar.mutate(
-      { accion: a, forzar, ...(a === "devolver" && nota.trim() ? { nota: nota.trim() } : {}) },
+      { accion: a, forzar, ...(a === "devolver" && o.conNota && nota.trim() ? { nota: nota.trim() } : {}) },
       {
         onSuccess: () => {
           if (a === "tomar") setConfirmarToma(null);
           if (a === "cerrar") {
-            setConfirmarCierre(null);
-            toast.success("Charla cerrada", { description: "Si el cliente vuelve a escribir, se reabre." });
+            setConfirmarArchivo(null);
+            toast.success("Archivada. Si el cliente escribe, vuelve.", {
+              duration: 8000,
+              action: antes
+                ? {
+                    label: "Deshacer",
+                    onClick: () =>
+                      cambiar.mutate(
+                        { accion: "desarchivar", antes },
+                        { onSuccess: () => toast.success("Listo: la charla volvió como estaba."), onError: (e) => toast.error(e.message) },
+                      ),
+                  }
+                : undefined,
+            });
           }
           if (a === "devolver") {
             setDevolviendo(false);
             setNota("");
-            toast.success("La charla volvió a Tomás", { description: "Sigue él. Si la tomás de nuevo, se calla." });
+            toast.success("La charla pasó a Tomás", { description: "La sigue él. Si la tomás de nuevo, se calla." });
           }
         },
         onError: (e) => {
+          enfocar.current = false;
           // La tiene otra persona: se pregunta antes de sacársela.
           if (a === "tomar" && e.status === 409 && e.message.startsWith("La tiene")) {
             setConfirmarToma(e.message);
           } else if (a === "cerrar" && e.status === 409 && e.codigo === "confirmar") {
             // Un WhatsApp esperando las 8 (JS, 09/12), una pregunta sin contestar o tarjetas que se
-            // vencen: se pregunta antes de cerrarla.
-            setConfirmarCierre(e.message);
+            // vencen: se pregunta antes de archivarla.
+            setConfirmarArchivo(e.message);
           } else toast.error(e.message);
         },
       },
     );
+  };
 
   if (detalle.isLoading) return <div className="flex flex-1 items-center justify-center"><Loader2 className="size-6 animate-spin text-muted-foreground" /></div>;
   if (detalle.error || !d) {
@@ -249,6 +329,8 @@ const Charla = memo(function Charla({ id, ahora, onVolver }: { id: string; ahora
   const mia = c.estado === "humano" && c.asistente?.id === d.yo;
   const deOtro = c.estado === "humano" && !!c.asistente && c.asistente.id !== d.yo;
   const paraBajar = archivosParaBajar(d.items);
+  // Espera un OK: la decisión está sólo en la barra de abajo (el encabezado no tiene acción principal).
+  const esperaOk = c.estado === "espera_ok" || (aprobaciones.data?.tarjetas ?? []).some((t) => t.estado === "pendiente");
 
   const copiar = () => {
     setCopiando(true);
@@ -266,6 +348,11 @@ const Charla = memo(function Charla({ id, ahora, onVolver }: { id: string; ahora
   };
 
   const puedeDevolver = !!d.iaActiva && d.puedeEditar && !deOtro && (c.estado === "humano" || c.estado === "derivada" || c.estado === "espera_ok");
+  // Una sola acción principal (§2.1): «Pasar a Tomás» si es tuya, «Tomar» si no tiene dueño (o es
+  // de otra persona, con confirmación) y ninguna si espera un OK.
+  const principal: "pasar" | "tomar" | null = !d.puedeEditar || esperaOk ? null : mia ? (puedeDevolver ? "pasar" : null) : "tomar";
+  const puedeCotizar = !!franja.data?.puedeCotizar && d.puedeEditar;
+  const ocupado = cambiar.isPending;
 
   return (
     <>
@@ -283,51 +370,60 @@ const Charla = memo(function Charla({ id, ahora, onVolver }: { id: string; ahora
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            {d.puedeEditar && (
-              <Button variant="outline" className="h-10 px-3" onClick={() => setCompartiendo((x) => !x)} title="Un link con la ficha, las fotos, los audios, los videos y la charla, por 30 días" aria-label="Compartir link">
-                <Link2 /> <span className="hidden xl:inline">Compartir link</span>
+            {principal === "pasar" && (
+              <Button className="h-10 gap-1.5 bg-hd-boton px-3 text-white hover:bg-hd-boton-hover" onClick={() => accion("devolver")} disabled={ocupado} title="Sale de «Te necesitan» y la sigue Tomás">
+                {ocupado ? <Loader2 className="animate-spin" /> : <Bot />} Pasar a Tomás
               </Button>
             )}
-            <Button variant="outline" className="h-10 px-3" onClick={copiar} disabled={copiando} title="Copia los datos, el servicio, los links de los archivos y la charla, para pegar en Slack" aria-label="Copiar para Slack">
-              {copiando ? <Loader2 className="animate-spin" /> : <Copy />} <span className="hidden xl:inline">Copiar para Slack</span>
-            </Button>
-            {paraBajar.length > 0 && (
-              <Button variant="outline" className="hidden h-10 px-3 sm:inline-flex" onClick={bajar} disabled={bajando} title={`Baja ${paraBajar.length === 1 ? "el archivo" : `los ${paraBajar.length} archivos`} de la charla, para arrastrarlos a Slack`} aria-label="Bajar los archivos">
-                {bajando ? <Loader2 className="animate-spin" /> : <Download />} <span className="hidden xl:inline">Bajar {paraBajar.length === 1 ? "archivo" : `${paraBajar.length} archivos`}</span>
+            {principal === "tomar" && (
+              <Button className="h-10 gap-1.5 bg-hd-boton px-3 text-white hover:bg-hd-boton-hover" onClick={() => accion("tomar")} disabled={ocupado} title="Te hace dueño de la charla">
+                {ocupado ? <Loader2 className="animate-spin" /> : <Hand />} Tomar
               </Button>
             )}
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<Button variant="outline" className="h-10 px-2.5" aria-label="Más acciones" />}>
+                <MoreHorizontal />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-60">
+                <DropdownMenuItem className="min-h-10 sm:hidden" onClick={() => setVerDatos((x) => !x)}><NotebookPen /> {verDatos ? "Ocultar los datos" : "Datos"}</DropdownMenuItem>
+                {d.puedeEditar && principal !== "tomar" && !mia && (
+                  <DropdownMenuItem className="min-h-10" onClick={() => accion("tomar")} disabled={ocupado}><Hand /> Tomar</DropdownMenuItem>
+                )}
+                {d.puedeEditar && (
+                  <DropdownMenuItem className="min-h-10" onClick={() => setAsignando((x) => !x)}><UserPlus /> Asignar</DropdownMenuItem>
+                )}
+                {puedeDevolver && principal !== "pasar" && (
+                  <DropdownMenuItem className="min-h-10" onClick={() => accion("devolver")} disabled={ocupado}><Bot /> Pasar a Tomás</DropdownMenuItem>
+                )}
+                {puedeDevolver && (
+                  <DropdownMenuItem className="min-h-10" onClick={() => setDevolviendo(true)}><Pencil /> Pasar a Tomás con una nota</DropdownMenuItem>
+                )}
+                {mia && d.puedeEditar && (
+                  <DropdownMenuItem className="min-h-10" onClick={() => accion("soltar")} disabled={ocupado}><Undo2 /> Soltar (queda sin tomar)</DropdownMenuItem>
+                )}
+                {puedeCotizar && (
+                  <DropdownMenuItem className="min-h-10" onClick={() => cotizador.abrir({ accion: "cotizar" })} disabled={cotizador.pendiente}><Calculator /> Cotizar con estos datos</DropdownMenuItem>
+                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem className="min-h-10" onClick={copiar} disabled={copiando}><Copy /> Copiar para Slack</DropdownMenuItem>
+                {d.puedeEditar && (
+                  <DropdownMenuItem className="min-h-10" onClick={() => setCompartiendo((x) => !x)}><Link2 /> Compartir link</DropdownMenuItem>
+                )}
+                {paraBajar.length > 0 && (
+                  <DropdownMenuItem className="min-h-10" onClick={bajar} disabled={bajando}><Download /> Bajar {paraBajar.length === 1 ? "el archivo" : `los ${paraBajar.length} archivos`}</DropdownMenuItem>
+                )}
+                {d.puedeEditar && c.estado !== "cerrada" && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem className="min-h-10" onClick={() => accion("cerrar")} disabled={ocupado}><Archive /> Archivar</DropdownMenuItem>
+                  </>
+                )}
+                {d.esAdmin && (
+                  <DropdownMenuItem className="min-h-10" variant="destructive" onClick={() => setBorrando((x) => !x)} disabled={borrar.isPending}><Trash2 /> Borrar la charla</DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
-          {d.puedeEditar && (
-            <div className="flex shrink-0 items-center gap-1.5">
-              {mia ? (
-                <Button variant="outline" className="h-10 px-3" onClick={() => accion("soltar")} disabled={cambiar.isPending} title="Queda sin tomar, para cualquiera" aria-label="Soltar la charla">
-                  <Undo2 /> <span className="hidden sm:inline">Soltar</span>
-                </Button>
-              ) : (
-                <Button variant="outline" className="h-10 px-3" onClick={() => accion("tomar")} disabled={cambiar.isPending} aria-label="Tomar la charla">
-                  <Hand /> Tomar
-                </Button>
-              )}
-              <Button variant="outline" className="h-10 px-3" onClick={() => setAsignando((x) => !x)} title="Pasarle la charla a alguien o cambiar la pareja" aria-label="Asignar">
-                <UserPlus /> <span className="hidden sm:inline">Asignar</span>
-              </Button>
-              {puedeDevolver && (
-                <Button variant="outline" className="h-10 px-3" onClick={() => setDevolviendo((x) => !x)} disabled={cambiar.isPending} title="Que siga Tomás" aria-label="Devolver a Tomás">
-                  <Bot /> <span className="hidden sm:inline">Devolver a Tomás</span>
-                </Button>
-              )}
-              {c.estado !== "cerrada" && (
-                <Button variant="outline" className="h-10 px-3" onClick={() => accion("cerrar")} disabled={cambiar.isPending} aria-label="Cerrar la charla">
-                  <Lock /> <span className="hidden sm:inline">Cerrar</span>
-                </Button>
-              )}
-              {d.esAdmin && (
-                <Button variant="outline" className="h-10 px-3 text-destructive" onClick={() => setBorrando((x) => !x)} disabled={borrar.isPending} title="Borrar la charla para probar de cero" aria-label="Borrar la charla">
-                  <Trash2 /> <span className="hidden sm:inline">Borrar</span>
-                </Button>
-              )}
-            </div>
-          )}
         </div>
         <div className="flex flex-wrap items-center gap-1.5 pt-1 pb-0.5 lg:pl-0">
           <PastillaGamaAlta segmento={c.segmento} />
@@ -335,23 +431,26 @@ const Charla = memo(function Charla({ id, ahora, onVolver }: { id: string; ahora
           <PastillaCanal canal={c.canal} />
           {c.estado !== "cerrada" && <PastillaInicio inicio={c.inicio} ahora={ahora} />}
           {c.estado !== "cerrada" && <PastillaVentana ultimoEntranteAt={c.ultimoEntranteAt} ahora={ahora} />}
+          {(copiando || bajando) && <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="Preparando" />}
         </div>
-        {c.tarea && (
-          <p className="truncate pb-0.5 text-[13px] text-muted-foreground" title={c.tarea}>
-            <span className="font-medium text-foreground">Trabajo:</span> {c.tarea}
-          </p>
-        )}
-        {c.inicio && (
-          <p className="truncate pb-0.5 text-[13px] text-muted-foreground" title={c.inicio.cuando}>
-            <span className="font-medium text-foreground">Arranca:</span> {c.inicio.cuando}{" "}
-            <span className="opacity-80">({PLAZOS_INICIO[c.inicio.plazo]}, dicho el {diaDe(c.inicio.at)})</span>
-          </p>
-        )}
-        {c.pareja && (
-          <p className="truncate pb-0.5 text-[13px] text-muted-foreground">
-            <span className="font-medium text-foreground">Pareja:</span> {textoPareja(c.pareja)}
-          </p>
-        )}
+        <div className={verDatos ? "" : "max-sm:hidden"}>
+          {c.tarea && (
+            <p className="truncate pb-0.5 text-[13px] text-muted-foreground" title={c.tarea}>
+              <span className="font-medium text-foreground">Trabajo:</span> {c.tarea}
+            </p>
+          )}
+          {c.inicio && (
+            <p className="truncate pb-0.5 text-[13px] text-muted-foreground" title={c.inicio.cuando}>
+              <span className="font-medium text-foreground">Arranca:</span> {c.inicio.cuando}{" "}
+              <span className="opacity-80">({PLAZOS_INICIO[c.inicio.plazo]}, dicho el {diaDe(c.inicio.at)})</span>
+            </p>
+          )}
+          {c.pareja && (
+            <p className="truncate pb-0.5 text-[13px] text-muted-foreground">
+              <span className="font-medium text-foreground">Pareja:</span> {textoPareja(c.pareja)}
+            </p>
+          )}
+        </div>
         {compartiendo && d.puedeEditar && <CompartirLink charlaId={c.id} onCerrar={() => setCompartiendo(false)} />}
         {asignando && d.puedeEditar && <AsignarCharla charla={c} yo={d.yo} onListo={() => setAsignando(false)} />}
         {textoACopiar !== null && (
@@ -395,19 +494,19 @@ const Charla = memo(function Charla({ id, ahora, onVolver }: { id: string; ahora
         {confirmarToma && d.puedeEditar && (
           <div className="flex flex-wrap items-center gap-2 pt-1.5 pb-1 text-[13.5px]" role="alert">
             <span className="min-w-0 flex-1 text-hd-ambar">{confirmarToma} Tomarla igual?</span>
-            <Button variant="outline" className="h-10" disabled={cambiar.isPending} onClick={() => accion("tomar", true)}>
-              {cambiar.isPending ? <Loader2 className="animate-spin" /> : <Hand />} Tomarla igual
+            <Button variant="outline" className="h-10" disabled={ocupado} onClick={() => accion("tomar", true)}>
+              {ocupado ? <Loader2 className="animate-spin" /> : <Hand />} Tomarla igual
             </Button>
             <Button type="button" variant="ghost" className="h-10" onClick={() => setConfirmarToma(null)}>Cancelar</Button>
           </div>
         )}
-        {confirmarCierre && d.puedeEditar && c.estado !== "cerrada" && (
+        {confirmarArchivo && d.puedeEditar && c.estado !== "cerrada" && (
           <div className="flex flex-wrap items-center gap-2 pt-1.5 pb-1 text-[13.5px]" role="alert">
-            <span className="min-w-0 flex-1 text-hd-ambar">{confirmarCierre} Cerrarla igual?</span>
-            <Button variant="outline" className="h-10" disabled={cambiar.isPending} onClick={() => accion("cerrar", true)}>
-              {cambiar.isPending ? <Loader2 className="animate-spin" /> : <Lock />} Cerrarla igual
+            <span className="min-w-0 flex-1 text-hd-ambar">{confirmarArchivo} Archivar igual?</span>
+            <Button variant="outline" className="h-10" disabled={ocupado} onClick={() => accion("cerrar", true)}>
+              {ocupado ? <Loader2 className="animate-spin" /> : <Archive />} Archivar igual
             </Button>
-            <Button type="button" variant="ghost" className="h-10" onClick={() => setConfirmarCierre(null)}>Cancelar</Button>
+            <Button type="button" variant="ghost" className="h-10" onClick={() => setConfirmarArchivo(null)}>Cancelar</Button>
           </div>
         )}
         {devolviendo && puedeDevolver && (
@@ -415,25 +514,27 @@ const Charla = memo(function Charla({ id, ahora, onVolver }: { id: string; ahora
             className="flex flex-wrap items-center gap-2 pt-1.5 pb-1"
             onSubmit={(e) => {
               e.preventDefault();
-              accion("devolver");
+              accion("devolver", false, { conNota: true });
             }}
           >
             <input
               value={nota}
               onChange={(e) => setNota(e.target.value)}
               maxLength={500}
+              autoFocus
               placeholder="Nota para Tomás (opcional): «ya le expliqué el permiso, que junte el CUIT»"
               aria-label="Nota para Tomás"
               className="h-10 min-w-0 flex-1 rounded-md border border-border bg-background px-3 text-[14px]"
             />
-            <Button type="submit" className="h-10" disabled={cambiar.isPending}>
-              {cambiar.isPending ? <Loader2 className="animate-spin" /> : <Bot />} Devolver
+            <Button type="submit" className="h-10" disabled={ocupado}>
+              {ocupado ? <Loader2 className="animate-spin" /> : <Bot />} Pasar a Tomás
             </Button>
             <Button type="button" variant="ghost" className="h-10" onClick={() => setDevolviendo(false)}>Cancelar</Button>
           </form>
         )}
       </header>
       <FranjaPresupuesto charlaId={c.id} puedeEditar={d.puedeEditar} />
+      {seguimiento && <FranjaSeguimiento charlaId={c.id} s={seguimiento} puedeEditar={d.puedeEditar} ahora={ahora} />}
 
       <div className="flex min-h-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
@@ -450,10 +551,34 @@ const Charla = memo(function Charla({ id, ahora, onVolver }: { id: string; ahora
       ) : deOtro ? (
         <div className="flex flex-wrap items-center justify-center gap-2 border-t border-border p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center text-[13.5px] text-muted-foreground">
           La tiene {c.asistente!.nombre}: la ves en sólo lectura.
-          <Button variant="outline" className="h-10" onClick={() => accion("tomar", true)} disabled={cambiar.isPending}>Tomarla igual</Button>
+          <Button variant="outline" className="h-10" onClick={() => accion("tomar", true)} disabled={ocupado}>Tomarla igual</Button>
+        </div>
+      ) : mia ? (
+        <div ref={cajaEl} className="contents">
+          <CajaRespuesta charla={c} yo={d.yo} ahora={ahora} numeroConfigurado={d.numeroConfigurado} />
         </div>
       ) : (
-        <CajaRespuesta charla={c} yo={d.yo} ahora={ahora} numeroConfigurado={d.numeroConfigurado} />
+        // La misma regla para escribir en todos los estados (§2.1): si no es tuya, primero se toma.
+        // Con una tarjeta pendiente, tomarla no la manda: sigue esperando el OK.
+        <div className="flex flex-wrap items-center justify-center gap-2 border-t border-border p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center text-[13.5px] text-muted-foreground">
+          {c.estado === "bot"
+            ? "La atiende Tomás. Para escribirle, tomala: Tomás se calla."
+            : c.estado === "cerrada"
+              ? "Está archivada. Para escribirle, tomala."
+              : esperaOk
+                ? "Nadie la tomó todavía. Tomala para contestar: la tarjeta sigue esperando tu OK."
+                : "Nadie la tomó todavía. Tomala para contestar."}
+          <Button
+            className="h-10 gap-1.5"
+            disabled={ocupado}
+            onClick={() => {
+              enfocar.current = true;
+              accion("tomar");
+            }}
+          >
+            {ocupado ? <Loader2 className="animate-spin" /> : <Hand />} Contestar
+          </Button>
+        </div>
       )}
       </div>
       {detalleAbierto && modoPanel === "costado" && (

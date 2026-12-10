@@ -11,7 +11,7 @@
 // El servidor no cambia sus garantías: el candado, el recálculo al aprobar y la ventana de 24 h.
 
 import { duracion, ventana } from "./ventana.ts";
-import { tarjetaAtrasada, type ItemHilo } from "./vista.ts";
+import { esAcuse, tarjetaAtrasada, type ItemHilo } from "./vista.ts";
 import type { CorreccionAlquilerPedida, CorreccionPedida, TarjetaAprobacion } from "./vista-aprobacion.ts";
 
 // ── Qué va en la barra ──────────────────────────────────────────────────────────────────
@@ -72,14 +72,8 @@ export function ultimoDelCliente(items: ItemHilo[]): MensajeCliente | null {
   return u ? { texto: textoDeMensaje(u), momento: u.momento } : null;
 }
 
-/**
- * «ok», «gracias», «dale», «Ok, gracias!», «👍🏻»: un acuse no cambia lo que hay que mandar. Puede
- * ser una sola palabra o varias seguidas, con comas, puntos o signos.
- */
-const ACUSE = /^(?:(?:ok(?:a|ey|is)?|dale|gracias|muchas|mil|genial|perfecto|bueno|buenisimo|buenísimo|listo|joya|👍|🙏|👌)[\u{1F3FB}-\u{1F3FF}\uFE0F]*[\s.,;!¡]*)+$/iu;
-
 /** Un acuse o un sticker: no cuenta como «escribió después». */
-const esAcuse = (it: ItemHilo) => it.tipo === "sticker" || (it.tipo === "text" && ACUSE.test((it.texto ?? "").trim()));
+const esAcuseDe = (it: ItemHilo) => it.tipo === "sticker" || (it.tipo === "text" && esAcuse(it.texto));
 
 /**
  * Si el cliente escribió DESPUÉS de que Tomás armó la tarjeta (sin contar un «ok» o «gracias»),
@@ -89,7 +83,7 @@ const esAcuse = (it: ItemHilo) => it.tipo === "sticker" || (it.tipo === "text" &
 export function escribioDespues(items: ItemHilo[], creada: string): MensajeCliente | null {
   const desde = Date.parse(creada);
   if (!Number.isFinite(desde)) return null;
-  const despues = entrantes(items).filter((it) => Date.parse(it.momento) > desde && !esAcuse(it));
+  const despues = entrantes(items).filter((it) => Date.parse(it.momento) > desde && !esAcuseDe(it));
   const u = despues.at(-1);
   return u ? { texto: textoDeMensaje(u), momento: u.momento } : null;
 }

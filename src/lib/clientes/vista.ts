@@ -126,6 +126,30 @@ export type CharlaListada = {
    * A las 24 h pasa a «Atrasada» (tarjetaAtrasada). null si no tiene ninguna pendiente.
    */
   okDesde?: string | null;
+  /**
+   * La tarjeta pendiente más vieja, para la fila de «Para aprobar» (rediseño de Comercial, etapa 4):
+   * número, tipo, el monto que propuso el motor y cuántas esperan. null si no hay.
+   */
+  tarjeta?: TarjetaEnLista | null;
+  /** El trabajo que anotó Tomás (de la ficha): «alquiler_simple» lleva su pastilla y su filtro (decisión 4). */
+  trabajo?: "bandeja" | "alquiler_simple" | "fachada" | "otro" | null;
+  /** La última propuesta (S0) que salió por la charla, si se sabe: la etapa «Propuesta enviada» de «Todo». */
+  propuesta?: string | null;
+  /** Una consulta por mail o por la web con el WhatsApp esperando las 8 (pastilla «WhatsApp a las 8:00»). */
+  programado?: boolean;
+};
+
+/** La tarjeta que espera un OK, como la muestra la lista. */
+export type TarjetaEnLista = {
+  numero: number;
+  tipo: "precio" | "tecnico" | "traspaso" | "texto_bloqueado";
+  /** facil: bandeja fácil · simple: alquiler simple · tecnico: asignación. */
+  carril: string | null;
+  /** Neto, sin IVA. null si no tiene precio. */
+  monto: number | null;
+  resumen: string | null;
+  /** Cuántas esperan el OK en la charla. */
+  cuantas: number;
 };
 
 export type AdjuntoVista =
@@ -161,6 +185,13 @@ export type ItemHilo = {
 
 export type ListaCharlas = {
   yo: string;
+  /** Mi nombre de pila (para «Mías»: las parejas se guardan por nombre). */
+  yoNombre?: string;
+  /**
+   * Con qué selector arranca la bandeja (decisión 1 de JS, 10/12): las vendedoras «Mías» y los
+   * socios (y los admin) «Todo el equipo».
+   */
+  quienInicial?: "mias" | "equipo";
   puedeEditar: boolean;
   /** Sofía prendida (clientes_ia_activa = 1). */
   iaActiva?: boolean;
@@ -192,23 +223,43 @@ export type DetalleCharla = {
 
 export type Tono = "gris" | "ambar" | "coral" | "rojo";
 
-/** La pastilla de cada estado (crm-propuesta.md §7). «derivada» es «Sin tomar», con el motivo si lo hay. */
+/**
+ * La pastilla de cada estado (crm-propuesta.md §7; rediseño de Comercial §2.1: un nombre por cosa).
+ * «bot» es «Con Tomás»; «derivada» es lo que Tomás pasó a una persona y nadie tomó («Para una
+ * persona · sin tomar», en ámbar, o «Sin tomar · motivo»); «cerrada» es «Archivada».
+ */
 export function pastilla(c: Pick<CharlaListada, "estado" | "motivo" | "asistente">, yo: string): { texto: string; tono: Tono } {
   switch (c.estado) {
     case "bot":
-      return { texto: "Atiende Tomás (IA)", tono: "gris" };
+      return { texto: "Con Tomás", tono: "gris" };
     case "espera_ok":
       return { texto: c.motivo ? `Espera tu OK · ${c.motivo}` : "Espera tu OK", tono: "ambar" };
     case "humano":
       if (!c.asistente) return { texto: "Tomada", tono: "coral" };
       return { texto: c.asistente.id === yo ? "La tenés vos" : `La tiene ${c.asistente.nombre}`, tono: "coral" };
     case "derivada":
-      return { texto: c.motivo ? `Sin tomar · ${c.motivo}` : "Sin tomar", tono: "rojo" };
+      return { texto: c.motivo ? `Sin tomar · ${c.motivo}` : "Para una persona · sin tomar", tono: "ambar" };
     case "cerrada":
-      return { texto: "Cerrada", tono: "gris" };
+      return { texto: "Archivada", tono: "gris" };
   }
 }
 
+/**
+ * «ok», «gracias», «dale», «Ok, gracias!», «👍🏻»: un acuse. No cambia lo que hay que mandar (la
+ * barra de decisión) ni cuenta como «le debemos respuesta» (la bandeja). Puede ser una sola
+ * palabra o varias seguidas, con comas, puntos o signos.
+ */
+const ACUSE = /^(?:(?:ok(?:a|ey|is)?|dale|gracias|muchas|mil|genial|perfecto|bueno|buenisimo|buenísimo|listo|joya|👍|🙏|👌)[\u{1F3FB}-\u{1F3FF}\uFE0F]*[\s.,;!¡]*)+$/iu;
+
+export function esAcuse(texto: string | null | undefined): boolean {
+  return ACUSE.test((texto ?? "").trim());
+}
+
+/**
+ * Los filtros de la lista de antes («Para vos», «Todas», «Seguimientos», «Cerradas»). Desde la
+ * etapa 4 del rediseño la pantalla usa las cuatro vistas de vistas-bandeja.ts; `filtrar` queda
+ * por quien la use desde afuera y por sus tests.
+ */
 export type Filtro = "vos" | "todas" | "seguimientos" | "cerradas";
 
 /** Gama alta y esperando a una persona (sin tomar o esperando un OK): va arriba de la lista. */

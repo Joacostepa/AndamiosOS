@@ -3,7 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  accionAgendada, descartarSinHilo, deQuePropuesta, gruposSeguimiento, lineaSeguimiento, obraDelTexto, proximoDelAviso, seguimientoEnBandeja,
+  accionAgendada, agendadoPorLead, decisionDePersona, descartarSinHilo, deQuePropuesta, EVENTO_SEGUIMIENTO, gruposSeguimiento, lineaSalteo, lineaSeguimiento, obraDelTexto,
+  proximoDelAviso, resumenCorrida, seguimientoEnBandeja, ultimaCorreccion, ultimoSalteo,
   type CharlaParaSeguimiento, type FilaDespues, type FilaSeguimientoHilo, type SeguimientoEnBandeja,
 } from "./en-bandeja.ts";
 
@@ -174,4 +175,75 @@ test("revisión 1b: el intento que guardó la corrida manda sobre la estimación
   assert.equal(r?.intento, 3);
   const sinGuardar = seguimientoEnBandeja({ charla: charla({ ultimoEntranteAt: hace(0, 20) }), seguimientos: [seg(hace(15)), seg(hace(1))], despues: [cli(hace(0, 20), "👍", { tipo: "reaction" })], ahora });
   assert.equal(sinGuardar?.intento, 1);
+});
+
+// ── Etapa 4b: lo que guarda la charla (avisos del hilo) ──────────────────────────────────
+
+test("4b: los avisos de una persona se leen de vuelta (pausa, reanudar, no seguir, retomar, fecha, mandar ya)", () => {
+  const e = (h: number, texto: string) => ({ momento: hace(0, h), texto });
+  assert.deepEqual(decisionDePersona([e(3, EVENTO_SEGUIMIENTO.pausa("Rocío"))]).pausa?.nombre, "Rocío");
+  assert.equal(decisionDePersona([e(3, EVENTO_SEGUIMIENTO.pausa("Rocío")), e(2, EVENTO_SEGUIMIENTO.reanudar("Rocío"))]).pausa, null);
+  assert.equal(decisionDePersona([e(3, EVENTO_SEGUIMIENTO.pausa("Rocío")), e(2, EVENTO_SEGUIMIENTO.fecha("Tamara", "2026-12-22"))]).pausa, null, "cambiar la fecha la saca de la pausa");
+  assert.equal(decisionDePersona([e(3, EVENTO_SEGUIMIENTO.noSeguir("Sandra"))]).noSeguir?.nombre, "Sandra");
+  assert.equal(decisionDePersona([e(3, EVENTO_SEGUIMIENTO.noSeguir("Sandra")), e(1, EVENTO_SEGUIMIENTO.retomar("Sandra"))]).noSeguir, null);
+  assert.equal(decisionDePersona([e(1, EVENTO_SEGUIMIENTO.reanudar("Rocío")), e(3, EVENTO_SEGUIMIENTO.pausa("Rocío"))]).pausa, null, "se leen en orden, aunque vengan desordenados");
+  assert.equal(decisionDePersona([e(3, EVENTO_SEGUIMIENTO.pausa("Rocío")), e(1, EVENTO_SEGUIMIENTO.mandarYa("Rocío"))]).pausa, null);
+});
+
+test("4b: el salteo de la corrida queda en la charla, con el motivo y el próximo contacto", () => {
+  const texto = EVENTO_SEGUIMIENTO.salteo("el cliente pidió que le escriban después del 20.", "2026-12-21");
+  assert.equal(texto, "Tomás no le escribió hoy el seguimiento: el cliente pidió que le escriban después del 20. Próximo contacto: 21/12.");
+  assert.deepEqual(ultimoSalteo([{ momento: hace(0, 1), texto }]), { fecha: "2026-12-10", motivo: "el cliente pidió que le escriban después del 20" });
+  assert.equal(proximoDelAviso(texto, "2026-12-10"), "2026-12-21");
+  const s = seg(hace(7), { fecha: "2026-12-03" });
+  const r = seguimientoEnBandeja({ charla: charla({ estado: "bot" }), seguimientos: [s], despues: [evento(hace(0, 1), texto)], ahora });
+  assert.equal(r?.grupo, "esperando");
+  assert.equal(r?.proximo, "2026-12-21");
+  assert.equal(lineaSalteo(r!, "2026-12-10"), "hoy no se le escribió: el cliente pidió que le escriban después del 20");
+  assert.deepEqual(resumenCorrida([{ seguimiento: r }, { seguimiento: { ...r!, grupo: "hoy", salteo: null } }], "2026-12-10"), { mandados: 1, salteados: 1 });
+  assert.equal(resumenCorrida([], "2026-12-10"), null);
+});
+
+test("4b: pausado o «no seguir» se ve en la fila; cambiar la fecha mueve el próximo", () => {
+  const s = seg(hace(3), { fecha: "2026-12-07", leads: [9001] });
+  const pausado = seguimientoEnBandeja({ charla: charla({ estado: "bot" }), seguimientos: [s], despues: [evento(hace(1), EVENTO_SEGUIMIENTO.pausa("Rocío"))], ahora });
+  assert.equal(pausado?.pausa?.nombre, "Rocío");
+  assert.deepEqual(pausado?.leads, [9001]);
+  assert.equal(lineaSeguimiento(pausado!), "en pausa (la pausó Rocío)");
+  const noSigue = seguimientoEnBandeja({ charla: charla({ estado: "bot" }), seguimientos: [s], despues: [evento(hace(1), EVENTO_SEGUIMIENTO.noSeguir("Sandra"))], ahora });
+  assert.equal(lineaSeguimiento(noSigue!), "Tomás ya no la sigue (lo decidió Sandra)");
+  const otraFecha = seguimientoEnBandeja({
+    charla: charla({ estado: "bot" }),
+    seguimientos: [s],
+    despues: [evento(hace(3, -0.01), "Tomás le hizo el seguimiento de la propuesta (Odoo 9001). Próximo contacto: 14/12."), evento(hace(1), EVENTO_SEGUIMIENTO.fecha("Rocío", "2026-12-22"))],
+    ahora,
+  });
+  assert.equal(otraFecha?.proximo, "2026-12-22");
+});
+
+test("4b: «No es así» deshace lo que marcó Tomás y la charla vuelve a «Esperando respuesta»", () => {
+  const s = seg(hace(2), { leads: [9001], agendado: { "9001": { resultado: "eligio_a_otro", competidor: "Andamios Sur" } } });
+  const despues = [cli(hace(1), "lo hicimos con otra empresa")];
+  const antes = seguimientoEnBandeja({ charla: charla({ estado: "bot", ultimoEntranteAt: hace(1) }), seguimientos: [s], despues, ahora });
+  assert.equal(antes?.grupo, "contestaron");
+  assert.equal(antes?.puedeDeshacer, true);
+  const texto = EVENTO_SEGUIMIENTO.noEsAsi("Rocío", "Perdida: eligió a Andamios Sur (lo marcó Tomás)", "2026-12-17");
+  assert.deepEqual(ultimaCorreccion([{ momento: hace(0, 1), texto }])?.que, "Perdida: eligió a Andamios Sur lo marcó Tomás");
+  const despuesDe = seguimientoEnBandeja({ charla: charla({ estado: "bot", ultimoEntranteAt: hace(1) }), seguimientos: [s], despues: [...despues, evento(hace(0, 1), texto)], ahora });
+  assert.equal(despuesDe?.grupo, "esperando");
+  assert.equal(despuesDe?.corregido?.nombre, "Rocío");
+  assert.equal(despuesDe?.proximo, "2026-12-17");
+  assert.equal(lineaSeguimiento(despuesDe!), "corregido por Rocío: sigue el seguimiento · próximo 17/12");
+  assert.deepEqual(agendadoPorLead(s.agendado), [{ leadId: 9001, resultado: "eligio_a_otro", fecha: null }]);
+  assert.deepEqual(agendadoPorLead({ x: { resultado: "no_sigue" } }), []);
+});
+
+test("4b: si Tomás sólo contestó, no hay nada que deshacer", () => {
+  const r = seguimientoEnBandeja({
+    charla: charla({ estado: "bot", ultimoEntranteAt: hace(0, 2) }),
+    seguimientos: [seg(hace(1))],
+    despues: [cli(hace(0, 2), "cuánto sale la gestoría?"), tomas(hace(0, 1.9), "Te lo confirma una persona del equipo")],
+    ahora,
+  });
+  assert.equal(r?.puedeDeshacer, false);
 });

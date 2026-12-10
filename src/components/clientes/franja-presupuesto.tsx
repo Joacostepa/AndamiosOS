@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 
 const ESTADO_TEXTO = { en_curso: "borrador", en_odoo: "guardado, sin mandar", enviado: "enviada", descartado: "descartado" } as const;
 
-function useAbrirCotizador(charlaId: string) {
+export function useAbrirCotizador(charlaId: string) {
   const router = useRouter();
   const pedir = usePresupuestoCharla(charlaId);
   const abrir = (b: PedidoPresupuesto, exito?: string) =>

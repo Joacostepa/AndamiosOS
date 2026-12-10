@@ -6,7 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { nivelEn, type Acceso } from "@/lib/auth/acceso";
 import { crearAlertas } from "@/lib/alertas/servicio";
 import { avisarPush } from "./push";
-import { leerInicio, tituloCharla, type AdjuntoVista, type CharlaListada, type EstadoCharla, type ItemHilo } from "./vista";
+import { leerInicio, tituloCharla, type AdjuntoVista, type CharlaListada, type EstadoCharla, type ItemHilo, type TarjetaEnLista } from "./vista";
 import { anotarEvento } from "./webhook";
 import { coincide, digitosDe, limpiarBusqueda, normalizar, patronFlexible, recorte } from "./busqueda";
 import { PLANTILLAS_SEGUIMIENTO } from "./seguimiento/reglas";
@@ -25,7 +25,7 @@ const ITEMS_EN_DETALLE = 400;
 // Los dos últimos salen de la ficha (sin columna nueva): gama alta y qué trabajo va a hacer el
 // cliente. Un solo literal: así el cliente de Supabase entiende el select.
 const COLUMNAS_CHARLA =
-  "id, telefono, nombre_perfil, estado, motivo, asistente_id, ultimo_mensaje_at, ultimo_entrante_at, ultimo_resumen, sin_leer, opt_out, created_at, segmento:ficha->>segmento, tarea:ficha->>tarea, pareja_tecnico, pareja_asistente, inicio:ficha->inicio, origen, ficha_contacto:ficha->>contacto, ficha_nombre:ficha->>nombre";
+  "id, telefono, nombre_perfil, estado, motivo, asistente_id, ultimo_mensaje_at, ultimo_entrante_at, ultimo_resumen, sin_leer, opt_out, created_at, segmento:ficha->>segmento, tarea:ficha->>tarea, pareja_tecnico, pareja_asistente, inicio:ficha->inicio, origen, ficha_contacto:ficha->>contacto, ficha_nombre:ficha->>nombre, trabajo:ficha->>trabajo";
 
 type FilaCharla = {
   id: string;
@@ -48,6 +48,7 @@ type FilaCharla = {
   origen: string | null;
   ficha_contacto: string | null;
   ficha_nombre: string | null;
+  trabajo: string | null;
 };
 
 /** id → nombre de pila (y apellido si hay dos con el mismo nombre). */
@@ -80,8 +81,11 @@ function aCharla(f: FilaCharla, nombres: Map<string, string>): CharlaListada {
     pareja: f.pareja_tecnico || f.pareja_asistente ? { tecnico: f.pareja_tecnico, asistente: f.pareja_asistente } : null,
     inicio: leerInicio(f.inicio),
     canal: f.origen === "mail" || f.origen === "web" ? f.origen : null,
+    trabajo: TRABAJOS.has(f.trabajo ?? "") ? (f.trabajo as CharlaListada["trabajo"]) : null,
   };
 }
+
+const TRABAJOS = new Set(["bandeja", "alquiler_simple", "fachada", "otro"]);
 
 /**
  * Las abiertas, todas, y las últimas `cuantasCerradas` cerradas, con cuántas cerradas hay en
@@ -96,30 +100,100 @@ export async function listarCharlas(db: SupabaseClient, cuantasCerradas = CERRAD
   if (abiertas.error) throw new Error(abiertas.error.message);
   if (cerradas.error) throw new Error(cerradas.error.message);
   const filas = [...(abiertas.data ?? []), ...(cerradas.data ?? [])] as FilaCharla[];
-  const [nombres, okDesde] = await Promise.all([nombresDe(db, filas.map((f) => f.asistente_id)), tarjetasPendientesDesde(db)]);
+  // Lo de la fila que no está en la charla (rediseño de Comercial, etapa 4): las tarjetas que
+  // esperan un OK, la última propuesta que salió y los WhatsApp de las 8. Si una lectura falla, la
+  // lista sigue sin eso.
+  const [nombres, pendientes, propuestas, programadas] = await Promise.all([
+    nombresDe(db, filas.map((f) => f.asistente_id)),
+    tarjetasPendientes(db),
+    propuestasEnviadas(db),
+    mailsProgramados(db),
+  ]);
   return {
-    charlas: filas.map((f) => ({ ...aCharla(f, nombres), okDesde: f.estado === "cerrada" ? null : okDesde.get(f.id) ?? null })),
+    charlas: filas.map((f) => {
+      const p = f.estado === "cerrada" ? null : pendientes.get(f.id) ?? null;
+      return { ...aCharla(f, nombres), okDesde: p?.desde ?? null, tarjeta: p?.tarjeta ?? null, propuesta: propuestas.get(f.id) ?? null, programado: programadas.has(f.id) };
+    }),
     totalCerradas: cerradas.count ?? cerradas.data?.length ?? 0,
   };
 }
 
 /**
- * Desde cuándo espera un OK cada charla: la tarjeta pendiente más vieja (rediseño de Comercial,
- * etapa 3: a las 24 h pasa a «Atrasada» y sube). Si la lectura falla, la lista sigue sin eso.
+ * Las tarjetas que esperan un OK, por charla: desde cuándo (la más vieja: a las 24 h pasa a
+ * «Atrasada», etapa 3) y cuál es, para la fila de «Para aprobar» (etapa 4). Si la lectura falla,
+ * la lista sigue sin eso.
  */
-async function tarjetasPendientesDesde(db: SupabaseClient): Promise<Map<string, string>> {
+async function tarjetasPendientes(db: SupabaseClient): Promise<Map<string, { desde: string; tarjeta: TarjetaEnLista }>> {
   const { data, error } = await db
     .from("cli_aprobaciones")
-    .select("conversacion_id, created_at")
+    .select("conversacion_id, created_at, numero, tipo, carril, monto_propuesto, resumen")
     .eq("estado", "pendiente")
     .order("created_at", { ascending: true })
     .limit(500);
-  const desde = new Map<string, string>();
-  if (error) return desde;
-  for (const f of (data ?? []) as { conversacion_id: string; created_at: string }[]) {
-    if (!desde.has(f.conversacion_id)) desde.set(f.conversacion_id, f.created_at);
+  const porCharla = new Map<string, { desde: string; tarjeta: TarjetaEnLista }>();
+  if (error) return porCharla;
+  type F = { conversacion_id: string; created_at: string; numero: number | string; tipo: TarjetaEnLista["tipo"]; carril: string | null; monto_propuesto: number | string | null; resumen: string | null };
+  for (const f of (data ?? []) as F[]) {
+    const ya = porCharla.get(f.conversacion_id);
+    if (ya) {
+      ya.tarjeta.cuantas++;
+      continue;
+    }
+    const monto = f.monto_propuesto === null ? null : Number(f.monto_propuesto);
+    porCharla.set(f.conversacion_id, {
+      desde: f.created_at,
+      tarjeta: { numero: Number(f.numero), tipo: f.tipo, carril: f.carril, monto: monto !== null && Number.isFinite(monto) ? monto : null, resumen: f.resumen?.trim() || null, cuantas: 1 },
+    });
   }
-  return desde;
+  return porCharla;
+}
+
+/** Lo que se lee para la fila y cambia poco: se guarda un minuto (la lista consulta cada 8 s). */
+const MEMORIA_MS = 60_000;
+let memoriaPropuestas: { at: number; valor: Map<string, string> } | null = null;
+
+/**
+ * La última propuesta (S0) que salió por cada charla, para la etapa «Propuesta enviada» de «Todo»:
+ * el PDF de la propuesta (con plantilla o dentro de la ventana) y las tarjetas que se aprobaron.
+ * Las que salieron desde el celular de alguien no se ven. Si falla, sin eso.
+ */
+async function propuestasEnviadas(db: SupabaseClient): Promise<Map<string, string>> {
+  if (memoriaPropuestas && Date.now() - memoriaPropuestas.at < MEMORIA_MS) return memoriaPropuestas.valor;
+  const [pdfs, tarjetas] = await Promise.all([
+    db.from("cli_hilo")
+      .select("conversacion_id, nombre:adjunto->>nombre, momento")
+      .eq("direccion", "saliente")
+      .eq("tipo", "document")
+      .neq("estado", "error")
+      .ilike("adjunto->>nombre", "Propuesta %")
+      .order("momento", { ascending: false })
+      .limit(2000),
+    db.from("cli_aprobaciones")
+      .select("conversacion_id, odoo_venta_nombre, decidido_at")
+      .not("odoo_venta_nombre", "is", null)
+      .in("estado", ["aprobada", "corregida", "falta_plantilla"])
+      .order("decidido_at", { ascending: false })
+      .limit(2000),
+  ]);
+  const ultima = new Map<string, { s0: string; momento: string }>();
+  const anotar = (id: string, texto: string | null, momento: string | null) => {
+    const s0 = texto?.match(/\bS\d{4,6}\b/)?.[0];
+    if (!s0) return;
+    const ya = ultima.get(id);
+    if (!ya || (momento ?? "") > ya.momento) ultima.set(id, { s0, momento: momento ?? "" });
+  };
+  if (!pdfs.error) for (const f of (pdfs.data ?? []) as { conversacion_id: string; nombre: string | null; momento: string }[]) anotar(f.conversacion_id, f.nombre, f.momento);
+  if (!tarjetas.error) for (const f of (tarjetas.data ?? []) as { conversacion_id: string; odoo_venta_nombre: string; decidido_at: string | null }[]) anotar(f.conversacion_id, f.odoo_venta_nombre, f.decidido_at);
+  const valor = new Map([...ultima].map(([id, x]) => [id, x.s0]));
+  if (!pdfs.error && !tarjetas.error) memoriaPropuestas = { at: Date.now(), valor };
+  return valor;
+}
+
+/** Las charlas con un WhatsApp esperando las 8 (una consulta por mail o por la web). Si falla, ninguna. */
+async function mailsProgramados(db: SupabaseClient): Promise<Set<string>> {
+  const { data, error } = await db.from("cli_mails").select("conversacion_id").eq("estado", "espera_8").not("conversacion_id", "is", null).limit(500);
+  if (error) return new Set();
+  return new Set(((data ?? []) as { conversacion_id: string }[]).map((f) => f.conversacion_id));
 }
 
 type FilaSeguimiento = FilaSeguimientoHilo & { conversacion_id: string };
@@ -144,7 +218,7 @@ export async function listarSeguimientos(db: SupabaseClient, ahora: Date = new D
   const desde = new Date(ahora.getTime() - DIAS_EN_SEGUIMIENTOS * 86_400_000).toISOString();
   const { data, error } = await db
     .from("cli_hilo")
-    .select("conversacion_id, momento, texto, fecha:adjunto->>fecha, propuestas:adjunto->propuestas, obra:adjunto->>obra, agendado:adjunto->agendado, intento:adjunto->>intento")
+    .select("conversacion_id, momento, texto, fecha:adjunto->>fecha, propuestas:adjunto->propuestas, obra:adjunto->>obra, agendado:adjunto->agendado, intento:adjunto->>intento, leads:adjunto->leads")
     .eq("autor", "plantilla")
     .eq("direccion", "saliente")
     .neq("estado", "error")
@@ -541,6 +615,60 @@ export async function cambiarEstado(
     vencidas = (v ?? []) as { numero: number }[];
   }
   await anotarEvento(db, charla.id, eventoAlCerrar(yo.nombre, vencidas.map((v) => Number(v.numero)).sort((a, b) => a - b)), yo.id);
+  return null;
+}
+
+/** Cuánto dura «Deshacer» después de archivar (la pantalla lo ofrece unos 8 s; el servidor da margen). */
+export const DESHACER_ARCHIVO_MS = 2 * 60_000;
+
+/** Cómo estaba la charla antes de archivarla (lo manda la pantalla, que la tenía a la vista). */
+export type AntesDeArchivar = { estado: Exclude<EstadoCharla, "cerrada">; asistenteId: string | null; motivo: string | null };
+
+/**
+ * «Deshacer» después de archivar (rediseño de Comercial, etapa 4: «Archivada. Si el cliente
+ * escribe, vuelve», con Deshacer unos segundos). La charla vuelve como estaba y las tarjetas que
+ * se vencieron al archivarla vuelven a esperar el OK (son las que se vencieron en el mismo
+ * momento: `decidido_at` = `cerrada_at`). Sólo quien la archivó y dentro de DESHACER_ARCHIVO_MS.
+ * Devuelve null si se pudo o el motivo si no.
+ */
+export async function desarchivar(db: SupabaseClient, id: string, yo: { id: string; nombre: string }, antes: AntesDeArchivar): Promise<string | null> {
+  const { data: c, error: eC } = await db.from("cli_conversaciones").select("estado, cerrada_at, cerrada_por").eq("id", id).maybeSingle();
+  if (eC) throw new Error(eC.message);
+  if (!c || c.estado !== "cerrada") return "Ya no está archivada: el cliente escribió o alguien la abrió.";
+  if (c.cerrada_por !== yo.id) return "La archivó otra persona: tomala si la querés seguir.";
+  if (!c.cerrada_at || Date.now() - Date.parse(c.cerrada_at as string) > DESHACER_ARCHIVO_MS) return "Ya pasó el momento de deshacer: tomala si la querés seguir.";
+  const ahora = new Date().toISOString();
+  const { data, error } = await db
+    .from("cli_conversaciones")
+    .update({
+      estado: antes.estado,
+      asistente_id: antes.asistenteId,
+      motivo: antes.motivo,
+      cerrada_at: null,
+      cerrada_por: null,
+      updated_at: ahora,
+    })
+    .eq("id", id)
+    .eq("estado", "cerrada")
+    .eq("cerrada_at", c.cerrada_at)
+    .select("id");
+  if (error) {
+    if (error.code === "23505") return "El cliente ya tiene otra charla abierta: seguí en esa.";
+    throw new Error(error.message);
+  }
+  if (!data?.length) return "Alguien la cambió recién. Volvé a mirar.";
+  // Las tarjetas que venció este archivo (mismo momento y misma persona) vuelven a esperar.
+  const { data: vueltas, error: eT } = await db
+    .from("cli_aprobaciones")
+    .update({ estado: "pendiente", decidido_por: null, decidido_at: null, updated_at: ahora })
+    .eq("conversacion_id", id)
+    .eq("estado", "vencida")
+    .eq("decidido_por", yo.id)
+    .eq("decidido_at", c.cerrada_at)
+    .select("numero");
+  if (eT) console.error("[clientes] devolver las tarjetas al deshacer el archivo", eT);
+  const numeros = ((vueltas ?? []) as { numero: number }[]).map((v) => `#${v.numero}`);
+  await anotarEvento(db, id, `${yo.nombre} deshizo el archivo: la charla vuelve como estaba.${numeros.length ? ` ${numeros.length === 1 ? "La tarjeta" : "Las tarjetas"} ${numeros.join(", ")} ${numeros.length === 1 ? "vuelve" : "vuelven"} a esperar el OK.` : ""}`, yo.id);
   return null;
 }
 

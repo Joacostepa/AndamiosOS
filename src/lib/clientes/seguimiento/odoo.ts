@@ -128,6 +128,29 @@ export async function registrarSalteo(leadId: number, o: { motivo: string; resum
   await nota(leadId, `<p>Seguimiento automático (Tomás): <b>hoy no se le escribió</b>, porque ${esc(o.motivo)}.</p><p>Leyó la charla: ${esc(o.resumen)}</p><p>Próximo contacto: ${ddmm(o.proximo)}.</p>`);
 }
 
+/**
+ * «Cambiar la fecha» o «No es así» sobre una fecha que agendó Tomás, desde la bandeja (rediseño de
+ * Comercial, etapa 4b): el próximo contacto y su actividad, con una nota de quién lo cambió.
+ */
+export async function cambiarProximo(leadId: number, o: { proximo: string; nota: string }): Promise<void> {
+  await moverProximo(leadId, o.proximo);
+  await nota(leadId, `<p>${esc(o.nota)}</p><p>Próximo contacto: ${ddmm(o.proximo)}.</p>`);
+}
+
+/**
+ * «No es así» sobre una perdida que marcó Tomás (etapa 4b): la oportunidad vuelve a abrirse
+ * (desarchivada y sin motivo de pérdida, como «Restaurar» en Odoo) y vuelve el seguimiento con el
+ * próximo contacto en `proximo`. El competidor que anotó Tomás queda como dato.
+ */
+export async function reabrirPerdida(leadId: number, o: { proximo: string; nota: string }): Promise<void> {
+  const ctx = { context: { active_test: false } };
+  const [l] = await executeKw<{ active: boolean }[]>("crm.lead", "read", [[leadId]], { fields: ["active"], ...ctx }, LECTURA);
+  if (l && !l.active) await executeKw("crm.lead", "action_unarchive", [[leadId]], ctx, ESCRITURA);
+  await executeKw("crm.lead", "write", [[leadId], { lost_reason_id: false }], ctx, ESCRITURA).catch(() => {});
+  await arrancarSeguimiento(leadId, o.proximo);
+  await nota(leadId, `<p>${esc(o.nota)}</p><p>Se volvió a abrir y sigue el seguimiento. Próximo contacto: ${ddmm(o.proximo)}.</p>`);
+}
+
 /** Una tarea para una persona (la del vendedor de la oportunidad, o la de quien corre esto). */
 export async function crearTarea(leadId: number, o: { resumen: string; detalle: string; fecha: string; usuarioId: number | null }): Promise<void> {
   await executeKw("crm.lead", "activity_schedule", [[leadId]], {

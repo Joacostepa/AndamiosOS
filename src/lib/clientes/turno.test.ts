@@ -284,6 +284,16 @@ test("devuelta a Tomás: ve lo que escribió el equipo (como aviso, no como clie
   assert.doesNotMatch(String(cliente.texto), /soy Sandra de ABA/);
 });
 
+test("una charla que alguien cerró y el cliente reabrió: Tomás sigue atendiendo (10/12)", async () => {
+  const m = crearMundo();
+  m.escribe("Hola, necesito 2 cuerpos para levantar una pared");
+  await atenderCharla(m.deps(guion(respuestaTexto("Es adentro o afuera?"))), m.charla.id);
+  m.escribe("Joaquin cerró la charla.", { direccion: "evento", autor: "persona", autorNombre: "Joaquin", tipo: "evento" });
+  m.escribe("Adentro");
+  await atenderCharla(m.deps(guion(respuestaTexto("Y el piso es liso o desparejo?"))), m.charla.id);
+  assert.match(ultimoAviso(m), /Joaquin cerró la charla\. Cerrar es sólo ordenar la bandeja: .*Contestale lo que dijo\./);
+});
+
 test("la propuesta con la plantilla (tarjeta u Odoo): Tomás la ve como algo del equipo y se presenta al contestar (JS, 08/12)", async () => {
   const m = crearMundo();
   m.charla.iaSaludoAt = new Date(Date.now() - 60_000).toISOString(); // la marca el envío de la propuesta

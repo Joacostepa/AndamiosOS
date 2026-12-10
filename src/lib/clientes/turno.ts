@@ -324,6 +324,11 @@ function notaDelEquipo(it: ItemNuevo): string | null {
     const que = it.texto?.trim() || (it.adjunto ? `un archivo${typeof it.adjunto.nombre === "string" ? ` (${it.adjunto.nombre})` : ""}` : "un mensaje");
     return `(${hora(it.momento)}) ${quien} le escribió al cliente: «${que}»`;
   }
+  // Cerrar es ordenar la bandeja, no terminar la conversación (10/12: «Joaquin cerró la charla»,
+  // el cliente contestó «Adentro» y «Piso liso», se reabrió y Tomás escribió [nada]).
+  if (it.direccion === "evento" && it.texto && /cerró la charla\.?$/.test(it.texto.trim())) {
+    return `(${hora(it.momento)}) ${it.texto.trim()} Cerrar es sólo ordenar la bandeja: si el cliente escribió después, la charla se reabrió y la seguís atendiendo como siempre. Contestale lo que dijo.`;
+  }
   if (it.direccion === "evento" && it.texto) return `(${hora(it.momento)}) ${it.texto}`;
   return null;
 }

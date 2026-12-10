@@ -187,7 +187,22 @@ export async function registrarPerdida(leadId: number, o: { motivoId: number; no
   }], {}, ESCRITURA);
   await executeKw("ir.actions.server", "run", [[ACCION_ENVIADO]], { context: { active_model: "x_aba_seguimiento_wizard", active_id: wizId, active_ids: [wizId] } }, ESCRITURA);
   if (o.competidor) await executeKw("crm.lead", "write", [[leadId], { x_studio_competidor: o.competidor.slice(0, 120) }], { context: { active_test: false } }, ESCRITURA);
+  await borrarSeguimientosAbiertos(leadId);
   return await nombreYVendedor(leadId);
+}
+
+/**
+ * Perdida, Odoo la archiva pero deja las actividades «Seguimiento Propuesta» abiertas (10/12: la
+ * 3846 quedó con dos, y había 17 perdidas así): se borran, para que no aparezcan en la lista de
+ * actividades de nadie.
+ */
+async function borrarSeguimientosAbiertos(leadId: number): Promise<void> {
+  const acts = await executeKw<{ id: number }[]>(
+    "mail.activity", "search_read",
+    [[["res_model", "=", "crm.lead"], ["res_id", "=", leadId], ["activity_type_id", "=", TIPO_ACTIVIDAD_SEGUIMIENTO]]],
+    { fields: ["id"] }, LECTURA,
+  );
+  if (acts.length) await executeKw("mail.activity", "unlink", [acts.map((a) => a.id)], {}, ESCRITURA);
 }
 
 /**
@@ -232,6 +247,7 @@ export async function cerrarPerdida(leadId: number, nota: string): Promise<void>
     .catch(() => executeKw("x_aba_seguimiento_wizard", "write", [[wizId], { ...valores, x_resultado: "rechazo" }], {}, ESCRITURA));
   await executeKw("ir.actions.server", "run", [[ACCION_ENVIADO]], { context: { active_model: "x_aba_seguimiento_wizard", active_id: wizId, active_ids: [wizId] } }, ESCRITURA);
   await executeKw("crm.lead", "write", [[leadId], { x_aba_seg_ultimo_resultado: "no_contesto" }], { context: { active_test: false } }, ESCRITURA).catch(() => {});
+  await borrarSeguimientosAbiertos(leadId).catch(() => {});
 }
 const MOTIVO_NO_CONTESTO = 9;
 

@@ -531,7 +531,9 @@ function DecisionPrecio(props: Props) {
     : texto.trim() && texto.trim() !== p.mensaje.trim() ? { tipo: "texto" as const, motivo: MOTIVO_VISTA_PREVIA, texto: texto.trim() } : null;
   const re = useRecalculo(corr, (c) => vistaCorr.mutateAsync({ aprobacionId: t.id, correccion: c }));
   const vista = re.vista;
-  const bloqueos = vista ? vista.bloqueos : bloqueosDe(t);
+  // «Aprobar» (sin corrección) manda lo que armó Tomás: lo apagan los bloqueos de la tarjeta, no
+  // los de la vista previa de una corrección a medio escribir.
+  const bloqueos = bloqueosDe(t);
   const listaCorr = !!corr && !!vista && !!mot.motivo && vista.bloqueos.length === 0;
 
   const despuesDe = (r: Extract<ResultadoDecision, { ok: true }>) => resultadoAprobado(`la cotización #${t.numero}`, r);
@@ -567,6 +569,7 @@ function DecisionPrecio(props: Props) {
   );
   const botonTomar = <Button variant="ghost" className="h-10" onClick={tomar} disabled={deshabilitado}><Hand /> No mandar, lo hago yo</Button>;
   const principales = escribio ? <>{botonCorregir(true)}{botonAprobar(false, true)}</> : <>{botonAprobar(true)}{botonCorregir(false)}</>;
+  const enCorreccion = <><span className="text-[13px] text-muted-foreground">Corrigiendo en el detalle</span><VerDetalle /></>;
 
   const metrosBoton = p.metros !== null && (
     puedeEditar
@@ -642,15 +645,15 @@ function DecisionPrecio(props: Props) {
       ) : (
         <Fila
           resumen={resumen}
-          acciones={puedeEditar ? <>{principales}<AbrirEnCotizador charlaId={charla.id} aprobacionId={t.id} className="h-10" />{botonTomar}<VerDetalle /></> : <VerDetalle />}
+          acciones={puedeEditar ? (corrigiendo ? enCorreccion : <>{principales}<AbrirEnCotizador charlaId={charla.id} aprobacionId={t.id} className="h-10" />{botonTomar}<VerDetalle /></>) : <VerDetalle />}
         />
       )}
       <Renglon
         texto={<><b>#{t.numero}</b> · <span className="tabular-nums">{pesos(p.neto)}</span> · {vc.nivel === "cerrada" ? "cerrada" : vc.texto.replace("quedan ", "")}{escribio ? <span className="text-hd-rojo"> · escribió después</span> : atrasada ? <span className="text-hd-rojo"> · atrasada</span> : null}</>}
-        accion={puedeEditar ? (escribio ? <Button variant="outline" className="h-10" onClick={l.abrir}>Ver</Button> : <Button className={B.pri} onClick={() => aprobar(false)} disabled={deshabilitado || bloqueos.length > 0}>{acc.pendiente ? <Loader2 className="animate-spin" /> : null}{v.nivel === "por_vencer" ? "Mandar ya" : "Aprobar"}</Button>) : undefined}
+        accion={puedeEditar ? (escribio || corrigiendo ? <Button variant="outline" className="h-10" onClick={l.abrir}>{corrigiendo ? "Corregir" : "Ver"}</Button> : <Button className={B.pri} onClick={() => aprobar(false)} disabled={deshabilitado || bloqueos.length > 0}>{acc.pendiente ? <Loader2 className="animate-spin" /> : null}{v.nivel === "por_vencer" ? "Mandar ya" : "Aprobar"}</Button>) : undefined}
       />
       {escribio && !corrigiendoEnBarra && <p className="hidden items-start gap-1.5 font-medium text-hd-rojo sm:flex"><AlertTriangle className="mt-0.5 size-4 shrink-0" />Escribió después de que Tomás armó la tarjeta: «{escribio.texto}» · {cuando(escribio.momento)}</p>}
-      {!vista && bloqueos.length > 0 && <LineaRoja>No se puede mandar así: {bloqueos.join(" · ")}</LineaRoja>}
+      {!corrigiendo && bloqueos.length > 0 && <LineaRoja>No se puede mandar así: {bloqueos.join(" · ")}</LineaRoja>}
       {acc.error && <LineaRoja>{acc.error}</LineaRoja>}
     </Barra>
   );
@@ -771,7 +774,8 @@ function DecisionAlquiler(props: Props) {
   const re = useRecalculo(corr, (c) => vistaCorr.mutateAsync({ aprobacionId: t.id, correccion: c }));
   const vista = re.vista;
   const k = vista?.alquiler ?? base;
-  const bloqueos = vista ? vista.bloqueos : bloqueosDe(t);
+  // «Aprobar» (sin corrección) manda lo que armó Tomás: lo apagan los bloqueos de la tarjeta.
+  const bloqueos = bloqueosDe(t);
   const listaCorr = !!corr && !!vista && !!mot.motivo && vista.bloqueos.length === 0;
   const neto = k?.neto ?? null;
 
@@ -811,6 +815,7 @@ function DecisionAlquiler(props: Props) {
   const botonCorregir = (pri: boolean) => <Button className={pri ? B.pri : B.sec} variant={pri ? "default" : "outline"} onClick={() => empezar()} disabled={deshabilitado || !base}><Pencil /> Corregir</Button>;
   const botonTomar = <Button variant="ghost" className="h-10" onClick={tomar} disabled={deshabilitado}><Hand /> No mandar, lo hago yo</Button>;
   const principales = escribio ? <>{botonCorregir(true)}{botonAprobar(false, true)}</> : <>{botonAprobar(true)}{botonCorregir(false)}</>;
+  const enCorreccion = <><span className="text-[13px] text-muted-foreground">Corrigiendo en el detalle</span><VerDetalle /></>;
 
   const a = base?.armado;
   const tocable = (s: string) => (puedeEditar && base
@@ -894,14 +899,14 @@ function DecisionAlquiler(props: Props) {
           {camposCorreccion(false)}
         </div>
       ) : (
-        <Fila resumen={resumen} acciones={puedeEditar ? <>{principales}<AbrirEnCotizador charlaId={charla.id} aprobacionId={t.id} className="h-10" />{botonTomar}<VerDetalle /></> : <VerDetalle />} />
+        <Fila resumen={resumen} acciones={puedeEditar ? (corrigiendo ? enCorreccion : <>{principales}<AbrirEnCotizador charlaId={charla.id} aprobacionId={t.id} className="h-10" />{botonTomar}<VerDetalle /></>) : <VerDetalle />} />
       )}
       <Renglon
         texto={<><b>#{t.numero}</b> · <span className="tabular-nums">{neto !== null ? pesos(neto) : "sin total"}</span> · {vc.nivel === "cerrada" ? "cerrada" : vc.texto.replace("quedan ", "")}{escribio ? <span className="text-hd-rojo"> · escribió después</span> : atrasada ? <span className="text-hd-rojo"> · atrasada</span> : null}</>}
-        accion={puedeEditar ? (escribio ? <Button variant="outline" className="h-10" onClick={l.abrir}>Ver</Button> : <Button className={B.pri} onClick={() => aprobar(false)} disabled={deshabilitado || sinAprobar}>{acc.pendiente ? <Loader2 className="animate-spin" /> : null}{v.nivel === "por_vencer" ? "Mandar ya" : "Aprobar"}</Button>) : undefined}
+        accion={puedeEditar ? (escribio || corrigiendo ? <Button variant="outline" className="h-10" onClick={l.abrir}>{corrigiendo ? "Corregir" : "Ver"}</Button> : <Button className={B.pri} onClick={() => aprobar(false)} disabled={deshabilitado || sinAprobar}>{acc.pendiente ? <Loader2 className="animate-spin" /> : null}{v.nivel === "por_vencer" ? "Mandar ya" : "Aprobar"}</Button>) : undefined}
       />
       {escribio && !corrigiendoEnBarra && <p className="hidden items-start gap-1.5 font-medium text-hd-rojo sm:flex"><AlertTriangle className="mt-0.5 size-4 shrink-0" />Escribió después de que Tomás armó la tarjeta: «{escribio.texto}» · {cuando(escribio.momento)}</p>}
-      {!vista && bloqueos.length > 0 && <LineaRoja>No se puede mandar así: {bloqueos.join(" · ")}</LineaRoja>}
+      {!corrigiendo && bloqueos.length > 0 && <LineaRoja>No se puede mandar así: {bloqueos.join(" · ")}</LineaRoja>}
       {acc.error && <LineaRoja>{acc.error}</LineaRoja>}
     </Barra>
   );
@@ -984,6 +989,18 @@ function DecisionTecnico(props: Props) {
   const quien = (o: { tecnico: string | null; asistente: string | null }) => [o.asistente, o.tecnico].filter(Boolean).join(" con ");
   const texto = elegida?.textoCliente ?? k.textoCliente;
   const deshabilitado = !puedeEditar || acc.pendiente;
+  // «La sigue …» es la vendedora de la pareja que se confirma: si se eligió otra, la de esa
+  // (el servidor hace lo mismo: aprobar.ts → confirmarTecnico).
+  const otraPareja = !!elegida && sel !== propuestaClave;
+  const tSigue: TarjetaAprobacion = otraPareja && t.sigue
+    ? {
+        ...t,
+        sigue: {
+          ...t.sigue,
+          opciones: t.sigue.opciones.flatMap((o) => (o.valor !== "vendedora" ? [o] : elegida.asistente ? [{ ...o, texto: `La sigue ${elegida.asistente}`, detalle: `la sigue ${elegida.asistente} a mano.` }] : [])),
+        },
+      }
+    : t;
 
   const confirmar = () =>
     acc.correr(
@@ -1046,7 +1063,7 @@ function DecisionTecnico(props: Props) {
           <span>Avisarle al cliente: «{texto}»</span>
         </label>
       )}
-      <QuienSigue t={t} valor={sigue} onCambio={setSigue} puedeEditar={puedeEditar} />
+      <QuienSigue t={tSigue} valor={sigue} onCambio={setSigue} puedeEditar={puedeEditar} />
       <p className="text-[12.5px] text-muted-foreground">Mientras no confirmes, el cliente sólo leyó «ya se lo paso al equipo».</p>
     </>
   );

@@ -63,7 +63,8 @@ export function textoDeMensaje(it: Pick<ItemHilo, "texto" | "transcripcion" | "t
   }
 }
 
-const entrantes = (items: ItemHilo[]) => items.filter((it) => it.direccion === "entrante");
+/** Lo que escribió el cliente. Una reacción («Reaccionó con 👍») no es decir nada (turno.ts tampoco la cuenta). */
+const entrantes = (items: ItemHilo[]) => items.filter((it) => it.direccion === "entrante" && it.tipo !== "reaction");
 
 /** Lo último que dijo el cliente, con la hora. null si nunca escribió. */
 export function ultimoDelCliente(items: ItemHilo[]): MensajeCliente | null {
@@ -71,8 +72,14 @@ export function ultimoDelCliente(items: ItemHilo[]): MensajeCliente | null {
   return u ? { texto: textoDeMensaje(u), momento: u.momento } : null;
 }
 
-/** «ok», «gracias», «dale»: un acuse no cambia lo que hay que mandar. */
-const ACUSE = /^(ok(a|ey|is)?|dale|gracias|muchas gracias|mil gracias|genial|perfecto|bueno|buenisimo|buenísimo|listo|joya|👍|🙏|👌)[\s.!¡]*$/i;
+/**
+ * «ok», «gracias», «dale», «Ok, gracias!», «👍🏻»: un acuse no cambia lo que hay que mandar. Puede
+ * ser una sola palabra o varias seguidas, con comas, puntos o signos.
+ */
+const ACUSE = /^(?:(?:ok(?:a|ey|is)?|dale|gracias|muchas|mil|genial|perfecto|bueno|buenisimo|buenísimo|listo|joya|👍|🙏|👌)[\u{1F3FB}-\u{1F3FF}\uFE0F]*[\s.,;!¡]*)+$/iu;
+
+/** Un acuse o un sticker: no cuenta como «escribió después». */
+const esAcuse = (it: ItemHilo) => it.tipo === "sticker" || (it.tipo === "text" && ACUSE.test((it.texto ?? "").trim()));
 
 /**
  * Si el cliente escribió DESPUÉS de que Tomás armó la tarjeta (sin contar un «ok» o «gracias»),
@@ -82,7 +89,7 @@ const ACUSE = /^(ok(a|ey|is)?|dale|gracias|muchas gracias|mil gracias|genial|per
 export function escribioDespues(items: ItemHilo[], creada: string): MensajeCliente | null {
   const desde = Date.parse(creada);
   if (!Number.isFinite(desde)) return null;
-  const despues = entrantes(items).filter((it) => Date.parse(it.momento) > desde && !(it.tipo === "text" && ACUSE.test((it.texto ?? "").trim())));
+  const despues = entrantes(items).filter((it) => Date.parse(it.momento) > desde && !esAcuse(it));
   const u = despues.at(-1);
   return u ? { texto: textoDeMensaje(u), momento: u.momento } : null;
 }

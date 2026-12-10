@@ -152,3 +152,21 @@ test("corregir en el lugar: módulos, torres y días del alquiler", () => {
   assert.deepEqual(correccionDeCantidades({ modulosPorTorre: 3, torres: 1, dias: 15 }, antes, "Error de Tomás"), { tipo: "piezas", motivo: "Error de Tomás", modulosPorTorre: 3, dias: 15 });
   assert.equal(correccionDeCantidades({ ...antes, torres: null }, antes, "x"), null, "vacío no corrige");
 });
+
+test("escribió después: una reacción, un sticker o «Ok, gracias!» no cuentan (revisión)", () => {
+  const creada = "2026-12-10T10:00:00Z";
+  const base = [msg({ texto: "Necesito andamio para 28 m", momento: "2026-12-10T09:00:00Z" })];
+  for (const x of [
+    msg({ tipo: "reaction", texto: "Reaccionó con 👍", momento: "2026-12-10T10:05:00Z" }),
+    msg({ tipo: "sticker", texto: null, momento: "2026-12-10T10:06:00Z" }),
+    msg({ texto: "Ok, gracias!", momento: "2026-12-10T10:07:00Z" }),
+    msg({ texto: "Dale, muchas gracias 🙏", momento: "2026-12-10T10:08:00Z" }),
+    msg({ texto: "👍🏻", momento: "2026-12-10T10:09:00Z" }),
+  ]) {
+    assert.equal(escribioDespues([...base, x], creada), null, `«${x.texto ?? x.tipo}» es un acuse`);
+  }
+  assert.equal(escribioDespues([...base, msg({ texto: "Ok, pero mejor 20 m", momento: "2026-12-10T10:10:00Z" })], creada)?.texto, "Ok, pero mejor 20 m");
+  // Lo último que dijo no es una reacción.
+  const conReaccion = [...base, msg({ tipo: "reaction", texto: "Reaccionó con 👍", momento: "2026-12-10T10:05:00Z" })];
+  assert.equal(ultimoDelCliente(conReaccion)?.texto, "Necesito andamio para 28 m");
+});

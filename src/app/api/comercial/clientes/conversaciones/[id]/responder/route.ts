@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { cambiarEstado, leerCharla, nombresDe } from "@/lib/clientes/bandeja";
+import { cambiarEstado, leerCharla, nombresDe, olvidarSeguimientos } from "@/lib/clientes/bandeja";
 import { SinNumeroClientes, mandarArchivo, mandarAudio, mandarTexto, type Autor } from "@/lib/clientes/envio";
 import { AUDIOS_GRABADOS, aNotaDeVoz } from "@/lib/clientes/audio-saliente";
 import { motivoVentanaCerrada } from "@/lib/clientes/ventana";
@@ -74,6 +74,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         : await mandarTexto(db, id, charla.telefono, texto!, autor);
     }
     await db.from("cli_conversaciones").update({ sin_leer: 0 }).eq("id", id);
+    // La pestaña «Seguimientos» se guarda unos segundos: que se vea el cambio ya.
+    olvidarSeguimientos();
     return NextResponse.json({ ok: true, id: enviado.id });
   } catch (e) {
     if (e instanceof SinNumeroClientes) return NextResponse.json({ error: e.message }, { status: 503 });

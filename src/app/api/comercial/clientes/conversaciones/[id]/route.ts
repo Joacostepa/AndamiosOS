@@ -3,7 +3,7 @@ import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { esAdmin, nivelEn } from "@/lib/auth/acceso";
 import { marcarLeido, numeroClientes } from "@/lib/whatsapp/api";
-import { borrarCharla, cambiarEstado, desarchivar, equipoBandeja, leerCharla, leerHilo, nombresDe, ultimoEntrante } from "@/lib/clientes/bandeja";
+import { borrarCharla, cambiarEstado, desarchivar, equipoBandeja, leerCharla, leerHilo, nombresDe, olvidarSeguimientos, ultimoEntrante } from "@/lib/clientes/bandeja";
 import { reintentarPendientes } from "@/lib/clientes/webhook";
 import { atenderConSofia } from "@/lib/clientes/agente";
 import { iaClientesActiva } from "@/lib/clientes/interruptor";
@@ -101,6 +101,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     if (accion === "desarchivar") {
       if (!antes) return invalido("Falta cómo estaba la charla antes de archivarla.");
       const motivoDes = await desarchivar(db, id, yo, antes);
+      if (!motivoDes) olvidarSeguimientos();
       return motivoDes ? NextResponse.json({ error: motivoDes }, { status: 409 }) : NextResponse.json({ ok: true });
     }
     let destino = null;
@@ -115,6 +116,8 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     if (motivo) return NextResponse.json({ error: motivo }, { status: 409 });
     // Sofía retoma enseguida: lee lo que pasó mientras la tuvo una persona y la nota.
     if (accion === "devolver" && charla.estado !== "bot") after(() => atenderConSofia(db, id, { devuelta: true }).then(() => {}));
+    // La pestaña «Seguimientos» se guarda unos segundos: que se vea el cambio ya.
+    olvidarSeguimientos();
     return NextResponse.json({ ok: true });
   } catch (e) {
     return errorResponse(e);

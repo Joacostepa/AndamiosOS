@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { leerCharla, nombresDe } from "@/lib/clientes/bandeja";
+import { leerCharla, nombresDe, olvidarSeguimientos } from "@/lib/clientes/bandeja";
 import { ACCIONES_SEGUIMIENTO, accionSeguimiento } from "@/lib/clientes/seguimiento/acciones";
 import { errorResponse, exigirModulo, invalido } from "../../../../_comun";
 
@@ -31,6 +31,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     if (!(await leerCharla(db, id))) return NextResponse.json({ error: "No existe esa charla." }, { status: 404 });
     const yo = { id: quien.userId, nombre: (await nombresDe(db, [quien.userId])).get(quien.userId) ?? "Alguien" };
     const r = await accionSeguimiento(db, id, yo, parsed.data);
+    // La pestaña «Seguimientos» se guarda unos segundos: que se vea el cambio ya.
+    olvidarSeguimientos();
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
     return NextResponse.json(r);
   } catch (e) {

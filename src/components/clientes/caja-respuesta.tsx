@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { motivoVentanaCerrada, ventana, duracion } from "@/lib/clientes/ventana";
 import type { CharlaListada } from "@/lib/clientes/vista";
-import { subirArchivo, useMejorarTexto, useResponder, type ArchivoSubido } from "@/hooks/use-clientes-whatsapp";
+import { escucharDevueltos, subirArchivo, tomarDevuelto, useMejorarTexto, useResponder, type ArchivoSubido } from "@/hooks/use-clientes-whatsapp";
 
 // La caja para contestarle al cliente desde la app (docs/sofia/crm-propuesta.md §7):
 // texto, foto o documento. Dentro de las 24 h se manda gratis; afuera WhatsApp sólo deja
@@ -26,6 +26,17 @@ const ACEPTA = "image/jpeg,image/png,application/pdf,.doc,.docx,.xls,.xlsx,.txt"
 export function CajaRespuesta({ charla, yo, ahora, numeroConfigurado }: { charla: CharlaListada; yo: string; ahora: number; numeroConfigurado: boolean }) {
   const [texto, setTexto] = useState("");
   const [archivo, setArchivo] = useState<ArchivoSubido | null>(null);
+  // Un mensaje que no salió vuelve acá (useResponder), aunque la caja se haya vuelto a abrir.
+  useEffect(() => {
+    const traer = () => {
+      const m = tomarDevuelto(charla.id);
+      if (!m) return;
+      if (m.texto) setTexto((ahora) => (ahora.trim() ? `${ahora}\n${m.texto}` : m.texto));
+      if (m.archivo) setArchivo((ahora) => ahora ?? m.archivo);
+    };
+    traer();
+    return escucharDevueltos(traer);
+  }, [charla.id]);
   const [subiendo, setSubiendo] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const responder = useResponder(charla.id);
@@ -37,7 +48,9 @@ export function CajaRespuesta({ charla, yo, ahora, numeroConfigurado }: { charla
   const cerrada = motivoVentanaCerrada(charla.ultimoEntranteAt, ahora);
   const mia = charla.estado === "humano" && charla.asistente?.id === yo;
   const deshabilitada = !!cerrada || !numeroConfigurado;
-  const ocupada = subiendo || responder.isPending || mejorar.isPending;
+  // Mandar un texto no traba la caja: el mensaje aparece al instante en el hilo y se puede seguir
+  // escribiendo (salen de a uno y en orden). El audio sí espera, para poder reintentarlo.
+  const ocupada = subiendo || mejorar.isPending;
 
   const grabador = useGrabador();
 
@@ -115,17 +128,14 @@ export function CajaRespuesta({ charla, yo, ahora, numeroConfigurado }: { charla
   const enviar = () => {
     const t = texto.trim();
     if ((!t && !archivo) || ocupada || deshabilitada) return;
-    responder.mutate(
-      { texto: t || undefined, archivo: archivo ?? undefined },
-      {
-        onSuccess: () => {
-          setTexto("");
-          setArchivo(null);
-          setOriginal(null);
-        },
-        onError: (e) => toast.error(e.message),
-      },
-    );
+    // La caja se vacía al toque (el mensaje ya se ve en el hilo). Si no sale, el texto y el
+    // archivo vuelven a la caja (abajo del texto que se esté escribiendo).
+    const adjunto = archivo;
+    setTexto("");
+    setArchivo(null);
+    setOriginal(null);
+    // Si falla, el aviso y la vuelta a la caja los hace useResponder (tomarDevuelto, abajo).
+    responder.mutate({ texto: t || undefined, archivo: adjunto ?? undefined });
   };
 
   return (
@@ -185,10 +195,10 @@ export function CajaRespuesta({ charla, yo, ahora, numeroConfigurado }: { charla
             size="icon"
             className="size-11 bg-hd-boton text-white hover:bg-hd-boton-hover [&_svg:not([class*='size-'])]:size-5"
             onClick={() => void mandarGrabacion()}
-            disabled={ocupada || deshabilitada}
+            disabled={ocupada || responder.isPending || deshabilitada}
             aria-label="Mandar el audio"
           >
-            {ocupada ? <Loader2 className="animate-spin" /> : <SendHorizontal />}
+            {ocupada || responder.isPending ? <Loader2 className="animate-spin" /> : <SendHorizontal />}
           </Button>
         </div>
       ) : (

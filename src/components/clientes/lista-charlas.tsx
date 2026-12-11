@@ -17,7 +17,7 @@ import {
   deQuePropuesta, diaBA, diaCorto, enPestanaSeguimientos, gruposSeguimiento, lineaSalteo, lineaSeguimiento, resumenCorrida, type SeguimientoEnBandeja,
 } from "@/lib/clientes/seguimiento/en-bandeja";
 import { Pastilla, PastillaCanal } from "./pastillas";
-import { useAccionSeguimiento, useBuscarCharlas, useCambiarEstado } from "@/hooks/use-clientes-whatsapp";
+import { useAccionSeguimiento, useBuscarCharlas, useCambiarEstado, useCambioAlInstante } from "@/hooks/use-clientes-whatsapp";
 
 // La lista de charlas, en cuatro vistas por quién tiene que mover (rediseño de Comercial, etapa 4;
 // docs/comercial/rediseno/propuesta.md §2.1 y maqueta A a D):
@@ -439,12 +439,19 @@ function FilaNecesitan({ c, p }: { c: CharlaListada; p: PropsFila }) {
 /** «Tomar» en la fila de una sin tomar: te hace dueño (la caja se abre en la charla). */
 function BotonTomar({ id }: { id: string }) {
   const cambiar = useCambiarEstado(id);
+  const cambioAlInstante = useCambioAlInstante(id);
   return (
     <Button
       variant="outline"
       className="h-9 gap-1 px-2.5 text-[13px]"
       disabled={cambiar.isPending}
-      onClick={() => cambiar.mutate({ accion: "tomar" }, { onSuccess: () => toast.success("La tomaste: ahora es tuya."), onError: (e) => toast.error(e.message) })}
+      onClick={() => {
+        // Es una sin tomar: se ve tuya al instante.
+        toast.success("La tomaste: ahora es tuya.");
+        // Si no sale, avisa useCambiarEstado (este botón ya no está: la fila pasó a ser tuya).
+        const alInstante = cambioAlInstante({ accion: "tomar" });
+        cambiar.mutate({ accion: "tomar", alInstante }, { onError: (e) => !alInstante && toast.error(e.message) });
+      }}
     >
       {cambiar.isPending ? <Loader2 className="animate-spin" /> : <Hand />} Tomar
     </Button>

@@ -19,7 +19,7 @@ import { FranjaPresupuesto, useAbrirCotizador } from "@/components/clientes/fran
 import { FranjaSeguimiento } from "@/components/clientes/franja-seguimiento";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { PastillaCanal, PastillaEstado, PastillaGamaAlta, PastillaInicio, PastillaVentana, useAhora } from "@/components/clientes/pastillas";
-import { useAprobaciones, useBorrarCharla, useCambiarEstado, useCharla, useCharlas, useEquipoBandeja, useFranjaPresupuesto, usePrefetchCharla } from "@/hooks/use-clientes-whatsapp";
+import { useAprobaciones, useArchivarSinPreguntas, useBorrarCharla, useCambiarEstado, useCambioAlInstante, useCharla, useCharlas, useEquipoBandeja, useFranjaPresupuesto, usePrefetchCharla } from "@/hooks/use-clientes-whatsapp";
 import { PLAZOS_INICIO, diaDe, telefonoLegible, type ItemHilo } from "@/lib/clientes/vista";
 import { cuantasNecesitan, leerVista, unirSeguimientos, type Persona, type Quien, type Vista } from "@/lib/clientes/vistas-bandeja";
 import { enPestanaSeguimientos, type SeguimientoEnBandeja } from "@/lib/clientes/seguimiento/en-bandeja";
@@ -240,6 +240,8 @@ const Charla = memo(function Charla({ id, ahora, onVolver, seguimiento, abrirDet
   // «Tomarla igual» cuando la tiene otra persona: un renglón que queda hasta que se decide.
   const [confirmarToma, setConfirmarToma] = useState<string | null>(null);
   const cambiar = useCambiarEstado(id);
+  const cambioAlInstante = useCambioAlInstante(id);
+  const archivarSinPreguntas = useArchivarSinPreguntas(id);
   const [cajaRef, contenidoRef] = useSeguirAbajo(id, cambiar.isPending);
   const d = detalle.data;
   // «Pasar a Tomás» con una nota (opcional): un renglón para dejársela.
@@ -279,35 +281,53 @@ const Charla = memo(function Charla({ id, ahora, onVolver, seguimiento, abrirDet
   const accion = (a: "tomar" | "soltar" | "cerrar" | "devolver", forzar = false, o: { conNota?: boolean } = {}) => {
     // Cómo estaba antes de archivar, para «Deshacer».
     const antes = a === "cerrar" && c0 && c0.estado !== "cerrada" ? { estado: c0.estado, asistenteId: c0.asistente?.id ?? null, motivo: c0.motivo } : null;
+    const notaQueVa = a === "devolver" && o.conNota && nota.trim() ? nota.trim() : null;
+    // Al instante (interfaz optimista, JS 10/12), salvo cuando el servidor puede pedir una
+    // confirmación: tomar una que tiene otra persona o archivar con algo pendiente.
+    const deOtra = c0?.estado === "humano" && !!c0.asistente && c0.asistente.id !== d?.yo;
+    const sinEsperar = a === "soltar" || a === "devolver" || (a === "tomar" && (forzar || !deOtra)) || (a === "cerrar" && (forzar || archivarSinPreguntas()));
+    const alToque = sinEsperar ? cambioAlInstante({ accion: a, forzar }) : null;
+    let avisoArchivada: string | number | null = null;
+    const listo = () => {
+      if (a === "tomar") setConfirmarToma(null);
+      if (a === "cerrar") {
+        setConfirmarArchivo(null);
+        avisoArchivada = toast.success("Archivada. Si el cliente escribe, vuelve.", {
+          duration: 8000,
+          action: antes
+            ? {
+                label: "Deshacer",
+                onClick: () =>
+                  cambiar.mutate(
+                    { accion: "desarchivar", antes, alInstante: cambioAlInstante({ accion: "desarchivar", antes }) },
+                    { onSuccess: () => toast.success("Listo: la charla volvió como estaba.") }, // si falla, avisa useCambiarEstado
+                  ),
+              }
+            : undefined,
+        });
+      }
+      if (a === "devolver") {
+        setDevolviendo(false);
+        setNota("");
+        toast.success("La charla pasó a Tomás", { description: "La sigue él. Si la tomás de nuevo, se calla." });
+      }
+    };
+    if (alToque) listo();
     cambiar.mutate(
-      { accion: a, forzar, ...(a === "devolver" && o.conNota && nota.trim() ? { nota: nota.trim() } : {}) },
+      { accion: a, forzar, ...(notaQueVa ? { nota: notaQueVa } : {}), alInstante: alToque },
       {
         onSuccess: () => {
-          if (a === "tomar") setConfirmarToma(null);
-          if (a === "cerrar") {
-            setConfirmarArchivo(null);
-            toast.success("Archivada. Si el cliente escribe, vuelve.", {
-              duration: 8000,
-              action: antes
-                ? {
-                    label: "Deshacer",
-                    onClick: () =>
-                      cambiar.mutate(
-                        { accion: "desarchivar", antes },
-                        { onSuccess: () => toast.success("Listo: la charla volvió como estaba."), onError: (e) => toast.error(e.message) },
-                      ),
-                  }
-                : undefined,
-            });
-          }
-          if (a === "devolver") {
-            setDevolviendo(false);
-            setNota("");
-            toast.success("La charla pasó a Tomás", { description: "La sigue él. Si la tomás de nuevo, se calla." });
-          }
+          if (!alToque) listo();
         },
         onError: (e) => {
           enfocar.current = false;
+          // Se había mostrado «Archivada» y el servidor pidió confirmar: ese aviso (y su Deshacer)
+          // ya no corresponde.
+          if (avisoArchivada !== null) toast.dismiss(avisoArchivada);
+          if (alToque && a === "devolver" && notaQueVa) {
+            setNota(notaQueVa);
+            setDevolviendo(true);
+          }
           // La tiene otra persona: se pregunta antes de sacársela.
           if (a === "tomar" && e.status === 409 && e.message.startsWith("La tiene")) {
             setConfirmarToma(e.message);
@@ -315,7 +335,7 @@ const Charla = memo(function Charla({ id, ahora, onVolver, seguimiento, abrirDet
             // Un WhatsApp esperando las 8 (JS, 09/12), una pregunta sin contestar o tarjetas que se
             // vencen: se pregunta antes de archivarla.
             setConfirmarArchivo(e.message);
-          } else toast.error(e.message);
+          } else if (!alToque) toast.error(e.message); // al instante: avisa useCambiarEstado
         },
       },
     );

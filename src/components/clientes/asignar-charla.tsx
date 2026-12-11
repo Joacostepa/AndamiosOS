@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Loader2, Send, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { useCambiarEstado, useCambiarPareja, useEquipoBandeja, type Pareja } from "@/hooks/use-clientes-whatsapp";
+import { useCambiarEstado, useCambiarPareja, useCambioAlInstante, useEquipoBandeja, type Pareja } from "@/hooks/use-clientes-whatsapp";
 import type { CharlaListada } from "@/lib/clientes/vista";
 
 // «Asignar» en el encabezado de la charla (JS, 16/11: «Soltar» la dejaba sin tomar y, una vez
@@ -20,6 +20,7 @@ const SELECT = "h-10 min-w-0 flex-1 rounded-md border border-border bg-backgroun
 export function AsignarCharla({ charla, yo, onListo }: { charla: CharlaListada; yo: string; onListo: () => void }) {
   const equipo = useEquipoBandeja(true);
   const cambiar = useCambiarEstado(charla.id);
+  const cambioAlInstante = useCambioAlInstante(charla.id);
   const pareja = useCambiarPareja(charla.id);
   const [para, setPara] = useState("");
   const [elegida, setElegida] = useState(charla.pareja ? clave(charla.pareja) : "");
@@ -38,16 +39,22 @@ export function AsignarCharla({ charla, yo, onListo }: { charla: CharlaListada; 
       setPara("");
       return;
     }
+    // Al instante, salvo que la tenga otra persona (el servidor pregunta antes de sacársela).
+    const alToque = forzar || !tiene ? cambioAlInstante({ accion: "pasar", para: destino.id, forzar }, destino) : null;
+    const listo = () => {
+      toast.success(destino.id === yo ? "La charla es tuya" : `Se la pasaste a ${destino.nombre}`, { description: destino.id === yo ? undefined : "Le llega a la campanita." });
+      onListo();
+    };
+    if (alToque) listo();
     cambiar.mutate(
-      { accion: "pasar", para: destino.id, forzar },
+      { accion: "pasar", para: destino.id, forzar, alInstante: alToque },
       {
         onSuccess: () => {
-          toast.success(destino.id === yo ? "La charla es tuya" : `Se la pasaste a ${destino.nombre}`, { description: destino.id === yo ? undefined : "Le llega a la campanita." });
-          onListo();
+          if (!alToque) listo();
         },
         onError: (e) => {
           if (!forzar && e.status === 409 && e.message.startsWith("La tiene")) toast(e.message, { action: { label: "Pasarla igual", onClick: () => pasar(true) } });
-          else toast.error(e.message);
+          else if (!alToque) toast.error(e.message); // al instante: avisa useCambiarEstado
         },
       },
     );

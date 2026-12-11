@@ -52,12 +52,27 @@ type FilaCharla = {
   cerrada_at: string | null;
 };
 
+/**
+ * Los perfiles se guardan cinco minutos (cambian casi nunca y cada lista de la bandeja los pedía
+ * al final, una consulta más en fila: JS, 10/12, «todo tarda»). Sólo se piden los que faltan.
+ */
+const PERFILES_MS = 5 * 60_000;
+const perfiles = new Map<string, { at: number; nombre: string; apellido: string }>();
+
 /** id → nombre de pila (y apellido si hay dos con el mismo nombre). */
 export async function nombresDe(db: SupabaseClient, ids: (string | null | undefined)[]): Promise<Map<string, string>> {
   const unicos = [...new Set(ids.filter((x): x is string => !!x))];
   if (!unicos.length) return new Map();
-  const { data } = await db.from("user_profiles").select("id, nombre, apellido").in("id", unicos);
-  const filas = (data ?? []) as { id: string; nombre: string; apellido: string }[];
+  const ahora = Date.now();
+  const faltan = unicos.filter((id) => !(ahora - (perfiles.get(id)?.at ?? 0) < PERFILES_MS));
+  if (faltan.length) {
+    const { data } = await db.from("user_profiles").select("id, nombre, apellido").in("id", faltan);
+    for (const f of (data ?? []) as { id: string; nombre: string; apellido: string }[]) perfiles.set(f.id, { at: ahora, nombre: f.nombre, apellido: f.apellido });
+  }
+  const filas = unicos.flatMap((id) => {
+    const p = perfiles.get(id);
+    return p ? [{ id, nombre: p.nombre, apellido: p.apellido }] : [];
+  });
   const repetidos = new Set(filas.map((f) => f.nombre).filter((n, i, a) => a.indexOf(n) !== i));
   return new Map(filas.map((f) => [f.id, repetidos.has(f.nombre) ? `${f.nombre} ${f.apellido}`.trim() : f.nombre]));
 }
@@ -216,7 +231,31 @@ function lotes<T>(xs: T[], n: number): T[][] {
  * seguimientos de los últimos DIAS_EN_SEGUIMIENTOS días, sus charlas (también las cerradas que no
  * entran en la lista) y lo que pasó en cada una después del último.
  */
-export async function listarSeguimientos(db: SupabaseClient, ahora: Date = new Date()): Promise<CharlaListada[]> {
+/**
+ * La pestaña se arma con 4 a 12 consultas y la bandeja la pide cada 8 s por pestaña abierta: se
+ * guarda 15 s (JS, 10/12: «todo tarda»). El estado de cada charla igual se ve al día: la pantalla
+ * lo toma de la lista. `olvidarSeguimientos` la tira (al tocar un seguimiento).
+ */
+const SEGUIMIENTOS_MS = 15_000;
+let memoriaSeguimientos: { at: number; valor: Promise<CharlaListada[]> } | null = null;
+
+export function olvidarSeguimientos() {
+  memoriaSeguimientos = null;
+}
+
+export function listarSeguimientos(db: SupabaseClient, ahora?: Date): Promise<CharlaListada[]> {
+  if (ahora) return leerSeguimientos(db, ahora);
+  if (memoriaSeguimientos && Date.now() - memoriaSeguimientos.at < SEGUIMIENTOS_MS) return memoriaSeguimientos.valor;
+  const valor = leerSeguimientos(db, new Date());
+  const esta = { at: Date.now(), valor };
+  memoriaSeguimientos = esta;
+  valor.catch(() => {
+    if (memoriaSeguimientos === esta) memoriaSeguimientos = null;
+  });
+  return valor;
+}
+
+async function leerSeguimientos(db: SupabaseClient, ahora: Date): Promise<CharlaListada[]> {
   const desde = new Date(ahora.getTime() - DIAS_EN_SEGUIMIENTOS * 86_400_000).toISOString();
   const { data, error } = await db
     .from("cli_hilo")
@@ -244,8 +283,10 @@ export async function listarSeguimientos(db: SupabaseClient, ahora: Date = new D
     .filter(({ f, ultimo }) => !!ultimo && !descartarSinHilo({ estado: f.estado, ultimoEntranteAt: f.ultimo_entrante_at, ultimoMensajeAt: f.ultimo_mensaje_at }, ultimo, ahora));
   if (!candidatas.length) return [];
 
-  // Lo que pasó en cada charla después de su último seguimiento (un filtro por charla).
+  // Lo que pasó en cada charla después de su último seguimiento (un filtro por charla), junto
+  // con los nombres (antes iban en fila).
   const despues = new Map<string, FilaDespues[]>();
+  const nombresP = nombresDe(db, candidatas.map(({ f }) => f.asistente_id));
   await Promise.all(lotes(candidatas, LOTE_HILO).map(async (lote) => {
     const { data: hs, error: e } = await db
       .from("cli_hilo")
@@ -257,7 +298,7 @@ export async function listarSeguimientos(db: SupabaseClient, ahora: Date = new D
     for (const h of (hs ?? []) as (FilaDespues & { conversacion_id: string })[]) despues.set(h.conversacion_id, [...(despues.get(h.conversacion_id) ?? []), h]);
   }));
 
-  const nombres = await nombresDe(db, candidatas.map(({ f }) => f.asistente_id));
+  const nombres = await nombresP;
   return candidatas.flatMap(({ f }) => {
     const seguimiento = seguimientoEnBandeja({
       charla: { estado: f.estado, ultimoEntranteAt: f.ultimo_entrante_at, ultimoMensajeAt: f.ultimo_mensaje_at },

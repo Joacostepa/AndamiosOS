@@ -2,11 +2,14 @@
 
 import { useMemo } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
-import type { CharlaListada, DetalleCharla, ListaCharlas } from "@/lib/clientes/vista";
+import type { CharlaListada, DetalleCharla, ItemHilo, ListaCharlas } from "@/lib/clientes/vista";
 import type { FranjaCharla } from "@/lib/cotizador-rapido/charla";
 import { cuantasNecesitan, unirSeguimientos } from "@/lib/clientes/vistas-bandeja";
 import { enPestanaSeguimientos } from "@/lib/clientes/seguimiento/en-bandeja";
+import { avisosAlCerrar, ESTADOS_QUE_VENCEN_AL_CERRAR } from "@/lib/clientes/cerrar";
+import type { ItemSeguimiento } from "@/lib/clientes/seguimiento/reglas";
 import type { Auditoria, CorreccionAlquilerPedida, CorreccionPedida, ResultadoDecision, TarjetasCharla, VistaCorreccion } from "@/lib/clientes/vista-aprobacion";
 
 // La bandeja de WhatsApp de clientes del lado de la pantalla.
@@ -17,6 +20,101 @@ import type { Auditoria, CorreccionAlquilerPedida, CorreccionPedida, ResultadoDe
 // Realtime (la migración ya deja la lectura por RLS para quien tiene el módulo).
 
 const BASE = "/api/comercial/clientes";
+
+// ── Interfaz optimista (JS, 10/12: «todo tarda en efectuarse») ──────────────────────────
+// Tomar, soltar, archivar, pasar a Tomás, pasar a alguien y mandar un mensaje se ven en la
+// pantalla al instante: se cambia lo que hay en memoria y el pedido sigue de fondo. Si falla,
+// vuelve como estaba y avisa. Lo que manda algo al cliente desde una tarjeta o escribe en Odoo
+// (aprobar, «Mandar ya», «No es así») sigue esperando al servidor, con el botón ocupado.
+//
+// Mientras hay un cambio en vuelo, la consulta periódica no pisa lo que se ve con datos de antes
+// del cambio: devuelve lo que hay en memoria. Al terminar, se pide de nuevo de verdad.
+
+const enVuelo = new Map<string, number>();
+const hayEnVuelo = (id?: string | null) => (id ? (enVuelo.get(id) ?? 0) > 0 : enVuelo.size > 0);
+function marcarEnVuelo(id: string, delta: 1 | -1) {
+  const n = (enVuelo.get(id) ?? 0) + delta;
+  if (n > 0) enVuelo.set(id, n);
+  else enVuelo.delete(id);
+}
+
+type QC = ReturnType<typeof useQueryClient>;
+
+/** Lo que cambia en la charla al instante. */
+export type CambioCharla = Partial<Pick<CharlaListada, "estado" | "asistente" | "motivo" | "cerradaAt" | "sinLeer">>;
+
+/**
+ * Cambia la charla en la lista y en el detalle (y suma `item` al hilo). Devuelve cómo volver
+ * atrás si el pedido falla.
+ */
+async function alInstante(qc: QC, id: string, cambio: CambioCharla | null, item?: ItemHilo): Promise<() => void> {
+  marcarEnVuelo(id, 1);
+  await Promise.all([qc.cancelQueries({ queryKey: ["clientes-charla", id] }), qc.cancelQueries({ queryKey: ["clientes-charlas"] })]);
+  const detalle = qc.getQueryData<DetalleCharla>(["clientes-charla", id]);
+  // Cómo estaba la fila de ESTA charla en cada lista: al volver atrás se repone sólo eso (otra
+  // charla, u otro mensaje de esta, pueden estar cambiando a la vez).
+  const filasAntes = new Map<string, { charla?: CharlaListada; seguimiento?: CharlaListada }>();
+  if (cambio) {
+    for (const [clave, l] of qc.getQueriesData<ListaCharlas>({ queryKey: ["clientes-charlas"] })) {
+      if (l) filasAntes.set(JSON.stringify(clave), { charla: l.charlas.find((c) => c.id === id), seguimiento: l.seguimientos?.find((c) => c.id === id) });
+    }
+    const tocar = <T extends CharlaListada>(c: T): T => (c.id === id ? { ...c, ...cambio } : c);
+    qc.setQueriesData<ListaCharlas>({ queryKey: ["clientes-charlas"] }, (l) => (l ? { ...l, charlas: l.charlas.map(tocar), seguimientos: l.seguimientos?.map(tocar) } : l));
+  }
+  if (detalle) {
+    qc.setQueryData<DetalleCharla>(["clientes-charla", id], {
+      ...detalle,
+      charla: cambio ? { ...detalle.charla, ...cambio } : detalle.charla,
+      items: item ? [...detalle.items, item] : detalle.items,
+    });
+  }
+  return () => {
+    if (cambio) {
+      for (const [clave, l] of qc.getQueriesData<ListaCharlas>({ queryKey: ["clientes-charlas"] })) {
+        const antes = filasAntes.get(JSON.stringify(clave));
+        if (!l || !antes) continue;
+        const reponer = <T extends CharlaListada>(c: T, a?: CharlaListada): T => (c.id === id && a ? (a as T) : c);
+        qc.setQueryData<ListaCharlas>(clave, { ...l, charlas: l.charlas.map((c) => reponer(c, antes.charla)), seguimientos: l.seguimientos?.map((c) => reponer(c, antes.seguimiento)) });
+      }
+    }
+    const ahora = qc.getQueryData<DetalleCharla>(["clientes-charla", id]);
+    if (ahora && detalle) {
+      qc.setQueryData<DetalleCharla>(["clientes-charla", id], {
+        ...ahora,
+        charla: cambio ? detalle.charla : ahora.charla,
+        items: item ? ahora.items.filter((it) => it.id !== item.id) : ahora.items,
+      });
+    }
+  };
+}
+
+/** Al terminar (bien o mal): deja de proteger lo que se ve y pide todo de nuevo de verdad. */
+function alTerminar(qc: QC, id: string, extra: unknown[][] = []) {
+  marcarEnVuelo(id, -1);
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: ["clientes-charla", id] }),
+    qc.invalidateQueries({ queryKey: ["clientes-charlas"] }),
+    ...extra.map((queryKey) => qc.invalidateQueries({ queryKey })),
+  ]);
+}
+
+/** Yo, con mi nombre, de lo que ya está en memoria (la lista o el detalle). */
+function yoDe(qc: QC, id: string): { id: string; nombre: string } | null {
+  const lista = qc.getQueriesData<ListaCharlas>({ queryKey: ["clientes-charlas"] }).find(([, l]) => !!l)?.[1];
+  const yo = lista?.yo ?? qc.getQueryData<DetalleCharla>(["clientes-charla", id])?.yo;
+  return yo ? { id: yo, nombre: lista?.yoNombre || "vos" } : null;
+}
+
+/** La charla como está en memoria ahora (el detalle o la lista). */
+export function charlaEnMemoria(qc: QC, id: string): CharlaListada | null {
+  const d = qc.getQueryData<DetalleCharla>(["clientes-charla", id])?.charla;
+  if (d) return d;
+  for (const [, l] of qc.getQueriesData<ListaCharlas>({ queryKey: ["clientes-charlas"] })) {
+    const c = l?.charlas.find((x) => x.id === id) ?? l?.seguimientos?.find((x) => x.id === id);
+    if (c) return c;
+  }
+  return null;
+}
 
 export class ErrorPedido extends Error {
   constructor(mensaje: string, readonly status: number, readonly codigo?: string, readonly datos?: Record<string, unknown>) {
@@ -34,10 +132,17 @@ async function pedir<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 /** `cerradas`: cuántas cerradas trae (60 de entrada; «Ver más» suma de a 60). */
+function listaOEnMemoria(qc: QC, cerradas: number): Promise<ListaCharlas> {
+  const ya = qc.getQueryData<ListaCharlas>(["clientes-charlas", cerradas]);
+  if (ya && hayEnVuelo()) return Promise.resolve(ya);
+  return pedir<ListaCharlas>(`${BASE}/conversaciones${cerradas !== 60 ? `?cerradas=${cerradas}` : ""}`);
+}
+
 export function useCharlas(cerradas = 60) {
+  const qc = useQueryClient();
   return useQuery({
     queryKey: ["clientes-charlas", cerradas],
-    queryFn: () => pedir<ListaCharlas>(`${BASE}/conversaciones${cerradas !== 60 ? `?cerradas=${cerradas}` : ""}`),
+    queryFn: () => listaOEnMemoria(qc, cerradas),
     refetchInterval: 8000,
     staleTime: 3000,
     // Al pedir más cerradas, la lista de antes queda a la vista hasta que llegan.
@@ -53,9 +158,10 @@ export function useCharlas(cerradas = 60) {
  * elegido adentro.
  */
 export function useCuentaBandeja(activo: boolean): number | null {
+  const qc = useQueryClient();
   const lista = useQuery({
     queryKey: ["clientes-charlas", 60],
-    queryFn: () => pedir<ListaCharlas>(`${BASE}/conversaciones`),
+    queryFn: () => listaOEnMemoria(qc, 60),
     enabled: activo,
     refetchInterval: 60_000,
     staleTime: 30_000,
@@ -90,9 +196,14 @@ export function useBuscarCharlas(q: string) {
 }
 
 export function useCharla(id: string | null) {
+  const qc = useQueryClient();
   return useQuery({
     queryKey: ["clientes-charla", id],
-    queryFn: () => pedir<DetalleCharla>(`${BASE}/conversaciones/${id}`),
+    queryFn: () => {
+      const ya = qc.getQueryData<DetalleCharla>(["clientes-charla", id]);
+      if (ya && hayEnVuelo(id)) return Promise.resolve(ya);
+      return pedir<DetalleCharla>(`${BASE}/conversaciones/${id}`);
+    },
     enabled: !!id,
     refetchInterval: 4000,
     staleTime: 2000,
@@ -137,19 +248,92 @@ function refrescar(qc: ReturnType<typeof useQueryClient>, id: string) {
   void qc.invalidateQueries({ queryKey: ["clientes-charlas"] });
 }
 
+export type PedidoEstado = {
+  accion: "tomar" | "soltar" | "cerrar" | "devolver" | "pasar" | "desarchivar";
+  forzar?: boolean;
+  nota?: string;
+  para?: string;
+  /** «desarchivar» (el Deshacer de «Archivar»): cómo estaba la charla. */
+  antes?: { estado: "bot" | "espera_ok" | "humano" | "derivada"; asistenteId: string | null; motivo: string | null };
+  /**
+   * Cómo se ve al instante (no viaja al servidor). Sin esto, la pantalla espera la respuesta:
+   * lo usa quien llama cuando el servidor puede pedir una confirmación (archivar con algo
+   * pendiente, tomar una que tiene otra persona).
+   */
+  alInstante?: CambioCharla | null;
+};
+
+/** Cómo queda la charla con cada acción, igual que `cambiarEstado` (bandeja.ts). */
+export function cambioDe(b: Omit<PedidoEstado, "alInstante">, o: { yo: { id: string; nombre: string } | null; antes: CharlaListada | null; para?: { id: string; nombre: string } | null }): CambioCharla | null {
+  switch (b.accion) {
+    case "tomar":
+      return o.yo ? { estado: "humano", asistente: o.yo, cerradaAt: null } : null;
+    case "soltar":
+      return { estado: "derivada", asistente: null };
+    case "cerrar":
+      return { estado: "cerrada", cerradaAt: new Date().toISOString(), sinLeer: 0 };
+    case "devolver":
+      return { estado: "bot", asistente: null, motivo: null };
+    case "pasar":
+      return o.para ? { estado: "humano", asistente: o.para } : null;
+    case "desarchivar": {
+      if (!b.antes) return null;
+      const quien = b.antes.asistenteId;
+      const nombre = quien && o.antes?.asistente?.id === quien ? o.antes.asistente.nombre : quien === o.yo?.id ? o.yo?.nombre : null;
+      return { estado: b.antes.estado, asistente: quien ? { id: quien, nombre: nombre ?? "otra persona" } : null, motivo: b.antes.motivo, cerradaAt: null };
+    }
+  }
+}
+
 export function useCambiarEstado(id: string | null) {
   const qc = useQueryClient();
-  return useMutation<{ ok: true }, ErrorPedido, {
-    accion: "tomar" | "soltar" | "cerrar" | "devolver" | "pasar" | "desarchivar";
-    forzar?: boolean;
-    nota?: string;
-    para?: string;
-    /** «desarchivar» (el Deshacer de «Archivar»): cómo estaba la charla. */
-    antes?: { estado: "bot" | "espera_ok" | "humano" | "derivada"; asistenteId: string | null; motivo: string | null };
-  }>({
-    mutationFn: (b) => pedir(`${BASE}/conversaciones/${id}`, { method: "PATCH", body: JSON.stringify(b) }),
-    onSettled: () => id && refrescar(qc, id),
+  return useMutation<{ ok: true }, ErrorPedido, PedidoEstado, { volver: () => void } | undefined>({
+    // Los cambios de una charla salen de a uno y en orden (archivar y enseguida «Deshacer»).
+    scope: id ? { id: `charla-${id}` } : undefined,
+    mutationFn: (b) => pedir(`${BASE}/conversaciones/${id}`, { method: "PATCH", body: JSON.stringify({ ...b, alInstante: undefined }) }),
+    onMutate: async (b) => (id && b.alInstante ? { volver: await alInstante(qc, id, b.alInstante) } : undefined),
+    // Lo que ya se vio al instante y no salió se avisa acá, no en quien llamó: ese botón puede ya
+    // no estar en pantalla (la fila cambió, el panel se cerró). La confirmación de «Archivar» la
+    // muestra la charla.
+    onError: (e, _b, ctx) => {
+      if (!ctx) return;
+      ctx.volver();
+      if (e.codigo !== "confirmar") toast.error(`${e.message} Quedó como estaba.`);
+    },
+    onSettled: (_r, _e, b) => {
+      if (!id) return;
+      if (b.alInstante) void alTerminar(qc, id);
+      else refrescar(qc, id);
+    },
   });
+}
+
+/** Lo que se ve al instante con una acción, si no hace falta esperar al servidor. */
+export function useCambioAlInstante(id: string | null) {
+  const qc = useQueryClient();
+  return (b: Omit<PedidoEstado, "alInstante">, para?: { id: string; nombre: string } | null) =>
+    id ? cambioDe(b, { yo: yoDe(qc, id), antes: charlaEnMemoria(qc, id), para }) : null;
+}
+
+/**
+ * Si «Archivar» no va a pedir confirmación (sin pregunta sin contestar, sin tarjetas que se
+ * vencen, sin WhatsApp de las 8), con lo que ya está en memoria: entonces se archiva al instante.
+ * Ante la duda, false: la pantalla espera al servidor, que es el que decide.
+ */
+export function useArchivarSinPreguntas(id: string | null) {
+  const qc = useQueryClient();
+  return (): boolean => {
+    if (!id) return false;
+    const detalle = qc.getQueryData<DetalleCharla>(["clientes-charla", id]);
+    const tarjetas = qc.getQueryData<TarjetasCharla>(["clientes-aprobaciones", id]);
+    const fila = qc.getQueriesData<ListaCharlas>({ queryKey: ["clientes-charlas"] }).map(([, l]) => l?.charlas.find((c) => c.id === id)).find(Boolean);
+    if (!detalle || !tarjetas || !fila) return false;
+    return !avisosAlCerrar({
+      hilo: detalle.items.filter((it) => it.estado !== "enviando") as unknown as ItemSeguimiento[],
+      tarjetas: tarjetas.tarjetas.filter((t) => (ESTADOS_QUE_VENCEN_AL_CERRAR as string[]).includes(t.estado)),
+      mailProgramado: !!fila.programado,
+    }).length;
+  };
 }
 
 export type AccionSeguimiento = "pausar" | "reanudar" | "no_seguir" | "retomar" | "fecha" | "mandar_ya" | "no_es_asi";
@@ -213,12 +397,82 @@ export async function subirArchivo(id: string, archivo: File): Promise<ArchivoSu
   return { path: destino.path, mime, nombre: archivo.name };
 }
 
+let numeroProvisorio = 0;
+
+/** El tipo de mensaje de un archivo, como lo guarda el servidor. */
+function tipoDeArchivo(mime: string): string {
+  if (mime.startsWith("image/")) return "image";
+  if (mime.startsWith("audio/")) return "audio";
+  if (mime.startsWith("video/")) return "video";
+  return "document";
+}
+
+/**
+ * Mandar un mensaje: aparece en el hilo al instante con el relojito («enviando»), como en
+ * WhatsApp, y si la charla no era tuya pasa a ser tuya. Los mensajes de una charla salen de a uno
+ * y en orden. Si falla, el mensaje se saca y quien llama devuelve el texto a la caja.
+ */
 export function useResponder(id: string | null) {
   const qc = useQueryClient();
-  return useMutation<{ ok: true; id: string }, ErrorPedido, { texto?: string; archivo?: ArchivoSubido }>({
+  return useMutation<{ ok: true; id: string }, ErrorPedido, { texto?: string; archivo?: ArchivoSubido }, { volver: () => void } | undefined>({
+    scope: id ? { id: `charla-${id}` } : undefined,
     mutationFn: (b) => pedir(`${BASE}/conversaciones/${id}/responder`, { method: "POST", body: JSON.stringify(b) }),
-    onSettled: () => id && refrescar(qc, id),
+    onMutate: async (b) => {
+      if (!id) return undefined;
+      const yo = yoDe(qc, id);
+      const antes = charlaEnMemoria(qc, id);
+      const item: ItemHilo = {
+        id: `provisorio-${++numeroProvisorio}`,
+        direccion: "saliente",
+        autor: "persona",
+        autorNombre: yo?.nombre ?? null,
+        tipo: b.archivo ? tipoDeArchivo(b.archivo.mime) : "text",
+        texto: b.texto ?? null,
+        adjunto: b.archivo ? { tipo: "archivo", mime: b.archivo.mime, nombre: b.archivo.nombre, url: null, pendiente: true, error: null } : null,
+        transcripcion: null,
+        estado: "enviando",
+        errorCodigo: null,
+        errorDetalle: null,
+        momento: new Date().toISOString(),
+      };
+      const mia = antes?.estado === "humano" && antes.asistente?.id === yo?.id;
+      const cambio: CambioCharla | null = !mia && yo ? { estado: "humano", asistente: yo, cerradaAt: null } : null;
+      return { volver: await alInstante(qc, id, cambio, item) };
+    },
+    // Acá y no en la caja: la caja puede ya no estar (se cambió de charla) o haber mandado otro.
+    onError: (e, b, ctx) => {
+      ctx?.volver();
+      toast.error(`No salió tu mensaje: ${e.message}`, { description: b.texto ? "Volvió a la caja para mandarlo de nuevo." : undefined });
+      if (id) devolverALaCaja(id, { texto: b.texto ?? "", archivo: b.archivo ?? null });
+    },
+    onSettled: () => {
+      if (id) void alTerminar(qc, id);
+    },
   });
+}
+
+/**
+ * Un mensaje que no salió vuelve a la caja de su charla, esté abierta o no: si está abierta lo
+ * toma al instante; si no, cuando se abra.
+ */
+const devueltos = new Map<string, { texto: string; archivo: ArchivoSubido | null }>();
+const avisarDevuelto = new Set<() => void>();
+function devolverALaCaja(id: string, m: { texto: string; archivo: ArchivoSubido | null }) {
+  const ya = devueltos.get(id);
+  devueltos.set(id, { texto: [ya?.texto, m.texto].filter(Boolean).join("\n"), archivo: m.archivo ?? ya?.archivo ?? null });
+  for (const f of avisarDevuelto) f();
+}
+/** Lo que volvió a la caja de esta charla (y se saca de la espera). */
+export function tomarDevuelto(id: string): { texto: string; archivo: ArchivoSubido | null } | null {
+  const m = devueltos.get(id) ?? null;
+  devueltos.delete(id);
+  return m;
+}
+export function escucharDevueltos(f: () => void): () => void {
+  avisarDevuelto.add(f);
+  return () => {
+    avisarDevuelto.delete(f);
+  };
 }
 
 /** «Mejorar con IA» (JS, 30/11): el borrador reescrito en el tono de Tomás. No manda nada. */

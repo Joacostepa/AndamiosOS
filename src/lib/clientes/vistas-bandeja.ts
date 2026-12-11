@@ -89,7 +89,7 @@ const DIA = 86_400_000;
  */
 export const DIAS_ARCHIVADA_SIN_CONTESTAR = 7;
 
-type ParaNecesitan = Pick<CharlaListada, "id" | "estado" | "ultimoEntranteAt" | "ultimoMensajeAt" | "ultimoResumen" | "okDesde">;
+type ParaNecesitan = Pick<CharlaListada, "id" | "estado" | "ultimoEntranteAt" | "ultimoMensajeAt" | "ultimoResumen" | "okDesde" | "cerradaAt">;
 
 /**
  * El cliente escribió último: nada nuestro (Tomás, una persona, un texto fijo) salió después. La
@@ -111,13 +111,18 @@ function esSoloAcuse(resumen: string | null): boolean {
 
 /**
  * «Le debemos respuesta» (§2.1): el cliente escribió último, no fue un simple «ok» o «gracias», y
- * no la atiende Tomás. Incluye las archivadas sin responder (de los últimos días). Las de
- * «Seguimientos» no: la plantilla salió después aunque no figure como último mensaje.
+ * no la atiende Tomás. Incluye las archivadas sin responder (de los últimos días), salvo que una
+ * persona la haya archivado después de leer lo último del cliente: archivar es decidir que no hace
+ * falta contestar (JS, 10/12). Las de «Seguimientos» no: la plantilla salió después aunque no
+ * figure como último mensaje.
  */
 export function leDebemosRespuesta(c: ParaNecesitan, ahora: number = Date.now(), enSeguimiento: ReadonlySet<string> = new Set()): boolean {
   if (c.estado === "bot" || enSeguimiento.has(c.id)) return false;
   if (!clienteEscribioUltimo(c) || esSoloAcuse(c.ultimoResumen)) return false;
-  if (c.estado === "cerrada" && ahora - Date.parse(c.ultimoEntranteAt!) > DIAS_ARCHIVADA_SIN_CONTESTAR * DIA) return false;
+  if (c.estado === "cerrada") {
+    if (ahora - Date.parse(c.ultimoEntranteAt!) > DIAS_ARCHIVADA_SIN_CONTESTAR * DIA) return false;
+    if (c.cerradaAt && Date.parse(c.cerradaAt) >= Date.parse(c.ultimoEntranteAt!)) return false;
+  }
   return true;
 }
 

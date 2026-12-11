@@ -104,6 +104,8 @@ export type CharlaListada = {
   ultimoMensajeAt: string | null;
   ultimoEntranteAt: string | null;
   ultimoResumen: string | null;
+  /** Cuándo la archivó una persona (estado «cerrada»). */
+  cerradaAt?: string | null;
   sinLeer: number;
   optOut: boolean;
   createdAt: string;
@@ -249,7 +251,7 @@ export function pastilla(c: Pick<CharlaListada, "estado" | "motivo" | "asistente
  * barra de decisión) ni cuenta como «le debemos respuesta» (la bandeja). Puede ser una sola
  * palabra o varias seguidas, con comas, puntos o signos.
  */
-const ACUSE = /^(?:(?:ok(?:a|ey|is)?|dale|gracias|muchas|mil|genial|perfecto|bueno|buenisimo|buenísimo|listo|joya|👍|🙏|👌)[\u{1F3FB}-\u{1F3FF}\uFE0F]*[\s.,;!¡]*)+$/iu;
+const ACUSE = /^(?:(?:a+h*|ah+|ok(?:a|ey|is)?|dale|gracias|muchas|mil|genial|perfecto|bueno|buenisimo|buenísimo|listo|joya|👍|🙏|👌)[\u{1F3FB}-\u{1F3FF}\uFE0F]*[\s.,;!¡]*)+$/iu;
 
 export function esAcuse(texto: string | null | undefined): boolean {
   return ACUSE.test((texto ?? "").trim());

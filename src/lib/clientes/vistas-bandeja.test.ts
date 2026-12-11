@@ -52,6 +52,8 @@ test("le debemos respuesta: escribió último, no fue un «ok» y no la atiende 
   assert.equal(leDebemosRespuesta(charla({ estado: "humano", ...pregunto, ultimoResumen: "Ok, gracias!" }), AHORA), false);
   assert.equal(leDebemosRespuesta(charla({ estado: "humano", ...pregunto, ultimoResumen: "Reaccionó con 👍" }), AHORA), false);
   assert.equal(leDebemosRespuesta(charla({ estado: "cerrada", ...pregunto, ultimoEntranteAt: hace(24 * 10), ultimoMensajeAt: hace(24 * 10) }), AHORA), false, "archivada hace mucho");
+  assert.equal(leDebemosRespuesta(charla({ estado: "cerrada", ...pregunto, cerradaAt: hace(0) }), AHORA), false, "la archivó una persona después de leer lo último del cliente");
+  assert.equal(leDebemosRespuesta(charla({ estado: "humano", ...pregunto, ultimoResumen: "A ok gracias" }), AHORA), false, "«A ok gracias» es un acuse");
   const conSeguimiento = charla({ estado: "cerrada", ...pregunto });
   assert.equal(leDebemosRespuesta(conSeguimiento, AHORA, new Set([conSeguimiento.id])), false, "después salió la plantilla de seguimiento");
 });

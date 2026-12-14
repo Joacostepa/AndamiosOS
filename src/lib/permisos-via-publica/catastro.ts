@@ -44,9 +44,14 @@ async function pedir<T>(url: string, intentos = 3): Promise<T> {
 export type Puerta = { calle: string; altura: number; codigo_calle: number };
 export type Parcela = { smp: string; seccion: string; manzana: string; parcela: string; puertas: Puerta[] };
 
-/** "Ing. Huergo 913 esq. Estados Unidos, CABA" → "Ing. Huergo 913". */
-function direccionBuscable(direccion: string): string {
-  return direccion.split(/\s+esq\.?\s+|,|\s+al\s+\d/i)[0].replace(/\bC\.?A\.?B\.?A\.?\b/gi, "").trim();
+/**
+ * "Ing. Huergo 913 esq. Estados Unidos, CABA" → "Ing. Huergo 913".
+ * Un rango de alturas queda en la primera: USIG no encuentra "AV CONGRESO 2530 A 2534" (S03186,
+ * 14/12) y sí "AV CONGRESO 2530", y el frente igual sale con todas las puertas del lote.
+ */
+export function direccionBuscable(direccion: string): string {
+  return direccion.split(/\s+esq\.?\s+|,|\s+al\s+\d/i)[0].replace(/\bC\.?A\.?B\.?A\.?\b/gi, "").trim()
+    .replace(/(\d+)\s*(?:\s(?:a|y)\s|\/|-)\s*\d+$/i, "$1");
 }
 
 /** "C.R Escalada de San Martín 2138" → "Escalada de San Martín 2138". */

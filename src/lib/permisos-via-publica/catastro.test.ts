@@ -68,3 +68,14 @@ test("el catastro contesta que no hay puertas: no es una falla", async () => {
   simular({ usig: () => json(USIG_OK), epok: () => json({}) });
   assert.deepEqual(await buscarFrente(DIRECCION, []), { frente: null, origen: null, fallo: null });
 });
+
+test("un rango de alturas se busca por la primera (Av. Congreso 2530 a 2534, 14/12)", async () => {
+  const { direccionBuscable } = await import("./catastro.ts");
+  assert.equal(direccionBuscable("AV CONGRESO 2530 A 2534"), "AV CONGRESO 2530");
+  assert.equal(direccionBuscable("Av. Congreso 2530 y 2534, CABA"), "Av. Congreso 2530");
+  assert.equal(direccionBuscable("Pasco 450/452"), "Pasco 450");
+  assert.equal(direccionBuscable("Pasco 450-452"), "Pasco 450");
+  assert.equal(direccionBuscable("Corrientes 1200 al 1210"), "Corrientes 1200");
+  assert.equal(direccionBuscable("24 de Noviembre 1234"), "24 de Noviembre 1234");
+  assert.equal(direccionBuscable("Ing. Huergo 913 esq. Estados Unidos"), "Ing. Huergo 913");
+});

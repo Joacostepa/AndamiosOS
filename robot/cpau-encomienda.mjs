@@ -52,6 +52,16 @@ const RELLENO = new Set(["AV", "AVDA", "AVENIDA", "DR", "GRAL", "ING", "PJE", "P
 /** Mayúsculas, sin tildes ni puntuación: "TRELLES, MANUEL R." → "TRELLES MANUEL R". */
 const plano = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[^A-Z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
 
+// Grados y títulos: el catastro a veces los escribe enteros y el CPAU abreviados (Frías 228,
+// 14/12: "FRIAS, EUSTOQUIO, TTE. GENERAL" contra "FRIAS EUSTOQUIO TTE.GRAL."). Los dos lados se
+// comparan con la abreviatura, así "GENERAL" y "GRAL" cuentan como la misma palabra.
+const ABREVIATURA = {
+  AVENIDA: "AV", AVDA: "AV", PASAJE: "PJE", GENERAL: "GRAL", TENIENTE: "TTE", CORONEL: "CNEL",
+  SARGENTO: "SGTO", ALMIRANTE: "ALTE", COMANDANTE: "CMTE", CAPITAN: "CAP", MARISCAL: "MCAL",
+  DOCTOR: "DR", INGENIERO: "ING", PRESIDENTE: "PTE", PROFESOR: "PROF", MONSENOR: "MONS",
+};
+const comparable = (s) => plano(s).split(" ").filter(Boolean).map((p) => ABREVIATURA[p] ?? p);
+
 /**
  * La palabra que se escribe en "Calle a Buscar": la primera que no sea "AV", "DR"… El
  * catastro y el CPAU empiezan igual ("TRELLES, MANUEL R." / "TRELLES MANUEL RICARDO"), así
@@ -69,17 +79,17 @@ export function palabraParaBuscar(calle) {
  * persona: una calle equivocada es una encomienda equivocada).
  */
 export function elegirCalle(opciones, calle) {
-  const palabras = plano(calle).split(" ").filter(Boolean);
+  const palabras = comparable(calle);
   const cumple = (req) => opciones.filter((o) => {
-    const t = plano(o.text).split(" ");
+    const t = comparable(o.text);
     return req.every((q) => t.some((x) => x.startsWith(q)));
   });
   let candidatas = cumple(palabras);
   if (!candidatas.length) candidatas = cumple(palabras.filter((p) => !RELLENO.has(p)));
   if (candidatas.length <= 1) return candidatas[0] ?? null;
-  const exacta = candidatas.filter((o) => plano(o.text) === plano(calle));
+  const exacta = candidatas.filter((o) => comparable(o.text).join(" ") === palabras.join(" "));
   if (exacta.length === 1) return exacta[0];
-  const largo = (o) => plano(o.text).split(" ").length;
+  const largo = (o) => comparable(o.text).length;
   const menor = Math.min(...candidatas.map(largo));
   const cortas = candidatas.filter((o) => largo(o) === menor);
   return cortas.length === 1 ? cortas[0] : null;

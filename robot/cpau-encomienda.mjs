@@ -21,7 +21,7 @@
 //   - Histórico antes y después contando por R.Nro (los intentos sin terminar no tienen
 //     RETP Nro): en la primera pasada no puede aparecer ninguna fila.
 import { chromium } from "playwright";
-import { CierreFrenado, bajarRegistro, buscarCertificadoEnMail, cargarEnPlataforma, firmarRegistro, pagarEncomienda } from "./cpau-cierre.mjs";
+import { CierreFrenado, bajarRegistro, buscarCertificadoEnMail, cargarEnPlataforma, firmarRegistro, pagarEncomienda, PRECIO_ENCOMIENDA } from "./cpau-cierre.mjs";
 import { mismoFrente, retpGuardado } from "../src/lib/permisos-via-publica/certificado-cpau.mjs";
 
 const RETP = "https://retp.cpau.org";
@@ -498,12 +498,12 @@ async function continuarCierre({ db, tarea, log, p, ahora, obra, doc, evento, av
       if (!r.comprobante || !cierre.pago?.comprobante) throw new CierreFrenado(`La encomienda se pagó (operación ${r.operacion}) pero no se pudo guardar el comprobante: conseguirlo en perfil.cpau.org`);
       const comprobante = cierre.pago.comprobante;
       await guardar({ etapa: "pagada", pago: { ...cierre.pago, aprobado_at: ahora(), comprobante, texto: r.texto, url: r.url } });
-      await evento(`Encomienda pagada en la tienda del CPAU: $50.000, operación ${r.operacion}.`, { tarea_id: tarea.id, operacion: r.operacion });
+      await evento(`Encomienda pagada en la tienda del CPAU: ${PRECIO_ENCOMIENDA}, operación ${r.operacion}.`, { tarea_id: tarea.id, operacion: r.operacion });
       await aviso({
         tipo: "permiso_novedad",
         clave: `permiso_novedad:tramite:${tarea.tramite_id}:encomienda-pagada:${tarea.id}`,
         titulo: `Encomienda del CPAU pagada — ${obra}`,
-        descripcion: `$50.000 con la tarjeta del robot · operación ${r.operacion} · R.Nro ${registro}.`,
+        descripcion: `${PRECIO_ENCOMIENDA} con la tarjeta del robot · operación ${r.operacion} · R.Nro ${registro}.`,
       });
     }
 

@@ -321,7 +321,7 @@ function DialogoEncomienda({ ficha, onCerrar, revisarAntes }: { ficha: FichaPerm
       titulo={`¿Armar la encomienda del CPAU de ${t.direccion}?`}
       texto={t.es_prueba
         ? "Prueba: el robot la completa en el CPAU hasta Confirmar y nunca la finaliza."
-        : "El robot hace todo solo: la carga y la finaliza en el CPAU a nombre de Hougassian, firma el registro, la paga con la tarjeta ($50.000) y la envía. Finalizada no se deshace, y armarla de nuevo es otro pago."}
+        : "El robot hace todo solo: la carga y la finaliza en el CPAU a nombre de Hougassian, firma el registro, la paga con la tarjeta ($60.000) y la envía. Finalizada no se deshace, y armarla de nuevo es otro pago."}
       confirmar={revisarAntes ? "Volver a armarla" : "Armar la encomienda"}
       deshabilitado={!revise}
       cargando={encomienda.isPending}

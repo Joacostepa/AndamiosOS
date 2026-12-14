@@ -1,12 +1,47 @@
-# Handoff — Gestoría de permisos de andamio (actualizado 2026-11-10)
+# Handoff — Gestoría de permisos de andamio (actualizado 2026-12-14)
 
 Para retomar en una sesión nueva. El diseño completo y todo lo aprendido está en
 `docs/permisos/modulo.md`; esto es el estado, **lo que falta para que el circuito
 quede 100 % automático** y el orden para seguir.
 
 Para arrancar: "Leé docs/permisos/handoff.md y docs/permisos/modulo.md y
-seguimos con lo que falta". **Empezar por § "10/11", § "03/11", § "02/11", § "22/10", § "20/10", § "17/10", § "15/10 a la noche", § "15/10", § "14/10", § "Rediseño implementado", después § "09/10 a la noche", § "09/10", § "06/10", § "02/10" y § "Estado al 26/09", seguir con
+seguimos con lo que falta". **Empezar por § "14/12", § "10/11", § "03/11", § "02/11", § "22/10", § "20/10", § "17/10", § "15/10 a la noche", § "15/10", § "14/10", § "Rediseño implementado", después § "09/10 a la noche", § "09/10", § "06/10", § "02/10" y § "Estado al 26/09", seguir con
 § "17/09 — primera encomienda cerrada sola", § "Noche 16/09" y § "Estado 16/09 19:00".**
+
+---
+
+## 14/12 — el CPAU subió la encomienda a $60.000
+
+**Qué pasó:** desde el 10/12 la tienda del CPAU le pide a Decidir `MONTO=6000000` ($60.000). El robot
+exigía exactamente $50.000 y frenaba antes de «Aceptar», así que **no se pagó nada**. Quedaron frenadas
+en «firmada» (finalizadas en el RETP, con el registro firmado y sin pagar):
+
+| Tarea | Trámite | R.Nro |
+| --- | --- | --- |
+| 145 | `b054163b…` Av. Gral. Las Heras 2044 (S03111) | 00329530656 |
+| 146 | `88cd50f2…` Av. del Libertador 4880 | 00329530685 |
+
+Las dos tienen el resto del legajo en ok, póliza incluida. En un reintento de la 145 la tienda no mostró
+el producto, pero el siguiente volvió a dar el error del monto: tomarlo como una falla del momento.
+
+**Arreglo (JS confirmó el precio nuevo, $60.000):** `MONTO_CENTAVOS = "6000000"` y `PRECIO_ENCOMIENDA`
+exportado desde `cpau-cierre.mjs`, que se usa en el error, el evento y el aviso de pago. El control sigue
+exacto: si el CPAU vuelve a cambiar el precio, el robot frena sin pagar y hay que actualizarlo ahí. El
+texto de «Armar la encomienda» en la ficha dice $60.000.
+
+**El robot está parado desde el sábado 12/12 a las 23:13** (última vuelta en `pvp_robot`). La tarea 148
+(`tad_revisar`, pedida el 14/12 a las 12:38) sigue `pendiente`.
+
+**Pendientes:**
+
+1. **Levantar el robot en la Mac mini y que tome el código nuevo:** `tail ~/Library/Logs/andamios-robot-tad.log`,
+   y después `git pull && bash robot/instalar-launchd.sh` en `~/Desktop/Web-App/44-AndamiosOS` (si cambió
+   `package.json`, antes `npm install`).
+2. **«Reanudar el cierre»** en las fichas de Las Heras 2044 y Libertador 4880: siguen desde «firmada», pagan
+   $60.000 cada una y las cargan en la Plataforma.
+3. **Frías 228 (`41a3c493…`), aparte:** tareas 133 y 144 frenadas porque la calle "FRIAS, EUSTOQUIO, TTE.
+   GENERAL" no coincide con el catálogo del CPAU ("FRIAS EUSTOQUIO TTE.GRAL."). No tiene que ver con el
+   precio.
 
 ---
 

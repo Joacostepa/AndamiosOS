@@ -6,7 +6,7 @@
 //      CPAU y el propietario con el DNI del comitente), que no es la que se firma.
 //   2. FIRMAS: JS como comitente y Hougassian ("Firma 01") como matriculado, en las 3 hojas. La
 //      columna "Firma CPAU" la completa el Consejo al visar: NUNCA se agrega acá.
-//   3. PAGO: tienda de perfil.cpau.org, producto 51 ($50.000), Visa crédito → formulario de Decidir
+//   3. PAGO: tienda de perfil.cpau.org, producto 51 ($60.000 desde el 10/12/2026; antes $50.000), Visa crédito → formulario de Decidir
 //      con la tarjeta de robot/.env.robot. Una sola vez por trámite: antes de "Aceptar" queda
 //      anotado en la tarea, y un pago intentado sin confirmar frena todo hasta que lo mire una persona.
 //   4. CARGA: tramites.cpau.org/Plataforma (matrícula + DNI → "Habilitación de estructuras
@@ -37,7 +37,9 @@ const PRODUCTO = "https://perfil.cpau.org/store/productos/51";
 const PLATAFORMA = "https://tramites.cpau.org/Plataforma";
 const MATRICULA = "12658";
 const DNI_MATRICULADO = "11816203"; // Hougassian: "Datos Matrícula" del RETP y el registro
-const MONTO_CENTAVOS = "5000000"; // $50.000,00
+// Lo que el CPAU le pide a Decidir. Si cambia, el robot frena antes de pagar: se actualiza acá (JS confirma).
+export const PRECIO_ENCOMIENDA = "$60.000"; // desde el 10/12/2026 (antes $50.000)
+const MONTO_CENTAVOS = "6000000"; // $60.000,00
 const COMERCIO_DECIDIR = "00050711";
 const MAX_PLATAFORMA = 3_000_000; // la Plataforma rechaza archivos de más de 3 MB
 
@@ -238,7 +240,7 @@ export async function pagarEncomienda({ context, foto = async () => {}, alIntent
     await page.waitForURL(/decidir\.com\/forms\/Validar/, { timeout: 60000 });
     await page.waitForTimeout(2000);
     if (!decidir) throw new Error("No se vio el pedido a Decidir: no se sabe el n° de operación");
-    if (decidir.MONTO !== MONTO_CENTAVOS) throw new Error(`El monto que manda el CPAU a Decidir no es $50.000 (MONTO=${decidir.MONTO})`);
+    if (decidir.MONTO !== MONTO_CENTAVOS) throw new Error(`El monto que manda el CPAU a Decidir no es ${PRECIO_ENCOMIENDA} (MONTO=${decidir.MONTO})`);
     if (decidir.NROCOMERCIO !== COMERCIO_DECIDIR) throw new Error(`El comercio de Decidir no es el del CPAU (${decidir.NROCOMERCIO})`);
     const operacion = decidir.NROOPERACION;
     if (!/^\d+$/.test(operacion ?? "")) throw new Error("Decidir no trajo un n° de operación");

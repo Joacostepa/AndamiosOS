@@ -5,8 +5,95 @@ Para retomar en una sesión nueva. El diseño completo y todo lo aprendido está
 quede 100 % automático** y el orden para seguir.
 
 Para arrancar: "Leé docs/permisos/handoff.md y docs/permisos/modulo.md y
-seguimos con lo que falta". **Empezar por § "14/12", § "10/11", § "03/11", § "02/11", § "22/10", § "20/10", § "17/10", § "15/10 a la noche", § "15/10", § "14/10", § "Rediseño implementado", después § "09/10 a la noche", § "09/10", § "06/10", § "02/10" y § "Estado al 26/09", seguir con
+seguimos con lo que falta". **Empezar por § "14/12 — en la Mac mini", § "14/12 — mudar el robot", § "14/12", § "10/11", § "03/11", § "02/11", § "22/10", § "20/10", § "17/10", § "15/10 a la noche", § "15/10", § "14/10", § "Rediseño implementado", después § "09/10 a la noche", § "09/10", § "06/10", § "02/10" y § "Estado al 26/09", seguir con
 § "17/09 — primera encomienda cerrada sola", § "Noche 16/09" y § "Estado 16/09 19:00".**
+
+---
+
+## 14/12 — en la Mac mini, ahora (JS abre el proyecto ahí)
+
+Lo primero, antes de la mudanza: que el robot vuelva a andar en la Mac mini y cierre las dos encomiendas
+trabadas por el precio (§ "14/12"). En `~/Desktop/Web-App/44-AndamiosOS`:
+
+1. **Ver por qué paró:** `tail -100 ~/Library/Logs/andamios-robot-tad.log`. La última vuelta en `pvp_robot`
+   fue el **12/12 a las 23:13**. El último error anotado (23:56 del 12/12) es un timeout tocando
+   «Iniciar sesión» en TAD, pero después de eso hubo una vuelta ok, así que probablemente no es la causa.
+   Lo más probable es un corte de luz, un reinicio o la sesión cerrada.
+2. **Bajar el código nuevo** (`0fe7b27`, encomienda a $60.000): `git pull`. Si cambió `package.json`
+   desde el 10/11 (`git diff --stat <commit anterior> HEAD -- package.json package-lock.json`), correr
+   `npm install` antes. Si no, la actualización diaria se traba sola, como pasó en noviembre.
+3. **Reiniciar el robot:** `bash robot/instalar-launchd.sh` y ver en el log una vuelta OK.
+4. **Ver en `pvp_robot`** que `ultima_revision_at` sea de hoy, y que la tarea **148** (`tad_revisar`,
+   pendiente desde el 14/12 a las 12:38) pase a ok.
+5. **«Reanudar el cierre»** en las fichas de **Av. Gral. Las Heras 2044** (tarea 145) y **Av. del
+   Libertador 4880** (tarea 146). Cada una paga $60.000, se carga en la Plataforma y después espera el
+   certificado. Controlar el evento "Encomienda pagada en la tienda del CPAU: $60.000".
+6. **Para que un corte no lo vuelva a dejar parado** mientras siga en la Mac: en Ajustes del Sistema →
+   Energía, «Arrancar automáticamente después de un corte de luz». En Usuarios y grupos, el inicio de
+   sesión automático: el LaunchAgent sólo corre con la sesión abierta. Con FileVault prendido no se puede
+   iniciar sesión sola; en ese caso, anotarlo.
+7. **Ver si llegó el aviso de caída** de `/api/permisos-via-publica/latido` (Slack / notificaciones) por
+   el corte del sábado. Si no llegó, revisar `robot-latido.ts`.
+
+---
+
+## 14/12 — mudar el robot a un servidor en Argentina (decidido por JS, falta contratar)
+
+**Por qué:** en la Mac mini, un corte de luz o de internet, un reinicio o la sesión cerrada dejan el
+robot afuera. Pasó del 12/12 al 14/12 sin que nadie se enterara.
+
+**Por qué en Argentina:** TAD, AGIP (que tiene un firewall que ya bloquea pedidos raros) y el pago con
+tarjeta en Decidir (antifraude) pueden rechazar una conexión extranjera, y un pago intentado sin
+confirmar frena todo. Con un servidor en el país la conexión sale igual que desde la Mac.
+
+**Precios consultados el 14/12/2026** (páginas de los proveedores, a confirmar al contratar):
+
+| Proveedor | Plan | Precio por mes | Comentarios |
+| --- | --- | --- | --- |
+| **DonWeb** (argentino) | 2 vCPU · 2 GB · 20 GB NVMe | $9.709 con 55 % de descuento ($21.575 sin descuento) | En pesos, con IVA incluido, factura local e IP fija. No dice cuánto dura el descuento. |
+| **DonWeb** | 2 vCPU · 8 GB · 20 GB | $12.698 con descuento ($28.219 sin descuento) | **El recomendado.** |
+| LightNode (servidor en Buenos Aires) | 2 vCPU · 4 GB · 50 GB | US$14,70 | Cobra por hora y en dólares con tarjeta (más impuestos), sin factura argentina. |
+| VPS Argentina (Chacarita) | 2 vCPU · 2 GB · 30 GB | $29.700 | Agotado el 14/12. |
+| AWS, zona Buenos Aires (`us-east-1-bue-1a`) | T3 | No publican el precio de esa zona | Más caro y más complejo; descartado. |
+
+El robot abre un Chrome por trámite: 2 GB es el mínimo y 4 GB o más es lo cómodo.
+
+**Lo que necesita el servidor** (Ubuntu 24.04, sin interfaz gráfica):
+- Node (la misma versión mayor que en la Mac mini), git, `npm ci` y `npx playwright install --with-deps
+  chromium`.
+- `qpdf` y `ghostscript` (`apt install qpdf ghostscript`). `tad-presentar.mjs` los busca en
+  `/opt/homebrew/bin` y, si no están ahí, en el PATH: en Linux los encuentra sin cambiar nada.
+- Zona horaria `America/Argentina/Buenos_Aires`. El robot calcula sus horarios con `Intl`, pero los
+  logs quedan más claros.
+- **Un servicio de systemd en lugar de `instalar-launchd.sh`:** `Restart=always`, `RestartSec=60` y
+  arranque con el sistema, para reemplazar el KeepAlive y el ThrottleInterval. `actualizar.mjs` ya
+  funciona así: baja main, se cierra y el que lo administra lo vuelve a arrancar. Falta escribir
+  `robot/instalar-systemd.sh` y el `.service`.
+- Una deploy key de GitHub **de sólo lectura** para el `git pull` diario.
+- Un usuario propio para el robot (no root), con `robot/.env.robot` en modo 600.
+
+**Las claves:** `robot/.env.robot` existe **sólo en la Mac mini**. Tiene `MIBA_USUARIO/CLAVE`,
+`CPAU_USUARIO/CLAVE`, `CPAU_TARJETA_*` (la tarjeta), `PERMISOS_BUZON(_CLAVE)` (el mail
+permisos-andamio@), `SLACK_WEBHOOK_*`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`,
+`NEXT_PUBLIC_APP_URL`, `ODOO_URL` y `CAPTURAS_DIR`. JS lo copia directo, con
+`scp robot/.env.robot robot@<ip>:~/AndamiosOS/robot/`, desde la Mac mini. **Nunca por chat ni por git.**
+Ajustar `CAPTURAS_DIR` a una ruta de Linux.
+
+**Orden de la mudanza:**
+
+1. JS contrata DonWeb (2 vCPU · 8 GB, Ubuntu) y pasa el acceso SSH (a Claude o a Juan Pablo).
+2. Escribir `robot/instalar-systemd.sh` y el `.service` (se puede hacer antes de contratar).
+3. Instalar en el servidor y **probar sin pagar ni presentar**: `prueba-tad-acceso.mjs` (login en
+   miBA/TAD) y `prueba-cpau.mjs` (login en el RETP), más una consulta a EPOK/USIG. Si TAD o AGIP lo
+   rechazan, no seguir: volver a mirar el proveedor.
+4. Copiar `.env.robot` (JS).
+5. **Cambio:** apagar el robot de la Mac (`bash robot/instalar-launchd.sh --desinstalar`) y **después**
+   prender el servicio en el servidor. Nunca los dos a la vez: compiten por la misma cola y la misma
+   sesión de TAD.
+6. Controlar la primera vuelta en `pvp_robot`: `equipo` tiene que pasar de `Mac-mini.local` al nombre
+   del servidor. La primera encomienda real pagada desde el servidor se mira de cerca (antifraude de
+   Decidir).
+7. La Mac mini queda de respaldo, con el agente desinstalado.
 
 ---
 

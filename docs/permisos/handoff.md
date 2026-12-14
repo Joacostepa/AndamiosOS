@@ -5,8 +5,47 @@ Para retomar en una sesión nueva. El diseño completo y todo lo aprendido está
 quede 100 % automático** y el orden para seguir.
 
 Para arrancar: "Leé docs/permisos/handoff.md y docs/permisos/modulo.md y
-seguimos con lo que falta". **Empezar por § "14/12 — en la Mac mini", § "14/12 — mudar el robot", § "14/12", § "10/11", § "03/11", § "02/11", § "22/10", § "20/10", § "17/10", § "15/10 a la noche", § "15/10", § "14/10", § "Rediseño implementado", después § "09/10 a la noche", § "09/10", § "06/10", § "02/10" y § "Estado al 26/09", seguir con
+seguimos con lo que falta". **Empezar por § "14/12 a la noche — hecho", § "14/12 — en la Mac mini", § "14/12 — mudar el robot", § "14/12", § "10/11", § "03/11", § "02/11", § "22/10", § "20/10", § "17/10", § "15/10 a la noche", § "15/10", § "14/10", § "Rediseño implementado", después § "09/10 a la noche", § "09/10", § "06/10", § "02/10" y § "Estado al 26/09", seguir con
 § "17/09 — primera encomienda cerrada sola", § "Noche 16/09" y § "Estado 16/09 19:00".**
+
+---
+
+## 14/12 a la noche — hecho: robot andando y 6 encomiendas cerradas
+
+Pasos 2 a 5 de § "14/12 — en la Mac mini" hechos (falta el 6, Ajustes de la Mac, y el 7, el aviso
+de caída). `git pull` + `npm install` (sharp y web-push) y `robot/instalar-launchd.sh`. Vuelta OK a
+las 19:09.
+
+| Ficha | R.Nro | Pago ($60.000) | Cómo |
+| --- | --- | --- | --- |
+| Las Heras 2044 (S03111) | 00329530656 | 296498 | «Reanudar el cierre» desde «firmada» |
+| Libertador 4880 (S03161) | 00329530685 | 296499 | «Reanudar el cierre» desde «firmada» |
+| Frías 228 (S03041) | 00329531032 | 296501 | «Volver a armarla», después de `c1e5a16` |
+| Pasco 450 (S03159) | 00329531033 | 296502 | «Armar la encomienda» (JS dio el OK con el total) |
+| Billinghurst 286 (S03214) | 00329531034 | 296503 | «Armar la encomienda» |
+| Av. Congreso 2530 a 2534 (S03186) | 00329531035 | 296504 | «Armar», después de `a969bcb` |
+
+Las 6 quedaron cargadas en la Plataforma y esperan el certificado por mail. Pasco y Billinghurst,
+además, el endoso de Segucom.
+
+**Dos arreglos:**
+
+- **`c1e5a16` — calle con el grado abreviado** (Frías 228, tareas 133 y 144). El catastro dice
+  "FRIAS, EUSTOQUIO, TTE. GENERAL" y el catálogo del CPAU "FRIAS EUSTOQUIO TTE.GRAL.": "GENERAL" no
+  empieza como "GRAL" y `elegirCalle` descartaba la única opción. Ahora los dos lados se comparan
+  con la abreviatura (general, teniente, coronel, doctor, ingeniero…). Sigue frenando si hay más de
+  una calle o ninguna. Toca el robot: reinstalado.
+- **`a969bcb` — dirección con rango de alturas** (Congreso). USIG no normaliza "AV CONGRESO 2530 A
+  2534", así que «Armar» daba "No se encontraron las puertas del lote" (sin crear tarea ni pagar) y
+  el croquis había salido **sin plancheta** (observado, bloquea la presentación). `direccionBuscable`
+  deja la primera altura ("a", "y", "/" o "-" entre dos números); el frente sale igual con las dos
+  puertas (2530–2534). El croquis se regeneró con POST `/api/permisos-via-publica/tramites/:id/generar`
+  (el botón no aparece si el informe ya existe): plancheta 041-144, mismas medidas.
+
+**Quedan a mano:** las 3 subsanaciones (Córdoba 2626: firmas de Sucalesca; Santa Fe 4645: croquis
+nuevo como plano con la boca del subte; Uruguay 1290: certificado de la encomienda) y los
+recordatorios a clientes de las vendedoras. Nuevas para iniciar: Av. Callao 1751 (S03253) y
+Arenales 1750 (S02658).
 
 ---
 

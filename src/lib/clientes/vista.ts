@@ -287,8 +287,8 @@ export function conTarjetaAtrasada(c: Pick<CharlaListada, "estado" | "okDesde">,
   return c.estado !== "cerrada" && tarjetaAtrasada(c.okDesde, ahora);
 }
 
-/** Los motivos de derivación que van arriba (MOTIVOS_DERIVACION: «Urgente · …», «Quiere avanzar»). */
-const MOTIVOS_PRIORITARIOS = /Urgente|Quiere avanzar/;
+/** Los motivos de derivación que van arriba (MOTIVOS_DERIVACION: «Urgente · …», «Quiere avanzar», «Otra oferta para comparar»). */
+const MOTIVOS_PRIORITARIOS = /Urgente|Quiere avanzar|Otra oferta/;
 
 /**
  * Espera a una persona y no puede esperar: gama alta, un desprendimiento o un cliente que quiere

@@ -187,6 +187,12 @@ test("derivar_a_persona: los motivos del análisis de chats (D3); desprendimient
     const r = await ejecutarHerramientaSofia("derivar_a_persona", { motivo, resumen: "x" }, contexto());
     assert.ok(r.efecto?.estado === "derivada" && r.efecto.motivo === etiqueta && !r.efecto.urgente && r.efecto.textoFijo === null, motivo);
   }
+  // Trae la oferta de otra empresa para comparar (JS, 14/12): a la dirección comercial, sin prometer nada.
+  const o = await ejecutarHerramientaSofia("derivar_a_persona", { motivo: "oferta_competencia", resumen: "Andamios Inventados: 20 m de frente, 12 m de alto, 2 meses" }, contexto());
+  assert.ok(o.efecto?.estado === "derivada");
+  assert.equal(o.efecto.motivo, "Otra oferta para comparar · dirección comercial");
+  assert.match(o.contenido, /dirección comercial para que la compare/);
+  assert.equal(detectarPlata(o.contenido).bloquea, false, "el resultado no trae plata");
 });
 
 test("ningún resultado, en ningún caso, trae plata", async () => {

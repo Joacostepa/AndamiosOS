@@ -139,7 +139,7 @@ export function necesita(c: ParaNecesitan, ahora: number = Date.now(), enSeguimi
 export type GrupoNecesitan = "urgente" | "aprobar" | "contestar";
 
 /** Los motivos de derivación que no pueden esperar (MOTIVOS_DERIVACION). */
-const MOTIVOS_URGENTES = /Urgente|Quiere avanzar/;
+const MOTIVOS_URGENTES = /Urgente|Quiere avanzar|Otra oferta/;
 
 /**
  * Urgente, sin importar el tipo (§2.1): tarjeta atrasada, «quiere avanzar» o un desprendimiento,

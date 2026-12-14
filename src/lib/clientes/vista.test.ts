@@ -80,6 +80,8 @@ test("para cuándo arrancan: «en los próximos días» vale 14 días y «este m
   const urgente = { estado: "espera_ok" as const, segmento: null, motivo: "cotización #1", inicio: i("esta_semana", new Date().toISOString()) };
   assert.equal(esPrioritaria(urgente), true);
   assert.equal(esPrioritaria({ ...urgente, estado: "bot" as const }), false);
+  // Trae la oferta de otra empresa (JS, 14/12): va arriba, como «Quiere avanzar».
+  assert.equal(esPrioritaria({ estado: "derivada" as const, segmento: null, motivo: "Otra oferta para comparar · dirección comercial", inicio: null }), true);
 });
 
 // ── La fecha y la duración para la oportunidad de Odoo (JS, 09/12) ──────────────────────

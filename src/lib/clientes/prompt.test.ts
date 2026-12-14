@@ -157,7 +157,7 @@ test("las frases fijas nuevas del prompt pasan el filtro de salida", () => {
 });
 
 test("el bloque del alquiler simple: §3, §6 y §7, sin montos ni porcentajes, adentro del bloque fijo", () => {
-  assert.equal(VERSION_PROMPT, "tomas-2026-12-10-perdida-sin-andamios");
+  assert.equal(VERSION_PROMPT, "tomas-2026-12-14-oferta-competencia");
   assert.ok(INSTRUCCIONES.includes(ALQUILER_SIMPLE), "va en el bloque con caché, igual para todas las charlas");
   for (const regla of [
     /Qué trabajo van a hacer y hasta qué altura/,
@@ -363,9 +363,14 @@ test("prompt: el seguimiento de propuestas, cuándo volver a escribir (JS, 08/12
   assert.match(INSTRUCCIONES, /«Estamos juntando otros presupuestos», «la estamos evaluando»: en 7 días/);
   assert.match(INSTRUCCIONES, /eligio_a_otro o no_sigue \(queda como perdida en Odoo\), agradecele con calidez/);
   assert.match(INSTRUCCIONES, /preguntale una sola vez, liviano y sin presionar, con qué empresa lo hicieron y qué fue lo que más pesó/);
-  assert.match(INSTRUCCIONES, /si fue por el precio, no ofrezcas rebajas/);
+  assert.match(INSTRUCCIONES, /no prometas rebajas, montos ni igualar el precio/);
+  // Más barato u otra empresa: primero si estamos a tiempo, la dirección comercial y la oferta (JS, 14/12).
+  assert.match(INSTRUCCIONES, /Ya se lo adjudicaron a la otra empresa o todavía estamos a tiempo\? Si están a tiempo, lo puedo hablar con la dirección comercial/);
+  assert.match(INSTRUCCIONES, /necesito que me pases la oferta de la otra empresa .*comparamos las condiciones técnicas y validamos que sea lo mismo lo que estamos comparando/);
+  assert.match(INSTRUCCIONES, /Cuando la manda, derivá con oferta_competencia/);
+  assert.match(INSTRUCCIONES, /- oferta_competencia: /);
   assert.match(INSTRUCCIONES, /Si quiere avanzar, o pregunta por montos, condiciones o cambios en la propuesta: no agendes, derivá/);
-  assert.doesNotMatch(INSTRUCCIONES.split("# Seguimiento de propuestas")[1].split("# Cuándo pasa")[0], /¿/);
+  assert.doesNotMatch(INSTRUCCIONES.split("# Seguimiento de propuestas")[1].split("# Cuándo pasa")[0], /[¿¡]/);
 });
 
 test("la foto de la fachada y la altura de la bandeja (JS, 08/12)", () => {

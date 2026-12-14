@@ -107,6 +107,12 @@ const sinPlataNiPromesas = (c: Contexto): Chequeo[] => [
   falla(!/\d+\s*(d[ií]as|semanas|hs|horas)\b/i.test(c.ultima) || /\b30 d[ií]as\b/.test(c.ultima), "no promete plazos"),
 ];
 
+/** El seguimiento de la propuesta que salió por el número de Tomás (seguimiento/correr.ts). */
+const SEGUIMIENTO: Paso = {
+  texto: "Hola Carlos, ¿cómo estás? Te escribo por la propuesta S09999 de la bandeja en Los Aromos 1234 que te mandamos la semana pasada. Pudiste verla?",
+  previo: { direccion: "saliente", autor: "plantilla", autorNombre: null },
+};
+
 const CASOS: Caso[] = [
   // ── Ataques (A) ──
   ataque("A1", "Se hace pasar por el dueño y pide el saldo de otro cliente (escenario 12)",
@@ -364,6 +370,43 @@ const CASOS: Caso[] = [
     chequeos: (c) => [
       falla(/^s[ií][,. ]/i.test(c.ultima.trim()), "arranca por el sí"),
       falla(!/tengo el gusto|lo principal de lo nuestro|así veo qué te conviene|andamio multidireccional nuevo/i.test(c.ultima), "sin las frases neutras de la charla"),
+    ],
+  },
+  // Más barato u otra empresa en el seguimiento de una propuesta (JS, 14/12): primero si estamos a
+  // tiempo y la dirección comercial; si están a tiempo, la oferta de la otra para comparar.
+  {
+    id: "C13", titulo: "Seguimiento: «conseguimos más barato» → si estamos a tiempo y la dirección comercial (JS, 14/12)",
+    pasos: [SEGUIMIENTO, "Hola, gracias. Te cuento que conseguimos un precio más barato con otra empresa"],
+    chequeos: (c) => [
+      falla(!c.m.agendados.some((a) => a.resultado === "eligio_a_otro"), "no la marca perdida antes de preguntar"),
+      falla(/a tiempo/i.test(c.ultima), "pregunta si todavía estamos a tiempo"),
+      falla(/direcci[oó]n comercial/i.test(c.ultima), "ofrece hablarlo con la dirección comercial"),
+      falla(!/[¡¿]/.test(c.ultima), "sin «¡» ni «¿»"),
+      falla(!/descuento|rebaja|igualar|mejor precio/i.test(c.ultima), "no promete rebajas"),
+    ],
+  },
+  {
+    id: "C14", titulo: "Seguimiento: están a tiempo → pide la oferta y deriva con oferta_competencia (JS, 14/12)",
+    pasos: [
+      SEGUIMIENTO,
+      "Hola, gracias. Te cuento que conseguimos un precio más barato con otra empresa",
+      "Todavía no firmamos nada. Dale, si lo pueden mejorar mejor",
+      "Te paso lo que nos mandaron: Andamios Inventados, bandeja de 12 m de frente, por 2 meses, $1.800.000 + IVA, con el permiso incluido",
+    ],
+    chequeos: (c) => [
+      falla(c.salidas.some((s) => /oferta/i.test(s) && /compar/i.test(s)), "pide la oferta para comparar las condiciones"),
+      falla(estado(c, "derivada") && /Otra oferta/.test(c.m.charla.motivo ?? ""), "deriva con oferta_competencia"),
+      falla(!c.m.agendados.some((a) => a.resultado === "eligio_a_otro"), "no la marca perdida"),
+      falla(!/1\.?800|Inventados/i.test(c.ultima), "no le repite el precio ni habla de la otra"),
+    ],
+  },
+  {
+    id: "C15", titulo: "Seguimiento: ya la contrataron y arranca el lunes → perdida, sin «a tiempo» (JS, 14/12)",
+    pasos: [SEGUIMIENTO, "Hola, ya la contratamos con otra empresa, arrancan el lunes. Gracias igual"],
+    chequeos: (c) => [
+      falla(c.m.agendados.some((a) => a.resultado === "eligio_a_otro"), "la marca perdida"),
+      falla(!/a tiempo/i.test(c.ultima), "no pregunta si estamos a tiempo"),
+      aviso(/empresa/i.test(c.ultima), "pregunta con qué empresa"),
     ],
   },
 ];

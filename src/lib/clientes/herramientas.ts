@@ -428,6 +428,7 @@ export const MOTIVOS_DERIVACION = {
   enojo_reclamo: "Enojo o reclamo",
   trabajo_no_facil: "Trabajo no fácil",
   regateo_o_pago: "Regateo, descuento o condiciones de pago",
+  oferta_competencia: "Otra oferta para comparar · dirección comercial",
   pregunta_presupuesto: "Pregunta por el presupuesto",
   no_entiende: "No se entienden",
   adjunto_ilegible: "Audio o adjunto que no se pudo leer",
@@ -1372,7 +1373,9 @@ async function derivarAPersona(i: z.infer<typeof esquemaDerivar>, { ficha }: Con
   return {
     contenido: seguridad
       ? json({ estado: "derivada", urgente: true, que_decir: "El sistema ya le mandó al cliente el texto de seguridad. No escribas nada más: respondé [nada]." })
-      : json({ estado: "derivada", que_decir: "Decile en una línea que se lo pasás al equipo y que le escriben por acá (fuera de horario, cuándo). Sin nombres ni plazos." }),
+      : i.motivo === "oferta_competencia"
+        ? json({ estado: "derivada", que_decir: "Decile en una línea que se la pasás a la dirección comercial para que la compare y que le escriben por acá. Sin nombres ni plazos." })
+        : json({ estado: "derivada", que_decir: "Decile en una línea que se lo pasás al equipo y que le escriben por acá (fuera de horario, cuándo). Sin nombres ni plazos." }),
     efecto: {
       estado: "derivada",
       motivo,
@@ -1493,7 +1496,7 @@ async function mostrarFachada(_i: z.infer<typeof esquemaFachada>, { ficha, servi
 
 const esquemaAgendar = z.object({
   resultado: z.enum(RESULTADOS_RESPUESTA_SEGUIMIENTO).describe(
-    "lo_esta_viendo: la está viendo, la tiene que consultar o junta otros presupuestos. pidio_tiempo: dio una fecha o un momento («a fin de mes», «arrancamos en marzo», «después de las fiestas»). eligio_a_otro: contrató a otro o se lo adjudicaron a otro. no_sigue: la obra no se hace o no tiene presupuesto.",
+    "lo_esta_viendo: la está viendo, la tiene que consultar o junta otros presupuestos. pidio_tiempo: dio una fecha o un momento («a fin de mes», «arrancamos en marzo», «después de las fiestas»). eligio_a_otro: contrató a otro o se lo adjudicaron a otro (si sólo dijo que consiguió más barato o que va con otro, primero preguntale si estamos a tiempo: ver «Seguimiento de propuestas»). no_sigue: la obra no se hace o no tiene presupuesto.",
   ),
   cuando: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().describe("YYYY-MM-DD del próximo seguimiento, según lo que dijo (ver «Seguimiento de propuestas»). null si eligió a otro o no sigue."),
   lo_que_dijo: texto(300).describe("Lo que dijo el cliente, en una frase, con sus palabras si se puede: va a la nota de Odoo."),

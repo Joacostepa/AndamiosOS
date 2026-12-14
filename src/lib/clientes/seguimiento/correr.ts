@@ -198,6 +198,11 @@ export async function correrSeguimiento(
       }
     }
   }));
+  // Un renglón por oportunidad en los logs de Vercel: qué hizo cada corrida con cada una, también
+  // lo que no va al aviso (sin charla, no la sigue). Sin esto no se pudo saber por qué S03089 no
+  // avanzaba (JS, 14/12).
+  console.log(`[seguimiento] ${hoy}${o.simular ? " (simulación)" : ""}: ${leads.length} vencidas, ${grupos.size} clientes, ${siguiente} leídos, ${((Date.now() - inicio) / 1000).toFixed(0)} s`);
+  for (const f of filas) console.log(`[seguimiento] ${f.leadId} ${f.resultado}${f.motivo ? ` · ${f.motivo}` : ""}${f.error ? ` · ${f.error}` : ""}`);
   if (!o.simular && !o.sinAviso) await avisarResumen(db, hoy, filas, grupos.size - siguiente).catch((e) => console.error("[seguimiento] aviso", e));
   return { fecha: hoy, habil, filas };
 }
@@ -451,13 +456,15 @@ async function avisarResumen(db: SupabaseClient, hoy: string, filas: FilaSeguimi
   const errores = conCharla.filter((f) => f.resultado === "error" || f.error);
   const cerradas = conCharla.filter((f) => f.resultado === "cerrada");
   const corto = (t: string) => t.split(/\s+[—–-]\s+/).slice(0, 3).join(" — ").slice(0, 70);
+  // Los errores y lo que quedó para mañana, primero: la descripción se corta a 3000 letras y antes
+  // quedaban afuera (JS, 14/12).
   const lineas = [
+    ...errores.map((f) => `⚠️ ${corto(f.titulo)}: ${f.error}`),
+    ...(quedaron > 0 ? [`⏳ Quedaron ${quedaron} ${quedaron === 1 ? "cliente" : "clientes"} para la próxima corrida (tope de la corrida).`] : []),
     ...enviados.map((f) => `✉️ ${corto(f.titulo)}: «${f.pregunta}»`),
     ...salteados.map((f) => `⏭️ ${corto(f.titulo)}: no se le escribió (${f.motivo}). Próximo: ${f.proximo?.slice(8, 10)}/${f.proximo?.slice(5, 7)}${f.tarea ? `. Tarea: ${f.tarea}` : ""}`),
     ...conCharla.filter((f) => f.resultado === "en_pausa").map((f) => `⏸️ ${corto(f.titulo)}: ${f.motivo}`),
     ...cerradas.map((f) => `🗂️ ${corto(f.titulo)}: no contestó ${INTENTO_DESPEDIDA} mensajes, quedó perdida («No contestó»)`),
-    ...errores.map((f) => `⚠️ ${corto(f.titulo)}: ${f.error}`),
-    ...(quedaron > 0 ? [`⏳ Quedaron ${quedaron} ${quedaron === 1 ? "cliente" : "clientes"} para mañana (tope de la corrida).`] : []),
   ];
   await crearAlertas(db, [{
     tipo: "asistente_aviso",

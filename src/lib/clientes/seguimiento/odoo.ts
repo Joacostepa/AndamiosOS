@@ -152,14 +152,35 @@ export async function reabrirPerdida(leadId: number, o: { proximo: string; nota:
 }
 
 /** Una tarea para una persona (la del vendedor de la oportunidad, o la de quien corre esto). */
+/** Lo que lleva toda tarea de Tomás en la nota (correr.ts → saltear): así se reconocen. */
+export const MARCA_TAREA_TOMAS = "Lo que leyó Tomás:";
+
+/**
+ * La tarea para una persona cuando Tomás no le escribe. Una sola por oportunidad (JS, 14/12: en
+ * 10 oportunidades había 2 o más, una por cada vez que la salteó): si ya hay una tarea de Tomás
+ * abierta, se actualiza (texto, fecha y a quién); las de más se dan por hechas.
+ */
 export async function crearTarea(leadId: number, o: { resumen: string; detalle: string; fecha: string; usuarioId: number | null }): Promise<void> {
-  await executeKw("crm.lead", "activity_schedule", [[leadId]], {
-    act_type_xmlid: "mail.mail_activity_data_todo",
+  const datos = {
     date_deadline: o.fecha,
     summary: o.resumen.slice(0, 120),
     note: esc(o.detalle),
     ...(o.usuarioId ? { user_id: o.usuarioId } : {}),
-  }, ESCRITURA);
+  };
+  const abiertas = await executeKw<{ id: number }[]>(
+    "mail.activity", "search_read",
+    [[["res_model", "=", "crm.lead"], ["res_id", "=", leadId], ["activity_type_id", "!=", TIPO_ACTIVIDAD_SEGUIMIENTO], ["note", "ilike", MARCA_TAREA_TOMAS]]],
+    { fields: ["id"], order: "id asc" }, LECTURA,
+  );
+  if (!abiertas.length) {
+    await executeKw("crm.lead", "activity_schedule", [[leadId]], { act_type_xmlid: "mail.mail_activity_data_todo", ...datos }, ESCRITURA);
+    return;
+  }
+  const [queda, ...sobran] = abiertas;
+  await executeKw("mail.activity", "write", [[queda.id], datos], {}, ESCRITURA);
+  if (sobran.length) {
+    await executeKw("mail.activity", "action_feedback", [sobran.map((a) => a.id)], { feedback: "Reemplazada por la tarea más nueva de Tomás." }, ESCRITURA).catch(() => {});
+  }
 }
 
 const RESULTADO_ODOO: Record<string, string> = { lo_esta_viendo: "atendio", pidio_tiempo: "pidio_tiempo", eligio_a_otro: "rechazo", no_sigue: "rechazo" };

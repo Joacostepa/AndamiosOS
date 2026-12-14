@@ -1,10 +1,26 @@
 # Handoff: CRM con Tomás (antes Sofía), el agente de WhatsApp para clientes
 
-**Actualizado el 09/12/2026.** **Desde el 17/10 el agente se llama Tomás** (JS eligió una voz de hombre para el saludo con audio). La carpeta, los nombres internos del código (`atenderConSofia`, `FichaSofia`…) y la historia de abajo siguen diciendo Sofía.
+**Actualizado el 14/12/2026.** **Desde el 17/10 el agente se llama Tomás** (JS eligió una voz de hombre para el saludo con audio). La carpeta, los nombres internos del código (`atenderConSofia`, `FichaSofia`…) y la historia de abajo siguen diciendo Sofía.
 
  El estado de abajo es el vigente. La historia del 12/10 está más abajo, en «Historia: la charla del 12/10».
 
 Para retomar, decí: «Leé docs/sofia/handoff.md y seguimos con el CRM de WhatsApp».
+
+**14/12: si el cliente consiguió más barato o va con otra empresa, Tomás pregunta si estamos a tiempo y pide la otra oferta (`418b4ba`, prompt `tomas-2026-12-14-oferta-competencia`).** JS: «que Tomás le pregunte si el presupuesto ya se lo otorgaron a la otra empresa o todavía estamos a tiempo de mejorarla… que tiene la posibilidad de hablarlo con la dirección comercial… y si accede, que para poder charlarlo necesita que le presenten la oferta de la competencia para comparar las condiciones técnicas y validar que es lo mismo».
+- Antes, con «conseguimos más barato» Tomás la marcaba perdida enseguida (`eligio_a_otro`, ver 10/12). Ahora, si no está claro que ya se adjudicó, no agenda: agradece, pregunta «Ya se lo adjudicaron a la otra empresa o todavía estamos a tiempo?» y ofrece hablarlo con la dirección comercial.
+- Si están a tiempo y quiere: le pide la oferta (PDF, foto o captura) para comparar las condiciones técnicas (metros, altura, qué incluye, plazo). Cuando llega, `derivar_a_persona` con el motivo nuevo `oferta_competencia` → «Otra oferta para comparar · dirección comercial», que va arriba en «Te necesitan» (`MOTIVOS_PRIORITARIOS` en vista.ts y `MOTIVOS_URGENTES` en vistas-bandeja.ts). En el resumen, qué ofrece la otra y qué cambia respecto de la nuestra. Si la manda más tarde, `lo_esta_viendo` en 2 o 3 días hábiles; si no la quiere mandar, deriva igual.
+- Si ya se adjudicó («arrancan el lunes», «ya firmamos») o no quiere que lo veamos: como el 10/12 (perdida y pregunta con quién y qué pesó).
+- Nunca promete rebajas, montos ni igualar, y no le repite al cliente lo que cobra la otra.
+- Simulado con el modelo real: casos C13–C15 nuevos en `scripts/test-agente-clientes.mts`, bien. En la primera vuelta el texto de la herramienta («Sin prometer rebajas, montos…») hizo que Tomás narrara al cliente lo que había hecho; lo frenó el filtro de salida y se simplificó el texto (`que_decir` sin palabras de plata). Ojo con eso al escribir resultados de herramientas.
+- A decidir por JS: quién atiende esas charlas («dirección comercial» es lo que oye el cliente).
+
+**14/12: las tareas vencidas de «Propuesta enviada» en Odoo (`3873889`).** JS vio ~30 actividades vencidas en esa columna. Eran sobre todo tareas «para resolver vos» que Tomás deja cuando saltea un seguimiento, y 10 oportunidades tenían la misma tarea repetida (una por corrida). Ahora:
+- `crearTarea` (seguimiento/odoo.ts) deja una sola tarea de Tomás por oportunidad: busca las abiertas con la marca `MARCA_TAREA_TOMAS` («Lo que leyó Tomás:») en la nota; si hay, actualiza la primera y da por hechas las demás.
+- El aviso de cada corrida pone primero los errores y «⏳ Quedaron N… para la próxima corrida».
+- Cada corrida deja en los logs de Vercel un renglón `[seguimiento] <lead> <resultado> · motivo · error` por oportunidad: sirve para ver por qué una se traba (S03089 no avanzaba desde el 03/12 sin dejar rastro; se salteó a mano, próximo 21/12).
+- A pedido de JS se dieron por hechas 13 tareas: una de una propuesta ya ganada (S02922), las de noviembre repetidas por una de Tomás y 4 de «primer seguimiento desde la línea de Tomás». Quedaron abiertas dos de noviembre que no estaban repetidas (una es a la que remite la tarea de Tomás en S02681).
+- Sigue a decidir por JS: Tomás sólo sigue las propuestas con técnico JS; las de los otros dos técnicos (24 y 17 vencidas) no.
+- Para mirar el 15/12: los renglones `[seguimiento]` de la corrida de la mañana.
 
 **Para seguir (09/12): la oportunidad del CRM sale completa (`f0ac2d9`).** Ver abajo «09/12: la oportunidad con la dirección, el alcance, la fecha y la duración». Mirar:
 - las primeras charlas con el prompt `tomas-2026-12-09-fecha-y-duracion` (sin simular): que pregunte en una línea para cuándo arrancan y cuánto dura la obra, que anote la fecha aproximada y los días, y que no repregunte si contesta sólo una de las dos;

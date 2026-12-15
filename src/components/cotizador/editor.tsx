@@ -35,7 +35,7 @@ import {
 } from "@/lib/cotizador-rapido/leer-charla";
 import type { ModoLectura } from "@/lib/cotizador-rapido/charla";
 import { EstadoCorto, PanelGuardar, PieGuardar, type AccionesPanel, type DatosPanel } from "./panel-guardar";
-import { etiquetasVigentes } from "@/lib/cotizador-rapido/origenes";
+import { etiquetasVigentes, valorDe } from "@/lib/cotizador-rapido/origenes";
 import {
   loteVigente, SeccionCliente, SeccionCondiciones, SeccionJornadas, SeccionObra, SeccionTextos, SeccionTipo, setTarifasPlantillas, type EstadoCatastro,
 } from "./secciones";
@@ -440,7 +440,12 @@ export function Editor({ id }: { id: string }) {
     // Al recargar (ya leída) y con «Traer lo nuevo», todo es propuesta: lo vacío también.
     const soloCambios = o.ya || o.modo === "traer";
     const p = ajustarAlTipo(prop, f.tipo);
-    const r = aplicarPropuesta(f, p, `charla-${Date.now().toString(36)}`, { paraAceptar: true, filasComoCambio: true, soloCambios, resueltos: resueltos.current });
+    // El alcance y el «para qué» que precargó la charla, mientras nadie los toque: los reemplaza
+    // la redacción de la IA (JS, 15/12: «el alcance que pone la IA en una primera instancia es muy básico»).
+    const reemplazables = new Set((precarga?.origenes ?? [])
+      .filter((o) => (o.clave === "trabajo" || o.clave === "finalidad") && o.origen === "charla" && valorDe(f, o.clave) === o.valor)
+      .map((o) => o.clave as "trabajo" | "finalidad"));
+    const r = aplicarPropuesta(f, p, `charla-${Date.now().toString(36)}`, { paraAceptar: true, filasComoCambio: true, soloCambios, resueltos: resueltos.current, reemplazables });
     if (r.completados) cambiar(() => r.formulario);
     if (r.llenados.length) {
       for (const k of r.llenados) resueltos.current.add(k);
@@ -452,7 +457,7 @@ export function Editor({ id }: { id: string }) {
       : textoLectura({ archivos: o.archivos, completados: r.completados, cambios: r.cambios.length });
     setLectura({ estado: "listo", texto, nota: p.nota });
     if (r.formulario.obra.direccion && r.formulario.obra.direccion !== f.obra.direccion) setTimeout(() => void verificarDireccion(true), 50);
-  }, [cambiar, id, verificarDireccion]);
+  }, [cambiar, id, verificarDireccion, precarga]);
 
   const correrLectura = useCallback(async (modo: ModoLectura, paths: string[]) => {
     setLectura({ estado: "leyendo", archivos: modo === "traer" ? 0 : paths.length, que: modo });

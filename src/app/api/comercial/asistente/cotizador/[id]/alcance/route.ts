@@ -29,8 +29,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     const b = conv.borrador_id ? await leerBorrador(db, conv.borrador_id) : null;
     // Los conceptos de los renglones, sin montos: la IA no necesita precios para el alcance.
     const renglones = (b?.datos.lineasManuales ?? []).map((l) => `${l.descripcion}${l.seccion === "opcional" ? " (opcional)" : ""}`);
-    if (!parsed.data.texto.trim() && !renglones.length) return invalido("Escribí qué le vamos a brindar, o agregá renglones, y después mejoralo con IA.");
-    const r = await mejorarAlcance({ texto: parsed.data.texto, renglones, tipoObra: b?.datos.trabajo.tipoObra ?? null });
+    const finalidad = b?.datos.cotizador?.finalidad ?? null;
+    if (!parsed.data.texto.trim() && !renglones.length && !finalidad?.trim()) return invalido("Escribí qué le vamos a brindar o para qué lo usa el cliente, o agregá renglones, y después mejoralo con IA.");
+    const r = await mejorarAlcance({ texto: parsed.data.texto, renglones, tipoObra: b?.datos.trabajo.tipoObra ?? null, finalidad });
     return NextResponse.json(r);
   } catch (e) {
     return errorResponse(e);

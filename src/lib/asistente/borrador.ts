@@ -126,6 +126,12 @@ export type DatosCotizador = {
   fachada: { bandejaA3: boolean; filasTablones: "1" | "2" | "todas"; mediaSombra: boolean };
   /** Trabajo a ejecutar en el desglosado («plataforma en hueco de escalera»), para los textos. */
   trabajo: string | null;
+  /**
+   * Para qué va a usar el cliente la estructura, en infinitivo («pintar la fachada», «hacer el
+   * recambio del equipo de aire acondicionado»): va al alcance de la propuesta (JS, 15/12: «tiene
+   * que decir qué servicio le ofrecemos y para qué lo va a usar el cliente»). Los de antes no lo traen.
+   */
+  finalidad?: string | null;
   /** Renglones del desglosado que todavía no tienen monto (no van a la oferta). */
   filasSinMonto: { id: string; concepto: string; porPeriodo: boolean; seccion: "base" | "opcional"; cantidad?: number }[];
   /** Lo que completó la IA al interpretar: campo → de dónde lo sacó y si hay que confirmarlo. */

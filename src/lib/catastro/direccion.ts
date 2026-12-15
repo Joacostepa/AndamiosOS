@@ -52,3 +52,14 @@ export function variantesDireccion(direccion: string): string[] {
   const sinTitulos = limpia.replace(TITULOS, "").replace(/\s+/g, " ").trim();
   return [...new Set([tal, limpia, sinTitulos].filter((x) => /\d/.test(x) && x.length > 2))];
 }
+
+/**
+ * Si dos direcciones son la misma obra: la misma calle y altura, sin importar «, CABA», el barrio,
+ * «Av.», los acentos ni las mayúsculas («Suipacha 615, CABA» = «suipacha 615»). La usa el
+ * cotizador para no proponer como cambio la misma dirección escrita de otra forma (JS, 15/12).
+ */
+export function mismaDireccion(a: string | null | undefined, b: string | null | undefined): boolean {
+  const clave = (s: string) => sinAcentos(calleYAltura(s)).replace(TITULOS, "").replace(/[^\w\s]/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+  const x = clave(a ?? "");
+  return !!x && x === clave(b ?? "");
+}

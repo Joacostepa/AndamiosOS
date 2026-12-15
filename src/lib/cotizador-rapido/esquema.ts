@@ -44,6 +44,7 @@ export const esquemaFormulario = z.object({
       productoOdoo: z.object({ id: z.number().int(), alquiler: z.boolean() }).optional(),
     })).max(60),
   }),
+  finalidad: texto(1000).optional(),
   syh: estado3,
   memoria: estado3,
   jornadas: z.object({ armado: z.number().finite().positive().max(60).nullable(), desarme: z.number().finite().positive().max(60).nullable() }),

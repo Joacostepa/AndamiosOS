@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { TARIFAS_AGO26 as T } from "../cotizador/prueba-tarifas.ts";
 import { borradorVacio, recalcular, type DatosBorrador } from "../asistente/borrador.ts";
 import { precioBaseDelAlquiler } from "../cotizador/totales.ts";
-import { agregarRender, alternarRender, aplicarFormulario, categoriaParaPrecio, esAlcanceRedactado, formularioDesdeBorrador, idFila, referenciaDelAlcance, rendersElegidos, type Formulario } from "./formulario.ts";
+import { agregarRender, alternarRender, aplicarFormulario, categoriaParaPrecio, esAlcanceRedactado, finalidadDe, formularioDesdeBorrador, idFila, referenciaDelAlcance, rendersElegidos, type Formulario } from "./formulario.ts";
 
 const ctx = { tarifas: T };
 const calc = (d: DatosBorrador) => recalcular(d, { tarifas: T, lista: null, hoy: "2026-11-07" });
@@ -207,4 +207,50 @@ test("varios renders: llegan al borrador y vuelven iguales a la pantalla, sin re
   // «Sin render» borra las de más.
   f.render = { eleccion: "ninguno", renderId: null, path: null, extras: [{ renderId: "b", path: null }] };
   assert.deepEqual(aplicarFormulario(d, f, ctx).render.extras, []);
+});
+
+// ── El «para qué» en el alcance (JS, 15/12) ───────────────────────────────────────────────
+
+test("el «para qué» va a la Sección 1 en los tres tipos; sin él, el texto de siempre", () => {
+  const d0 = borradorVacio();
+  const f = base(d0);
+  f.tipo = "fachada";
+  f.obra = { direccion: "Chiriguanos 4587", enCaba: true, esquina: null };
+  f.fachada = { ...f.fachada, frentes: [15.17], altura: 9, precioM2: 45_000, categoria: categoriaParaPrecio(45_000, T), escalonado: "sin_preguntar" };
+  f.finalidad = "Realizar la puesta en valor del frente (hidrolavado, albañilería y pintura).";
+  const d = aplicarFormulario(d0, f, ctx);
+  assert.equal(d.cotizador?.finalidad, "Realizar la puesta en valor del frente (hidrolavado, albañilería y pintura).");
+  assert.match(d.seccion1 ?? "", /por un período de \*\*30 días\*\*, para que el cliente pueda realizar la puesta en valor del frente \(hidrolavado, albañilería y pintura\)\.$/);
+  assert.equal(formularioDesdeBorrador(d).finalidad, f.finalidad, "vuelve igual a la pantalla");
+  assert.doesNotMatch(aplicarFormulario(d0, { ...f, finalidad: "" }, ctx).seccion1 ?? "", /para que/);
+
+  const { d: bandeja, f: fb } = bandejaFlorida();
+  assert.match(aplicarFormulario(bandeja, { ...fb, finalidad: "pintar la fachada" }, ctx).seccion1 ?? "", /\*\*30 días\*\*, mientras se realizan los trabajos para pintar la fachada\./);
+
+  const g = base(d0);
+  g.tipo = "desglosado";
+  g.obra = { direccion: "Lavalle 1200", enCaba: true, esquina: null };
+  g.desglose = { trabajo: "torre en andamio multidireccional", filas: [{ id: idFila("t"), concepto: "Torre multidireccional, armado y desarme", cantidad: 1, precio: 900_000, porPeriodo: false, seccion: "base", producto: "estructura_tubular" }] };
+  g.finalidad = "hacer el recambio del equipo de aire acondicionado de la terraza";
+  assert.match(aplicarFormulario(d0, g, ctx).seccion1 ?? "", /^Provisión, armado y desarme de \*\*torre en andamio multidireccional\*\* en \*\*Lavalle 1200\*\*, por un período de \*\*30 días\*\*, para que el cliente pueda hacer el recambio del equipo de aire acondicionado de la terraza\.$/);
+  // Un alcance ya redactado dice para qué: no se repite.
+  const redactado = "Provisión en alquiler, montaje y desmontaje de **una torre en andamio multidireccional** para que el cliente pueda hacer el recambio del equipo de aire acondicionado.";
+  const s1 = aplicarFormulario(d0, { ...g, desglose: { ...g.desglose, trabajo: redactado } }, ctx).seccion1 ?? "";
+  assert.equal((s1.match(/para que el cliente pueda/g) ?? []).length, 1);
+});
+
+test("finalidadDe: lista para ir después de «para», con o sin lo que escribió el vendedor de más", () => {
+  const con = (finalidad: string) => finalidadDe({ cotizador: { finalidad } as never });
+  assert.equal(con("Pintar la fachada."), "pintar la fachada");
+  assert.equal(con("para que el cliente pueda pintar la fachada"), "pintar la fachada");
+  assert.equal(con("para pintar"), "pintar");
+  assert.equal(con("AA del contrafrente"), "AA del contrafrente", "una sigla queda como está");
+  assert.equal(con("  "), null);
+});
+
+test("otra dirección: el conflicto de canal revisado era de la anterior; la misma escrita distinto, no", () => {
+  const { d, f } = bandejaFlorida();
+  assert.equal(d.conflictoCanal.revisado, true);
+  assert.equal(aplicarFormulario(d, { ...f, obra: { ...f.obra, direccion: "Florida 371, CABA" } }, ctx).conflictoCanal.revisado, true);
+  assert.equal(aplicarFormulario(d, { ...f, obra: { ...f.obra, direccion: "Florida 600" } }, ctx).conflictoCanal.revisado, false);
 });

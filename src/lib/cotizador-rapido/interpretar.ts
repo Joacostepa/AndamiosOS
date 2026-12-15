@@ -13,7 +13,7 @@ const MODELO = "claude-opus-5-5";
 export const CAMPOS_IA = [
   "razonSocial", "cuit", "contacto", "celular", "email", "domicilio", "direccion",
   "metros", "alturaBandeja", "precioMl", "frentes", "alturaFachada", "precioM2",
-  "jornadasArmado", "jornadasDesarme", "plazoDias", "trabajo", "esquina",
+  "jornadasArmado", "jornadasDesarme", "plazoDias", "trabajo", "finalidad", "zona", "esquina",
   "concertina", "gestoria", "syh", "memoria", "mediaSombra", "render",
   "fechaNecesidad", "duracion",
 ] as const;
@@ -29,7 +29,8 @@ const Propuesta = z.object({
       "Números con coma decimal y sin separador de miles («25,62», «140000»). frentes: las caras separadas por «+» («15,17+2,81»). " +
       "concertina, gestoria, syh, memoria: «base», «opcional» o «no». mediaSombra: «si» o «no». render: «estandar», «propio» o «ninguno». " +
       "esquina: qué caras van («las dos caras», «sólo Chiriguanos»). " +
-      "fechaNecesidad: AAAA-MM-DD. duracion: los días, como número («unos dos meses» → «60»).",
+      "fechaNecesidad: AAAA-MM-DD. duracion: los días, como número («unos dos meses» → «60»). zona: «caba» o «provincia». " +
+      "finalidad: en infinitivo y en minúscula, sin punto final («pintar la fachada»). trabajo: el párrafo del alcance (ver las reglas).",
     ),
     cita: z.string().describe("Las palabras exactas de donde lo sacaste, cortas (o «foto: …» si sale de una imagen)."),
     deducido: z.boolean().describe("true si no está escrito tal cual y lo dedujiste («bandeja estándar» → altura 3)."),
@@ -51,7 +52,10 @@ Lo que llega puede ser el formulario «ALTA DE CLIENTE» o «DATOS DE FACTURACI�
 Reglas:
 - Devolvé sólo lo que está en lo que te pasaron. No inventes datos del edificio (cornisas, parapetos, pisos), ni medidas, ni precios.
 - Las jornadas de armado y desarme van sólo si las dice («1 de armado 1 de desarme», «1+1»).
-- La dirección de la obra: sólo calle y altura («Florida 375»), sin barrio ni «CABA».
+- La dirección de la obra: sólo calle y altura («Florida 375»), sin barrio ni «CABA». Si es de provincia, con la localidad («Av. Maipú 1200, Vicente López»).
+- zona: «provincia» si la obra NO está en la Ciudad de Buenos Aires (una localidad o un partido del conurbano o del interior: Lanús, Vicente López, Pilar, La Plata…); «caba» si dice Capital, CABA o un barrio de la Ciudad. Sólo si lo dice: el nombre de la calle no alcanza (hay calles con el mismo nombre en provincia). Si no, no la devuelvas.
+- finalidad: para qué va a usar el cliente la estructura, con el detalle que dio, en infinitivo y sin nombrar la estructura: «pintar la fachada y reparar los balcones», «hacer el recambio del equipo de aire acondicionado de la terraza», «realizar trabajos de albañilería en el frente». Va en el alcance del PDF después de «para que el cliente pueda…». Para cualquier tipo.
+- trabajo (sólo en el desglosado): el alcance de la propuesta, como lo lee el cliente en el PDF. Un párrafo de 1 a 3 oraciones, formal e impersonal, que diga el servicio («Provisión en alquiler, armado y desarme de…», «Provisión en alquiler, montaje y desmontaje de…»; «Provisión en alquiler, sin montaje, de…» si lo arma el cliente), la estructura en **negrita** con lo que se sepa (cantidad, sistema, medidas: «**una torre en andamio multidireccional de 6 m de altura**») y para qué la va a usar el cliente, con el detalle que dio («…para que el cliente pueda realizar el recambio del equipo de aire acondicionado ubicado en el contrafrente»). Sin la dirección, el período del alquiler, precios ni condiciones de pago: los agrega el sistema. No inventes medidas ni cantidades.
 - El contacto es la persona a la que va dirigida la propuesta; la razón social es quien paga (puede ser la misma persona).
 - «bandeja estándar» o «pantalla estándar» es una bandeja de 3 m: alturaBandeja 3 con deducido true.
 - En una corrección, devolvé los campos que cambian con el valor nuevo («sacá el técnico» → syh «no»; «poné 20 m» → metros 20; «la gestoría en la base» → gestoria «base»). Para un ajuste a un renglón del desglosado («+35 % a la mano de obra»), devolvé el renglón con el monto ya calculado y reemplaza con su concepto actual.
@@ -128,7 +132,8 @@ const SISTEMA_CHARLA = `${SISTEMA}
 Esta vez no pega nada un vendedor: te pasan la charla de WhatsApp (o de mail) entre el CLIENTE y Tomás, el asistente de Andamios Buenos Aires que lo atiende, y las fotos o planos que eligió el vendedor. Tomás ya cargó en el presupuesto lo que juntó (está en <presupuesto_actual>). Vos buscás lo que FALTA o lo que el cliente dijo distinto.
 
 Reglas de la charla:
-- Los datos salen SÓLO de lo que dice el CLIENTE (renglones «CLIENTE:») y de sus fotos o planos. Lo de TOMÁS y del VENDEDOR es contexto para entender una respuesta corta («sí», «dale», «la de 6»), nunca un dato por sí solo.
+- Los datos salen SÓLO de lo que dice el CLIENTE (renglones «CLIENTE:») y de sus fotos o planos. Lo de TOMÁS y del VENDEDOR es contexto para entender una respuesta corta («sí», «dale», «la de 6»), nunca un dato por sí solo. Salvo en el alcance (trabajo): la estructura puede salir de lo que le propuso Tomás o el vendedor (una torre multidireccional, una plataforma); el para qué, siempre de lo que dijo el cliente.
+- Devolvé siempre finalidad si el cliente dijo para qué es, y en el desglosado también trabajo: aunque en el presupuesto haya algo cargado, el sistema decide si lo reemplaza.
 - No repitas lo que ya está en el presupuesto con el mismo valor. Si el cliente dijo algo distinto de lo cargado, devolvelo con su cita: una persona decide.
 - Nunca devuelvas precios (precioMl, precioM2), jornadas (jornadasArmado, jornadasDesarme) ni render, aunque el cliente hable de plata o de días de armado: eso lo decide una persona.
 - Lo último que dijo el cliente vale más que lo anterior («al final son 10 metros»).

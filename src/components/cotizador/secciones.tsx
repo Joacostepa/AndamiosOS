@@ -251,10 +251,17 @@ export function SeccionObra({ f, cambiar, borrador, catastro, verificando, onDir
         </div>
       )}
 
-      {canal?.revisado && canal.resultado && (
+      {canal?.revisado && canal.resultado ? (
         <p className={cn("text-[13px]", otroTecnico ? "font-medium text-amber-700 dark:text-amber-300" : "text-muted-foreground")}>
           {otroTecnico ? "⚠ " : "✓ "}Conflicto de canal: {canal.resultado}
         </p>
+      ) : f.obra.direccion.trim() && !verificando && catastro.estado !== "cargando" && (!enCaba || lote) && (
+        // Sin revisar (Odoo no contestó, o el frente ya estaba): un botón, sin tener que entrar y
+        // salir del campo de la dirección (JS, 15/12).
+        <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
+          Falta revisar si otro vendedor ya cotizó esta dirección.
+          <button type="button" onClick={onDireccion} className="inline-flex min-h-10 items-center rounded-lg border border-border px-3 text-[14px] text-foreground hover:bg-muted">Revisar ahora</button>
+        </div>
       )}
 
       {/* Para la oportunidad del CRM (JS, 09/12): no van al PDF. */}
@@ -310,8 +317,18 @@ export function SeccionTipo({ f, cambiar, tarifas, borrador, alerta, onMejorarAl
   onMejorarAlcance: (texto: string) => Promise<string>;
 }) {
   const titulo = { bandeja: "Bandeja de protección · por m.l.", fachada: "Fachada · por m²", desglosado: "Desglosado · renglones con tus montos" }[f.tipo];
+  // Cómo entra en el alcance del PDF (formulario.ts → textosAutomaticos).
+  const comoVa = f.tipo === "bandeja" ? "«…mientras se realizan los trabajos para esto»"
+    : f.tipo === "fachada" ? "«…para que el cliente pueda esto»"
+      : "«…para que el cliente pueda esto» (si el alcance de abajo ya es un párrafo, lo usa «Redactar con IA»)";
   return (
     <Seccion id="s-tipo" titulo={titulo} alerta={alerta} resumen={resumenTipo(f)} extra={<Chips opciones={TIPOS} valor={f.tipo} onCambiar={(v) => cambiar((x) => ({ ...x, tipo: v }))} />}>
+      {/* Para qué lo usa el cliente (JS, 15/12): va al alcance del PDF en los tres tipos. */}
+      <Campo id="tipo-para" etiqueta="Para qué lo usa el cliente" marca={f.ia.finalidad}>
+        <Texto id="tipo-para" valor={f.finalidad ?? ""} placeholder="pintar la fachada y reparar los balcones"
+          onCambiar={(v) => cambiar((x) => sinIa({ ...x, finalidad: v }, "finalidad"))} />
+        <p className="mt-1 text-[13px] text-muted-foreground">Va en el alcance del PDF: {comoVa}.</p>
+      </Campo>
       {f.tipo === "bandeja" ? <Bandeja f={f} cambiar={cambiar} tarifas={tarifas} borrador={borrador} />
         : f.tipo === "fachada" ? <Fachada f={f} cambiar={cambiar} tarifas={tarifas} />
           : <Desglose f={f} cambiar={cambiar} borrador={borrador} onMejorarAlcance={onMejorarAlcance} />}
@@ -514,8 +531,8 @@ function Desglose({ f, cambiar, borrador, onMejorarAlcance }: { f: Formulario; c
     <div className="flex flex-col gap-4">
       <Campo id="d-trabajo" etiqueta="Alcance: qué le vamos a brindar y para qué" marca={f.ia.trabajo}
         extra={
-          <button type="button" onClick={() => void mejorar()} disabled={mejorando || (vacio && !f.desglose.filas.length)}
-            title={vacio && !f.desglose.filas.length ? "Escribí el alcance o agregá renglones primero" : "La IA lo deja prolijo para la propuesta; vos elegís si lo usás"}
+          <button type="button" onClick={() => void mejorar()} disabled={mejorando || (vacio && !f.desglose.filas.length && !f.finalidad?.trim())}
+            title={vacio && !f.desglose.filas.length && !f.finalidad?.trim() ? "Escribí el alcance, para qué lo usa el cliente o agregá renglones primero" : "La IA lo deja prolijo para la propuesta; vos elegís si lo usás"}
             className="ml-auto inline-flex min-h-9 items-center gap-1.5 rounded-full border border-primary/40 px-3 text-[13px] font-semibold text-primary hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-45">
             {mejorando ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />} {vacio ? "Redactar con IA" : "Mejorar con IA"}
           </button>

@@ -4,7 +4,8 @@
 //   · crearDesdeCharla: «Cotizar con estos datos» (la ficha de Tomás), «Abrir en el cotizador»
 //     (la tarjeta de Tomás) o «Editar el S0» (la última propuesta de la charla). Crea un
 //     presupuesto del cotizador rápido atado a la charla (asistente_conversaciones.cli_conversacion_id),
-//     ya completo, con las fotos y los planos copiados. Si ya hay uno en curso, abre ése.
+//     ya completo, con las fotos y los planos copiados y la dirección verificada (el catastro, si
+//     Tomás no lo consultó, y el conflicto de canal). Si ya hay uno en curso, abre ése.
 //   · franjaParaCharla: lo que muestra la franja «Presupuesto» de la charla (lo ve todo el equipo,
 //     decisión 12).
 //   · seguirYo: otro sigue el presupuesto que empezó alguien (decisión 12): queda registrado en
@@ -14,7 +15,9 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { recalcular, normalizarBorrador } from "@/lib/asistente/borrador";
-import { guardarBorrador, leerBorrador, type Conversacion } from "@/lib/asistente/datos";
+import { guardarBorrador, leerBorrador, vendedorDe, type Conversacion } from "@/lib/asistente/datos";
+import { consultarLote } from "@/lib/catastro/caba";
+import { conflictoCanal } from "@/lib/odoo/comercial";
 import { abrirConversacion } from "@/lib/asistente/nueva-conversacion";
 import { leerFicha, type FichaSofia } from "@/lib/clientes/herramientas";
 import { leerPayloadAlquiler } from "@/lib/clientes/aprobacion-alquiler";
@@ -22,15 +25,16 @@ import { leerCharla, nombresDe } from "@/lib/clientes/bandeja";
 import { anotarEvento } from "@/lib/clientes/webhook";
 import { pastilla, telefonoLegible, type CharlaListada } from "@/lib/clientes/vista";
 import {
-  armarDesdeCharla, elegirArchivosCharla, extensionDe, franjaDeCharla, ultimaPropuestaDelHilo,
+  armarDesdeCharla, elegirArchivosCharla, extensionDe, franjaDeCharla, loteDeLaFicha, ultimaPropuestaDelHilo,
   type ArchivoCharla, type ArchivoHilo, type EntradaCharla, type Franja, type Precarga, type PresupuestoDeCharla, type TarjetaDeCharla,
+  type VerificacionDireccion,
 } from "./desde-charla";
 import { hoyBA, leerTarifas } from "./servidor";
 import { leerCharlaConIa, type PropuestaIA } from "./interpretar";
 import {
   charlaParaIa, filtrarParaCharla, legiblePorIa, MAX_PARA_IA, nuevosDesde, sumarPropuestas, type LecturaCharla, type RenglonHilo,
 } from "./leer-charla";
-import { resumenCortoBorrador } from "@/lib/asistente/herramientas";
+import { conclusionCanal, resumenCortoBorrador } from "@/lib/asistente/herramientas";
 
 type Db = SupabaseClient;
 export type Quien = { id: string; nombre: string };
@@ -204,6 +208,38 @@ function entradaDeTarjeta(fila: { numero: number; carril: string | null; payload
   return {};
 }
 
+/** Lo que no contesta en este tiempo queda para verificar en la pantalla: «Cotizar» no espera más. */
+const TOPE_VERIFICAR_MS = 8000;
+
+function conTope<T>(p: Promise<T>): Promise<T | null> {
+  return Promise.race([p.catch((e) => { console.error("[cotizar desde la charla] verificar la dirección", e); return null; }), new Promise<null>((r) => setTimeout(() => r(null), TOPE_VERIFICAR_MS))]);
+}
+
+/**
+ * La dirección de la charla, verificada al crear el presupuesto (JS, 15/12: «está fallando lo de
+ * buscar si la dirección se cotizó con otro vendedor y tengo que validarla dos veces»): antes el
+ * conflicto de canal corría recién al salir del campo de la dirección y al guardar. El catastro,
+ * sólo si Tomás no lo consultó y no es de provincia (sólo funciona en CABA); el conflicto de
+ * canal, siempre. Lo que no contesta queda en null.
+ */
+async function verificarDireccionCharla(db: Db, ficha: FichaSofia, usuarioId: string): Promise<VerificacionDireccion | null> {
+  const direccion = ficha.direccion?.trim();
+  if (!direccion) return null;
+  const catastro = ficha.enCaba !== false && !loteDeLaFicha(ficha)
+    ? conTope(consultarLote({ direccion, enCaba: ficha.enCaba }).then((r): VerificacionDireccion["catastro"] =>
+        r.estado === "encontrado" ? { estado: "encontrado", lote: r.lote }
+        : r.estado === "puerta_no_oficial" ? { estado: "puerta_no_oficial" }
+        : r.estado === "fuera_de_caba" ? { estado: "fuera_de_caba" }
+        : null))
+    : Promise.resolve(null);
+  const canal = conTope((async () => {
+    const [r, vendedor] = await Promise.all([conflictoCanal(direccion), vendedorDe(db, usuarioId)]);
+    return conclusionCanal(r, vendedor.tecnicoNombre).texto;
+  })());
+  const [c, k] = await Promise.all([catastro, canal]);
+  return { catastro: c ?? null, canal: k };
+}
+
 export type PedidoCotizar = {
   charlaId: string;
   quien: Quien;
@@ -273,8 +309,12 @@ export async function crearDesdeCharla(db: Db, p: PedidoCotizar): Promise<{ conv
   const b = await leerBorrador(db, conv.borrador_id!);
   if (!b) throw new Error("No se pudo crear el presupuesto.");
 
-  const archivos = await copiarArchivos(db, p.charlaId, conv.id, charla.ficha.fachada?.smp ?? charla.ficha.lote?.smp ?? null);
-  const armado = armarDesdeCharla(b.datos, { charlaId: p.charlaId, telefono: charla.telefono, ficha: charla.ficha, archivos, ...entradaTarjeta }, { tarifas });
+  // Las fotos y la dirección, a la vez (la dirección no la verifica «Editar el S0»: la trae la orden).
+  const [archivos, verificacion] = await Promise.all([
+    copiarArchivos(db, p.charlaId, conv.id, charla.ficha.fachada?.smp ?? charla.ficha.lote?.smp ?? null),
+    p.s0 ? Promise.resolve(null) : verificarDireccionCharla(db, charla.ficha, p.quien.id),
+  ]);
+  const armado = armarDesdeCharla(b.datos, { charlaId: p.charlaId, telefono: charla.telefono, ficha: charla.ficha, archivos, verificacion, ...entradaTarjeta }, { tarifas });
   const precarga: Precarga = p.s0 ? { ...armado.precarga, desde: "s0", s0: p.s0 } : armado.precarga;
   const resultado = recalcular(armado.datos, { tarifas, lista: null, hoy: hoyBA() });
   await guardarBorrador(db, b, { datos: armado.datos, resultado, origen: "panel", patch: { desdeCharla: { charla: p.charlaId, desde: precarga.desde } }, autorId: p.quien.id });

@@ -9,7 +9,7 @@ import { fichaSofiaVacia, type FichaSofia } from "../clientes/herramientas.ts";
 import type { Lote } from "../catastro/caba.ts";
 import { formularioDesdeBorrador } from "./formulario.ts";
 import {
-  armarDesdeCharla, elegirArchivosCharla, etiquetasVigentes, faltanParaCotizar, franjaDeCharla, metrosDeLaFicha, tipoDeLaFicha, ultimaPropuestaDelHilo,
+  armarDesdeCharla, elegirArchivosCharla, ESTRUCTURA_ALQUILER, etiquetasVigentes, faltanParaCotizar, finalidadDeLaTarea, franjaDeCharla, metrosDeLaFicha, tipoDeLaFicha, ultimaPropuestaDelHilo,
   type ArchivoHilo, type PresupuestoDeCharla,
 } from "./desde-charla.ts";
 
@@ -146,6 +146,64 @@ test("alquiler simple (decisión 18): los renglones y los precios del motor", ()
   const sinTrabajo = armarDesdeCharla(borradorVacio(), entrada({ ...f, trabajo: null, alturaBandeja: 3 }, { alquiler: { numero: 9104, lineas: lineas as never } }), ctx);
   assert.equal(sinTrabajo.datos.cotizador?.tipo, "desglosado");
   assert.equal(sinTrabajo.datos.lineasManuales.length, 2);
+});
+
+// ── La dirección y el alcance (JS, 15/12) ───────────────────────────────────────────────
+
+test("la dirección: en CABA sólo calle y altura, con el lote de Tomás atado a ella y el canal revisado al crear", () => {
+  // «tengo que validarla dos veces»: con «, CABA» el lote dejaba de valer apenas alguien la tocaba
+  // y el conflicto de canal recién corría al salir del campo.
+  const f = ficha({ direccion: "Av. Siempreviva 742, CABA", lote: lote("Av. Siempreviva 742, CABA", [12.4]), cubreTodoElFrente: true });
+  const { datos } = armarDesdeCharla(borradorVacio(), entrada(f, { verificacion: { catastro: null, canal: "Sin antecedentes en el último año." } }), ctx);
+  assert.equal(datos.obra.direccion, "Av. Siempreviva 742");
+  assert.equal(datos.obra.lote?.direccionConsultada, "Av. Siempreviva 742", "el lote vale para la dirección tal como queda cargada");
+  assert.equal(datos.calculos.bandeja?.metros, 12.4);
+  assert.deepEqual(datos.conflictoCanal, { revisado: true, resultado: "Sin antecedentes en el último año." });
+  assert.ok(!calc(datos).faltantes.some((x) => x.codigo === "conflicto_canal" || x.codigo === "lote"), calc(datos).faltantes.map((x) => x.texto).join(" · "));
+  // Si Odoo no contestó, queda para revisar (como antes).
+  const sinCanal = armarDesdeCharla(borradorVacio(), entrada(f, { verificacion: { catastro: null, canal: null } }), ctx);
+  assert.equal(sinCanal.datos.conflictoCanal.revisado, false);
+});
+
+test("la dirección: si Tomás no consultó el catastro, va el lote de recién; si es de provincia, «Provincia» sin catastro y con la localidad", () => {
+  const sinLote = ficha({ trabajo: "otro", direccion: "Gorriti 4500, Palermo", enCaba: null, lote: null });
+  const caba = armarDesdeCharla(borradorVacio(), entrada(sinLote, { verificacion: { catastro: { estado: "encontrado", lote: lote("Gorriti 4500, Palermo", [8.66]) }, canal: "Sin antecedentes en el último año." } }), ctx);
+  assert.equal(caba.datos.obra.direccion, "Gorriti 4500");
+  assert.equal(caba.datos.obra.enCaba, true);
+  assert.equal(caba.datos.obra.lote?.direccionConsultada, "Gorriti 4500");
+
+  const prov = ficha({ direccion: "Av. Maipú 1200, Vicente López", enCaba: null, lote: null, metrosCliente: 10 });
+  const r = armarDesdeCharla(borradorVacio(), entrada(prov, { verificacion: { catastro: { estado: "fuera_de_caba" }, canal: "Sin antecedentes en el último año." } }), ctx);
+  assert.equal(r.datos.obra.enCaba, false, "la solapa «Provincia», y el cotizador no va al catastro");
+  assert.equal(r.datos.obra.direccion, "Av. Maipú 1200, Vicente López", "en provincia queda la localidad");
+  assert.equal(r.datos.obra.lote, null);
+  assert.equal(r.datos.calculos.bandeja?.gestoria, "no");
+  assert.equal(formularioDesdeBorrador(r.datos).obra.enCaba, false);
+  // Si Tomás ya sabía que es de provincia, lo que anotó manda.
+  assert.equal(armarDesdeCharla(borradorVacio(), entrada({ ...prov, enCaba: false }), ctx).datos.obra.enCaba, false);
+});
+
+test("el «para qué» del alcance: sale de la tarea de Tomás y va a la Sección 1 del PDF", () => {
+  assert.equal(finalidadDeLaTarea("Pintar fachadas."), "pintar fachadas");
+  assert.equal(finalidadDeLaTarea("albañilería en el frente, desde la vereda"), "realizar trabajos de albañilería en el frente, desde la vereda");
+  assert.equal(finalidadDeLaTarea("Trabajos de pintura en palieres"), "realizar trabajos de pintura en palieres");
+  assert.equal(finalidadDeLaTarea(null), "");
+
+  const { datos, precarga } = armarDesdeCharla(borradorVacio(), entrada(ficha({ cubreTodoElFrente: true })), ctx);
+  assert.equal(datos.cotizador?.finalidad, "pintar la fachada");
+  assert.ok(precarga.origenes.some((o) => o.clave === "finalidad" && o.origen === "charla" && o.valor === "pintar la fachada"), "la IA la puede reemplazar mientras nadie la toque");
+  assert.match(datos.seccion1 ?? "", /, mientras se realizan los trabajos para pintar la fachada\.$/);
+});
+
+test("el alcance del desglosado: lo redacta la IA (no la tarea como si fuera la estructura); el alquiler simple es sin montaje", () => {
+  const otro = armarDesdeCharla(borradorVacio(), entrada(ficha({ trabajo: "otro", lote: null, tarea: "recambio de un aire acondicionado en la terraza" })), ctx);
+  assert.equal(otro.datos.cotizador?.trabajo, null, "vacío: lo llena la IA al leer la charla");
+  assert.equal(otro.datos.cotizador?.finalidad, "realizar trabajos de recambio de un aire acondicionado en la terraza");
+
+  const lineas = [{ codigo: "cuerpo_ruedas" as const, descripcion: "Torre de 2 módulos con ruedas × 30 días", cantidad: 1, precioUnitario: 300_000, importe: 300_000 }];
+  const alq = armarDesdeCharla(borradorVacio(), entrada(ficha({ trabajo: "alquiler_simple", lote: null, tarea: "albañilería en el frente" }), { alquiler: { numero: 9120, lineas: lineas as never } }), ctx);
+  assert.equal(alq.datos.cotizador?.trabajo, ESTRUCTURA_ALQUILER);
+  assert.match(alq.datos.seccion1 ?? "", /^Provisión en alquiler, sin montaje, de \*\*andamio tubular según el detalle\*\* en \*\*Av\. Siempreviva 742\*\*, por un período de \*\*.+\*\*, para que el cliente pueda realizar trabajos de albañilería en el frente\.$/);
 });
 
 test("pedido simple o escalera: las piezas sin precio, con su cantidad", () => {

@@ -7,6 +7,7 @@
 import { idFila, productoParaConcepto, type Estado3, type FilaDesglose, type Formulario } from "./formulario.ts";
 import type { CampoIA, PropuestaIA } from "./interpretar.ts";
 import { duracionDeDias, esFecha, type DuracionObra } from "../odoo/oportunidad.ts";
+import { mismaDireccion } from "../catastro/direccion.ts";
 
 /**
  * Un dato de la IA que no se puso solo: se aplica o se descarta. `clave` lo identifica (para no
@@ -31,13 +32,19 @@ export type OpcionesPropuesta = {
   paraAceptar?: boolean;
   /** Lo ya aplicado o descartado (claves): no se vuelve a proponer ni a llenar. */
   resueltos?: ReadonlySet<string>;
+  /**
+   * Los campos que la IA llena aunque tengan algo, porque lo que tienen es la precarga de la charla
+   * y nadie lo tocó (el «para qué» que salió de la tarea de Tomás: JS, 15/12, «el alcance que pone
+   * la IA en una primera instancia es muy básico»). Quedan marcados «IA» para aceptar.
+   */
+  reemplazables?: ReadonlySet<CampoIA>;
 };
 
 export const ETIQUETAS: Record<CampoIA, string> = {
   razonSocial: "Razón social", cuit: "CUIT", contacto: "Dirigido a", celular: "Celular", email: "Correo", domicilio: "Domicilio",
   direccion: "Dirección de la obra", metros: "Metros lineales", alturaBandeja: "Altura de la bandeja", precioMl: "Precio por m.l.",
   frentes: "Frentes", alturaFachada: "Altura de la fachada", precioM2: "Precio por m²", jornadasArmado: "Jornadas de armado",
-  jornadasDesarme: "Jornadas de desarme", plazoDias: "Plazo", trabajo: "Alcance", esquina: "Esquina", concertina: "Concertina",
+  jornadasDesarme: "Jornadas de desarme", plazoDias: "Plazo", trabajo: "Alcance", finalidad: "Para qué lo usa el cliente", zona: "CABA o provincia", esquina: "Esquina", concertina: "Concertina",
   gestoria: "Gestoría del permiso", syh: "Técnico de SyH", memoria: "Memoria de cálculo", mediaSombra: "Media sombra", render: "Render",
   fechaNecesidad: "Fecha de necesidad", duracion: "Duración estimada",
 };
@@ -50,7 +57,11 @@ const num = (s: string): number | null => {
 const estado = (s: string): Estado3 | null => (s === "base" || s === "opcional" || s === "no" ? s : null);
 const texto = (v: unknown) => (v === null || v === undefined || v === "" ? "—" : Array.isArray(v) ? v.join(" + ") : String(v));
 
-type Acceso = { leer: (f: Formulario) => unknown; poner: (f: Formulario, v: unknown) => Formulario; parsear: (s: string) => unknown; vacio?: (f: Formulario) => boolean };
+type Acceso = {
+  leer: (f: Formulario) => unknown; poner: (f: Formulario, v: unknown) => Formulario; parsear: (s: string) => unknown; vacio?: (f: Formulario) => boolean;
+  /** Cuándo lo de la IA es lo mismo que lo cargado (si no, JSON igual). */
+  igual?: (a: unknown, b: unknown) => boolean;
+};
 
 const cli = (k: keyof Formulario["cliente"]): Acceso => ({
   leer: (f) => f.cliente[k], parsear: (s) => s.trim(), poner: (f, v) => ({ ...f, cliente: { ...f.cliente, [k]: v } }),
@@ -58,7 +69,16 @@ const cli = (k: keyof Formulario["cliente"]): Acceso => ({
 
 const ACCESOS: Record<CampoIA, Acceso> = {
   razonSocial: cli("razonSocial"), cuit: cli("cuit"), contacto: cli("contacto"), celular: cli("celular"), email: cli("email"), domicilio: cli("domicilio"),
-  direccion: { leer: (f) => f.obra.direccion, parsear: (s) => s.trim(), poner: (f, v) => ({ ...f, obra: { ...f.obra, direccion: v as string } }) },
+  // «Suipacha 615» y «Suipacha 615, CABA» son la misma obra: no es un cambio para proponer (JS,
+  // 15/12: aplicarlo hacía validar la dirección de nuevo).
+  direccion: { leer: (f) => f.obra.direccion, parsear: (s) => s.trim(), poner: (f, v) => ({ ...f, obra: { ...f.obra, direccion: v as string } }), igual: (a, b) => mismaDireccion(a as string, b as string) },
+  // CABA o provincia (JS, 15/12): en provincia el cotizador no va al catastro.
+  zona: {
+    leer: (f) => (f.obra.enCaba === null ? null : f.obra.enCaba ? "CABA" : "Provincia"),
+    parsear: (s) => { const z = s.trim().toLowerCase(); return z === "caba" ? "CABA" : z === "provincia" ? "Provincia" : null; },
+    poner: (f, v) => ({ ...f, obra: { ...f.obra, enCaba: v === "CABA" } }),
+  },
+  finalidad: { leer: (f) => f.finalidad ?? "", parsear: (s) => s.trim().replace(/[.\s]+$/, ""), poner: (f, v) => ({ ...f, finalidad: v as string }) },
   esquina: { leer: (f) => f.obra.esquina, parsear: (s) => s.trim(), poner: (f, v) => ({ ...f, obra: { ...f.obra, esquina: v as string } }) },
   metros: { leer: (f) => f.bandeja.metros, parsear: num, poner: (f, v) => ({ ...f, bandeja: { ...f.bandeja, metros: v as number } }) },
   // La altura arranca en 3: cuenta como vacía mientras nadie la tocó.
@@ -127,14 +147,15 @@ export function aplicarPropuesta(f0: Formulario, p: PropuestaIA, semilla: string
     const valor = acc.parsear(c.valor);
     if (valor === null || valor === undefined || valor === "") continue;
     const actual = acc.leer(f);
-    const vacio = acc.vacio ? acc.vacio(f) : estaVacio(actual);
+    const mismo = (acc.igual ?? igual)(actual, valor);
+    const vacio = (!!op.reemplazables?.has(c.campo) && !mismo) || (acc.vacio ? acc.vacio(f) : estaVacio(actual));
     const marca = { cita: c.cita.slice(0, 380), deducido: c.deducido || !!op.paraAceptar };
     if (vacio && !op.soloCambios) {
       f = acc.poner(f, valor);
       ia[c.campo] = marca;
       completados++;
       llenados.push(clave);
-    } else if (vacio || !igual(actual, valor)) {
+    } else if (vacio || !mismo) {
       cambios.push({ campo: ETIQUETAS[c.campo], de: vacio ? "—" : texto(actual), a: texto(valor), clave, cita: c.cita.slice(0, 380), aplicar: (x) => ({ ...acc.poner(x, valor), ia: { ...x.ia, [c.campo]: { ...marca, deducido: c.deducido } } }) });
     }
   }

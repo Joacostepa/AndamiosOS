@@ -16,12 +16,20 @@
 //   · el precio por m.l. queda en blanco: el motor pone la tarifa vigente de esa altura, como en
 //     el cotizador de hoy (si es un rango, la pantalla lo muestra para elegir);
 //   · fotos (19): las últimas del cliente, la de la fachada que marcó Tomás primero, hasta 12
-//     (la IA lee las que tienen tilde, 6 como mucho: leer-charla.ts).
+//     (la IA lee las que tienen tilde, 6 como mucho: leer-charla.ts);
+//   · la dirección (JS, 15/12: «tengo que validarla dos veces»): en CABA, sólo calle y altura, con
+//     el lote atado a esa misma dirección; el catastro (si Tomás no lo consultó) y el conflicto de
+//     canal se revisan al crear el presupuesto (charla.ts → `verificacion`), y en provincia queda
+//     marcada «Provincia» y el cotizador no va al catastro;
+//   · el alcance (JS, 15/12: «muy básico»): si la IA va a leer la charla, el del desglosado y el
+//     «para qué» quedan vacíos para que los redacte ella; si no lee (alquiler y pedido simple), el
+//     «para qué» sale de la tarea que anotó Tomás.
 //
 // Puro (sin base ni red): lo usa la ruta que crea el presupuesto (src/lib/cotizador-rapido/charla.ts)
 // y la pantalla (las etiquetas de origen). Con tests en desde-charla.test.ts.
 
 import { frenteDelLote, type DatosBorrador } from "../asistente/borrador.ts";
+import { calleYAltura, mismaDireccion } from "../catastro/direccion.ts";
 import type { Lote } from "../catastro/caba.ts";
 import type { Tarifas } from "../cotizador/tipos.ts";
 import { duracionDeDias } from "../odoo/oportunidad.ts";
@@ -90,6 +98,20 @@ export type EntradaCharla = {
   /** «Abrir en el cotizador» desde la tarjeta de Tomás: su borrador (renglones y montos). */
   tarjeta?: { numero: number; datos: DatosBorrador } | null;
   archivos?: ArchivoCharla[];
+  /** Lo que se verificó de la dirección al crear el presupuesto (en el servidor). */
+  verificacion?: VerificacionDireccion | null;
+};
+
+/**
+ * La dirección verificada en el servidor al crear el presupuesto (charla.ts), así el cotizador
+ * abre con el frente y el conflicto de canal resueltos (JS, 15/12). null en lo que no se pudo (el
+ * catastro o Odoo no contestaron): ahí queda como antes, para verificar en la pantalla.
+ */
+export type VerificacionDireccion = {
+  /** El catastro, si Tomás no lo había consultado: el lote, una puerta no oficial (CABA) o provincia. */
+  catastro: { estado: "encontrado"; lote: Lote } | { estado: "puerta_no_oficial" } | { estado: "fuera_de_caba" } | null;
+  /** El conflicto de canal (conclusionCanal), con la dirección de la obra. */
+  canal: string | null;
 };
 
 // ── El mapeo ────────────────────────────────────────────────────────────────────────────
@@ -105,6 +127,41 @@ export function loteDeLaFicha(f: FichaSofia): Lote | null {
   const l = f.lote;
   if (!l || l.fuente !== "catastro" || !texto(f.direccion)) return null;
   return l.direccionConsultada.trim() === texto(f.direccion) ? l : null;
+}
+
+/**
+ * CABA, provincia o no se sabe: lo que anotó Tomás y, si no lo sabía, lo que dio el catastro al
+ * crear el presupuesto. En provincia el cotizador no va al catastro (sólo funciona en CABA).
+ */
+export function enCabaDeLaFicha(f: FichaSofia, v: VerificacionDireccion | null = null): boolean | null {
+  if (f.enCaba !== null && f.enCaba !== undefined) return f.enCaba;
+  const e = v?.catastro?.estado;
+  return e === "encontrado" || e === "puerta_no_oficial" ? true : e === "fuera_de_caba" ? false : null;
+}
+
+/**
+ * La dirección como la carga el cotizador: en CABA (o si no se sabe), sólo calle y altura, sin
+ * «, CABA» ni el barrio (como la deja el catastro del cotizador: si no, el lote dejaba de valer
+ * apenas alguien la tocaba y había que validarla de nuevo). En provincia, con la localidad.
+ */
+export function direccionParaCotizar(f: FichaSofia, enCaba: boolean | null): string {
+  const d = texto(f.direccion);
+  return d && enCaba !== false ? calleYAltura(d) || d : d;
+}
+
+/**
+ * «Para qué» desde la tarea que anotó Tomás, cuando la IA no lee la charla (alquiler y pedido
+ * simple): en infinitivo, para el alcance («Pintar fachadas» → «pintar fachadas»; «albañilería en
+ * el frente» → «realizar trabajos de albañilería en el frente»).
+ */
+export function finalidadDeLaTarea(tarea: string | null | undefined): string {
+  const t = texto(tarea).replace(/[.\s]+$/, "");
+  if (!t) return "";
+  const primera = t.split(/\s+/)[0].toLowerCase();
+  const minuscula = t.charAt(0).toLowerCase() + t.slice(1);
+  if (/(ar|er|ir)$/.test(primera)) return minuscula;
+  if (/^trabajos?$/.test(primera)) return `realizar ${minuscula}`;
+  return `realizar trabajos de ${minuscula}`;
 }
 
 /** El tipo de presupuesto según el trabajo que eligió el cliente. Alquiler simple y otro van a Desglosado. */
@@ -141,11 +198,8 @@ export function metrosDeLaFicha(f: FichaSofia): { metros: number | null; origen:
   return { metros: elegido, origen: todo ? "catastro" : "cliente", aElegir };
 }
 
-/** El alcance del desglosado y de la oportunidad: qué va a hacer el cliente y la obra. */
-function alcanceDeLaFicha(f: FichaSofia): string {
-  const partes = [texto(f.tarea), texto(f.obra?.descripcion)].filter(Boolean);
-  return [...new Set(partes)].join(". ");
-}
+/** La estructura del alquiler simple y del pedido simple, para el alcance (la detallan los renglones). */
+export const ESTRUCTURA_ALQUILER = "andamio tubular según el detalle";
 
 /** Las piezas del pedido simple como renglones sin precio («el precio lo ponés vos»). */
 function filasSinPrecio(piezas: { descripcion: string; cantidad: number }[]): FilaDesglose[] {
@@ -216,10 +270,17 @@ export function armarDesdeCharla(base: DatosBorrador, e: EntradaCharla, ctx: { t
   const deTarjeta = !!e.tarjeta;
 
   const d0: DatosBorrador = structuredClone(deTarjeta ? e.tarjeta!.datos : base);
-  const lote = loteDeLaFicha(fi);
-  const direccion = texto(fi.direccion);
-  if (!deTarjeta) d0.obra = { ...d0.obra, direccion: direccion || null, enCaba: fi.enCaba, lote };
-  else if (!d0.obra.lote && lote && texto(d0.obra.direccion) === direccion) d0.obra = { ...d0.obra, lote };
+  const v = e.verificacion ?? null;
+  const enCaba = enCabaDeLaFicha(fi, v);
+  const direccion = direccionParaCotizar(fi, enCaba);
+  // El lote de Tomás o el del catastro de recién, atado a la dirección tal como queda cargada
+  // (loteVigente compara las dos); en provincia, ninguno.
+  const loteBase = enCaba === false ? null : loteDeLaFicha(fi) ?? (v?.catastro?.estado === "encontrado" ? v.catastro.lote : null);
+  const lote = loteBase && direccion ? { ...loteBase, direccionConsultada: direccion } : null;
+  if (!deTarjeta) d0.obra = { ...d0.obra, direccion: direccion || null, enCaba, lote };
+  else if (!d0.obra.lote && lote && mismaDireccion(d0.obra.direccion, direccion)) d0.obra = { ...d0.obra, lote: { ...lote, direccionConsultada: texto(d0.obra.direccion) } };
+  // El conflicto de canal revisado al crear: el de la misma dirección que queda cargada.
+  if (v?.canal && direccion && mismaDireccion(d0.obra.direccion, direccion)) d0.conflictoCanal = { revisado: true, resultado: v.canal };
 
   // Lo que va a la nota interna de la orden (no es un campo del cotizador).
   d0.perfilComercial = {
@@ -273,7 +334,7 @@ export function armarDesdeCharla(base: DatosBorrador, e: EntradaCharla, ctx: { t
   if (f.cliente.cuit) marcar("cuit", "charla");
 
   // ── Obra ──
-  if (!deTarjeta) f.obra = { direccion, enCaba: fi.enCaba, esquina: null };
+  if (!deTarjeta) f.obra = { direccion, enCaba, esquina: null };
   if (f.obra.direccion) marcar("direccion", deTarjeta ? "tomas" : "charla");
   const esquina = !!lote?.esquina && lote.caras.length > 1 && !f.obra.esquina;
 
@@ -316,16 +377,17 @@ export function armarDesdeCharla(base: DatosBorrador, e: EntradaCharla, ctx: { t
     if (!esquina && caras.length) avisoFachada = `El catastro da ${caras.map((c) => `${m(c)} m`).join(" + ")} de frente. Falta la altura (no se deduce de los pisos).`;
     f.jornadas = { armado: null, desarme: null };
   } else {
-    // Desglosado: alquiler simple con los precios del motor, o las piezas sin precio.
-    const alcance = alcanceDeLaFicha(fi);
+    // Desglosado: alquiler simple con los precios del motor, o las piezas sin precio. El alcance
+    // de otro trabajo (una torre multidireccional, una plataforma) lo redacta la IA al leer la
+    // charla: la tarea que anotó Tomás («Pintar fachadas») no es la estructura que se cotiza.
     if (e.alquiler?.lineas.length) {
-      f.desglose = { trabajo: alcance || "Alquiler de andamio sin montaje", filas: filasAlquiler(e.alquiler.lineas) };
+      f.desglose = { trabajo: ESTRUCTURA_ALQUILER, filas: filasAlquiler(e.alquiler.lineas) };
       marcar("filas", "tarifa");
       f.plazoDias = 30;
     } else {
       const piezas = e.simple?.piezas.length ? e.simple.piezas : fi.alquiler?.piezas ?? [];
       pedidoSimple = piezas.length > 0;
-      f.desglose = { trabajo: alcance || (pedidoSimple ? "Alquiler de andamio sin montaje" : ""), filas: filasSinPrecio(piezas) };
+      f.desglose = { trabajo: pedidoSimple ? ESTRUCTURA_ALQUILER : "", filas: filasSinPrecio(piezas) };
       if (pedidoSimple) marcar("filas", "falta");
       if (fi.alquiler?.dias && fi.alquiler.dias > 0) f.plazoDias = Math.round(fi.alquiler.dias);
     }
@@ -334,6 +396,12 @@ export function armarDesdeCharla(base: DatosBorrador, e: EntradaCharla, ctx: { t
     if (e.alquiler?.lineas.length || pedidoSimple) d0.contrato = "Alquiler Sin Montaje";
     if (f.desglose.trabajo) marcar("trabajo", "charla");
     f.jornadas = { armado: null, desarme: null };
+  }
+  // Para qué lo va a usar el cliente (JS, 15/12): va al alcance del PDF. Sale de la tarea que
+  // anotó Tomás; si la IA lee la charla, lo reemplaza con su redacción mientras nadie lo toque.
+  if (!deTarjeta || !texto(f.finalidad)) {
+    f.finalidad = finalidadDeLaTarea(fi.tarea);
+    if (f.finalidad) marcar("finalidad", "charla");
   }
   if (alturaPorFoto && tipo === "bandeja") {
     d0.decisiones = { ...d0.decisiones, altura: "Planta baja de doble altura (por la foto de la fachada): la altura final la define oficina técnica." };

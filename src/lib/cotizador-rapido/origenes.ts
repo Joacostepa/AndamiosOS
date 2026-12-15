@@ -21,7 +21,7 @@ export const ETIQUETA_ORIGEN: Record<OrigenCampo, string> = {
 /** Los campos que llevan etiqueta. */
 export type ClaveOrigen =
   | "razonSocial" | "contacto" | "celular" | "email" | "cuit" | "direccion"
-  | "metros" | "altura" | "precioMl" | "frentes" | "trabajo" | "fechaNecesidad" | "duracion" | "filas";
+  | "metros" | "altura" | "precioMl" | "frentes" | "trabajo" | "finalidad" | "fechaNecesidad" | "duracion" | "filas";
 
 /**
  * La etiqueta de un campo y el valor con que se precargó: si el vendedor lo cambia, la etiqueta
@@ -43,6 +43,7 @@ export function valorDe(f: Formulario, clave: ClaveOrigen): string {
     case "precioMl": return f.bandeja.precioMl === null ? "" : String(f.bandeja.precioMl);
     case "frentes": return f.fachada.frentes.join("+");
     case "trabajo": return texto(f.desglose.trabajo);
+    case "finalidad": return texto(f.finalidad);
     case "fechaNecesidad": return f.oportunidad?.fechaNecesidad ?? "";
     case "duracion": return f.oportunidad?.duracion ?? "";
     case "filas": return f.desglose.filas.map((r) => `${r.concepto}|${r.cantidad}|${r.precio ?? ""}`).join(";");
@@ -67,6 +68,7 @@ export const CAMPO_DE_CLAVE: Partial<Record<ClaveOrigen, string>> = {
   precioMl: "b-precio",
   frentes: "Frentes (m.l. de cada cara)",
   trabajo: "d-trabajo",
+  finalidad: "tipo-para",
 };
 
 /** Las etiquetas que siguen valiendo (el valor no cambió), por campo de la pantalla. */

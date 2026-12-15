@@ -68,6 +68,23 @@ export type ResultadoHerramienta = { contenido: string | Anthropic.Beta.BetaTool
 
 const json = (o: unknown) => JSON.stringify(o);
 
+type ConflictoCanal = Awaited<ReturnType<typeof conflictoCanal>>;
+
+/**
+ * Lo que se guarda del conflicto de canal (el texto que ve el vendedor): si ya se cotizó la
+ * dirección y cuántos son de otro técnico. Lo usan la herramienta y el presupuesto que se arma
+ * desde la charla (cotizador-rapido/charla.ts), que lo revisa al crearse (JS, 15/12).
+ */
+export function conclusionCanal(r: ConflictoCanal, tecnicoNombre: string | null): { texto: string; otros: ConflictoCanal["ventas"] } {
+  const otros = r.ventas.filter((v) => v.tecnico && tecnicoNombre && v.tecnico !== tecnicoNombre);
+  const texto = !r.clave
+    ? "No se pudo leer calle y altura de la dirección."
+    : r.ventas.length + r.oportunidades.length === 0
+      ? "Sin antecedentes en el último año."
+      : `${r.ventas.length} presupuestos y ${r.oportunidades.length} oportunidades con esa dirección${otros.length ? `; ${otros.length} de otro técnico` : ""}.`;
+  return { texto, otros };
+}
+
 export function vistaBorrador(b: Borrador): BorradorVista {
   return {
     id: b.id, version: b.version, estado: b.estado, datos: b.datos, resultado: b.resultado,
@@ -322,12 +339,7 @@ const HERRAMIENTAS = [
     esquema: z.object({ direccion: z.string() }),
     ejecutar: async ({ direccion }, ctx) => {
       const r = await conflictoCanal(direccion, ctx.borrador.odoo_venta_id ?? ctx.borrador.origen_venta_id ?? undefined);
-      const otros = r.ventas.filter((v) => v.tecnico && ctx.vendedor.tecnicoNombre && v.tecnico !== ctx.vendedor.tecnicoNombre);
-      const texto = !r.clave
-        ? "No se pudo leer calle y altura de la dirección."
-        : r.ventas.length + r.oportunidades.length === 0
-          ? "Sin antecedentes en el último año."
-          : `${r.ventas.length} presupuestos y ${r.oportunidades.length} oportunidades con esa dirección${otros.length ? `; ${otros.length} de otro técnico` : ""}.`;
+      const { texto, otros } = conclusionCanal(r, ctx.vendedor.tecnicoNombre);
       await mutar(ctx, (d) => ({ ...d, conflictoCanal: { revisado: true, resultado: texto } }), { conflictoCanal: texto });
       return { contenido: json({ ...r, conclusion: texto, deOtroTecnico: otros.map((v) => `${v.numero} (${v.tecnico})`) }) };
     },

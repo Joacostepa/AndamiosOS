@@ -16,6 +16,7 @@
 import {
   aplicarCambios, type DatosBorrador, type DatosCotizador, type Faltante,
 } from "../asistente/borrador.ts";
+import { mismaDireccion } from "../catastro/direccion.ts";
 import type { CategoriaFachada, EntradaFachada } from "../cotizador/fachada.ts";
 import type { EntradaBandeja } from "../cotizador/bandeja.ts";
 import type { EntradaComplementario } from "../cotizador/complementarios.ts";
@@ -80,6 +81,11 @@ export type Formulario = {
     mediaSombra: boolean;
   };
   desglose: { trabajo: string; filas: FilaDesglose[] };
+  /**
+   * Para qué va a usar el cliente la estructura, en infinitivo («pintar la fachada»): va al alcance
+   * (Sección 1) en los tres tipos (JS, 15/12). Opcional: los formularios de antes no lo traen.
+   */
+  finalidad?: string;
   /** Técnico de Seguridad e Higiene y memoria de cálculo (en bandeja y fachada). */
   syh: Estado3;
   memoria: Estado3;
@@ -169,6 +175,7 @@ export function formularioDesdeBorrador(d: DatosBorrador): Formulario {
       mediaSombra: cz?.fachada.mediaSombra ?? false,
     },
     desglose: { trabajo: vacio(cz?.trabajo), filas: [...filasConMonto, ...sinMonto] },
+    finalidad: vacio(cz?.finalidad),
     syh: estadoComplementario(d, "syh"),
     memoria: estadoComplementario(d, "ingenieria"),
     jornadas: { armado: d.jornadas.armado, desarme: d.jornadas.desarme },
@@ -233,6 +240,9 @@ export function aplicarFormulario(datos: DatosBorrador, f: Formulario, ctx: Cont
         domicilio: c.domicilioObra ? direccion : oNull(c.domicilio), esNuevo: !!oNull(c.razonSocial),
       };
   d.obra = { ...d.obra, direccion, enCaba };
+  // Otra obra: el conflicto de canal revisado era de la dirección anterior (la misma escrita de
+  // otra forma, «Suipacha 615, CABA» → «Suipacha 615», no cuenta).
+  if (d.conflictoCanal?.revisado && datos.obra.direccion?.trim() && !mismaDireccion(datos.obra.direccion, direccion)) d.conflictoCanal = { revisado: false, resultado: null };
   if (f.oportunidad) d.oportunidad = { fechaNecesidad: f.oportunidad.fechaNecesidad || null, duracion: f.oportunidad.duracion };
   const decisiones = { ...d.decisiones };
   if (f.obra.esquina) decisiones.esquina = f.obra.esquina;
@@ -348,6 +358,7 @@ export function aplicarFormulario(datos: DatosBorrador, f: Formulario, ctx: Cont
     textosAMano: f.textos.aMano,
     fachada: { bandejaA3: f.fachada.bandejaA3, filasTablones: f.fachada.filasTablones, mediaSombra: f.fachada.mediaSombra },
     trabajo: oNull(f.desglose.trabajo),
+    finalidad: oNull(f.finalidad),
     filasSinMonto: f.tipo === "desglosado"
       ? f.desglose.filas.filter((r) => r.precio === null).map((r) => ({ id: r.id, concepto: r.concepto, porPeriodo: r.porPeriodo, seccion: r.seccion, ...(r.cantidad > 0 && r.cantidad !== 1 ? { cantidad: r.cantidad } : {}) }))
       : [],
@@ -402,8 +413,20 @@ function incluye(d: DatosBorrador, extra: string[]): string {
   return partes.join(", ");
 }
 
+/**
+ * Para qué va a usar el cliente la estructura (JS, 15/12), listo para ir después de «para»: sin el
+ * punto final y con minúscula al principio («Pintar la fachada.» → «pintar la fachada»).
+ */
+export function finalidadDe(d: Pick<DatosBorrador, "cotizador">): string | null {
+  const s = (d.cotizador?.finalidad ?? "").trim().replace(/^para\s+(que\s+(el\s+cliente\s+)?pueda\s+)?/i, "").replace(/[.\s]+$/, "");
+  if (!s) return null;
+  // «Pintar» → «pintar», pero una sigla («AA») queda como está.
+  return /^\p{Lu}\p{Ll}/u.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s;
+}
+
 export function textosAutomaticos(d: DatosBorrador, t: Tarifas): Textos {
   const dir = d.obra.direccion?.trim() || "la obra";
+  const para = finalidadDe(d);
   const plazo = m(d.condiciones.periodoDias);
   const opc = opcionalesEnTexto(d);
   const lineaOpc = opc.length ? `\n* Opcionales: ${opc.join(", ")}.` : "";
@@ -421,7 +444,8 @@ export function textosAutomaticos(d: DatosBorrador, t: Tarifas): Textos {
       referencia: `Bandeja de protección ${m(b.metros)} m.l.`,
       seccion1:
         `Provisión, armado y desarme de **bandeja de protección peatonal de ${m(b.altura)} m** sobre la vereda de **${dir}**, ` +
-        `en **${m(b.metros)} m.l.**${todo ? " (todo el frente)" : ""}, por un período de **${plazo} días**.` +
+        `en **${m(b.metros)} m.l.**${todo ? " (todo el frente)" : ""}, por un período de **${plazo} días**` +
+        `${para ? `, mientras se realizan los trabajos para ${para}` : ""}.` +
         (minimo ? ` El tramo mide ${m(b.metros)} m: se factura el mínimo de ${m(t.bandeja.minimoMl)} m.l.` : ""),
       seccion2: [
         { titulo: "Sistema constructivo", contenido: `* Bandeja de protección peatonal de ${m(b.altura)} m de altura, con estructura tubular y plataforma de protección.\n* Cumple con el Decreto 911/96.` },
@@ -448,7 +472,8 @@ export function textosAutomaticos(d: DatosBorrador, t: Tarifas): Textos {
       referencia: `Estructura en fachada ${m(sup)} m²`,
       seccion1:
         `Provisión, armado y desarme de **estructura multidireccional en fachada** de **${m(f.altura)} m** de altura sobre **${dir}**, ` +
-        `en **${m(desarrollo)} m.l.**${caras} (**${m(sup)} m²**)${extra.length ? `, con ${extra.join(" y ")}` : ""}, por un período de **${plazo} días**.`,
+        `en **${m(desarrollo)} m.l.**${caras} (**${m(sup)} m²**)${extra.length ? `, con ${extra.join(" y ")}` : ""}, por un período de **${plazo} días**` +
+        `${para ? `, para que el cliente pueda ${para}` : ""}.`,
       seccion2: [
         {
           titulo: "Sistema constructivo",
@@ -472,11 +497,14 @@ export function textosAutomaticos(d: DatosBorrador, t: Tarifas): Textos {
   const alquiler = renglones.find((l) => !l.unicaVez);
   const periodo = alquiler && /(\d+)\s*d[ií]as/i.test(alquiler.descripcion) ? alquiler.descripcion.match(/(\d+)\s*d[ií]as[^,.;]*/i)![0] : `${plazo} días`;
   const redactado = !!trabajo && esAlcanceRedactado(trabajo);
+  // El alquiler simple y el pedido simple los arma el cliente: no hay armado ni desarme.
+  const servicio = d.contrato === "Alquiler Sin Montaje" ? "Provisión en alquiler, sin montaje," : "Provisión, armado y desarme";
   return {
     referencia: trabajo ? referenciaDelAlcance(trabajo) : "Estructura según detalle",
+    // El párrafo redactado ya dice para qué (lo pide «Mejorar con IA» y la lectura de la charla).
     seccion1: redactado
       ? `${trabajo!.replace(/[.\s]+$/, "")}. En **${dir}**, por un período de **${periodo}**.`
-      : `Provisión, armado y desarme de **${trabajo ?? "la estructura detallada"}** en **${dir}**, por un período de **${periodo}**.`,
+      : `${servicio} de **${trabajo ?? "la estructura detallada"}** en **${dir}**, por un período de **${periodo}**${para ? `, para que el cliente pueda ${para}` : ""}.`,
     seccion2: [
       { titulo: "Alcance del servicio", contenido: renglones.map((l) => `* ${l.descripcion}.`).join("\n") || "* Según los renglones de la oferta." },
       { titulo: "Plazos de armado y desarme", contenido: textoJornadas(d) },

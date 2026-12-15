@@ -22,6 +22,10 @@ export function telefonoWhatsapp(crudo: string | null | undefined): string | nul
   if (d.startsWith("54")) d = d.slice(2);
   if (d.startsWith("9") && d.length === 11) d = d.slice(1);
   if (d.startsWith("0")) d = d.slice(1);
+  // Un celular de Buenos Aires escrito sin la característica: «15-6994-4427» es 11 6994-4427
+  // (ninguna característica empieza con 15). Antes quedaba 549 15 6994 4427, un número que no
+  // existe: el seguimiento de RALF no encontró su charla (JS, 15/12).
+  if (d.length === 10 && d.startsWith("15")) d = `11${d.slice(2)}`;
   if (d.length === 12) d = sinQuince(d) ?? d;
   return d.length === 10 ? `549${d}` : null;
 }

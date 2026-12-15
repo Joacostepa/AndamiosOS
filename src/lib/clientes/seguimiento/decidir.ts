@@ -66,6 +66,9 @@ Los mensajes marcados «(no le llegó)» no los vio el cliente.
 - dudoso: la charla no deja claro si corresponde o qué preguntarle.
 Si te pasan bloqueos del sistema, enviar es false igual (contá en el resumen lo que leíste).
 
+# Si una persona del equipo pidió mandarlo ya («Mandar ya»)
+Te lo dice el pedido. Escribile: sólo no se envía si contrató a otro (contrato_a_otro), no sigue (no_sigue), ya avanzó (ya_avanzo) o le debemos algo (pendiente_nuestro). Que hayan hablado hace poco, que haya dicho que avisa él, que lo haya pasado a otra persona o una fecha más adelante no frenan: la pregunta parte de eso («El viernes nos contaste que se lo pasabas al consorcio, ya te lo pudieron definir?»).
+
 # Cómo es la pregunta (como escribe Joaquín cuando lo hace a mano)
 - Según el intento:
   - 1º: sobre si pudo verla o qué le pareció, con algo propio de su caso si lo hay. «Pudiste verla?», «Pudieron verla con la administración?».
@@ -99,6 +102,8 @@ export type DatosSeguimiento = {
   bloqueos: Bloqueo[];
   notasOdoo: { fecha: string; texto: string }[];
   mensajes: MensajeParaLeer[];
+  /** Quién apretó «Mandar ya» en la bandeja (JS, 15/12): Tomás escribe salvo un motivo fuerte. */
+  pedidoPor?: string | null;
 };
 
 /** El pedido para el modelo, armado por el código (con tests). */
@@ -108,6 +113,7 @@ export function pedidoSeguimiento(d: DatosSeguimiento): string {
     `Hoy es ${d.hoy}. ${d.titulos.length > 1 ? `Oportunidades del mismo cliente: ${d.titulos.map((t) => `«${t}»`).join(", ")}` : `Oportunidad: «${d.titulos[0]}»`}. Obra: ${d.obra}. Sería el seguimiento número ${d.intento}.`,
     ...(d.numeroNuevo ? ["Es el PRIMER mensaje desde este número: no hay charla acá, la historia está en las notas de Odoo (sale con la plantilla que presenta el número)."] : []),
     d.bloqueos.length ? `Bloqueos del sistema (hoy NO se envía): ${d.bloqueos.map((b) => TEXTO_BLOQUEO[b]).join("; ")}.` : "Bloqueos del sistema: ninguno.",
+    ...(d.pedidoPor ? [`${d.pedidoPor} pidió mandarlo hoy desde la bandeja («Mandar ya»).`] : []),
     `<notas_odoo>\n${d.notasOdoo.length ? d.notasOdoo.map((n) => `[${n.fecha}] ${n.texto.replace(/\s*\n\s*/g, " / ")}`).join("\n") : "(sin notas)"}\n</notas_odoo>`,
     `<charla>\n${mensajes.length ? mensajes.join("\n") : "(sin mensajes)"}\n</charla>`,
     "Decidí el seguimiento de hoy.",

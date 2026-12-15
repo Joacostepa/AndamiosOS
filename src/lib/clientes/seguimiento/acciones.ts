@@ -152,7 +152,8 @@ async function mandarYa(
   }
   // El aviso va antes de correr: saca la pausa (si la había) para que la corrida no la saltee.
   await c.evento(EVENTO_SEGUIMIENTO.mandarYa(c.yo.nombre));
-  const r = await correrSeguimiento(db, { soloLeads: vigentes, sinAviso: true, ahora: c.ahora });
+  // Lo pidió una persona: sin los frenos de tiempo («escribió hace poco»), y Tomás lo sabe (JS, 15/12).
+  const r = await correrSeguimiento(db, { soloLeads: vigentes, sinAviso: true, ahora: c.ahora, pedidoPor: c.yo.nombre });
   const filas = r.filas.filter((f) => vigentes.includes(f.leadId));
   const enviada = filas.find((f) => f.resultado === "enviado");
   if (enviada) return { ok: true, texto: `Salió el seguimiento: «${enviada.pregunta}».${enviada.error ? ` ${enviada.error}` : ""}` };

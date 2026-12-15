@@ -31,7 +31,7 @@ import { iaClientesActiva } from "../interruptor";
 import { telefonoLegible } from "../vista";
 import { decidirSeguimiento, TEXTO_MOTIVO, type DecisionSeguimiento, type MensajeParaLeer } from "./decidir";
 import {
-  bloqueos as calcularBloqueos, esDiaDeOficina, fechaParaPosponer, intentoDeHoy, obraDelTitulo, proximoContacto, propuestaDelTitulo,
+  bloqueos as calcularBloqueos, bloqueosParaMandarYa, esDiaDeOficina, fechaParaPosponer, intentoDeHoy, obraDelTitulo, proximoContacto, propuestaDelTitulo,
   TEXTO_BLOQUEO, validarPregunta, DIAS_DESPUES_DE_ESCRIBIR, INTENTO_DESPEDIDA, DIAS_NUESTRO_RECIENTE, DIAS_RESPUESTA_RECIENTE, PLANTILLA_NUMERO_NUEVO, TOPE_PRESENTACIONES_DIA, esSeguimiento, type Bloqueo, type ItemSeguimiento,
 } from "./reglas";
 import { decisionVigente, EVENTO_SEGUIMIENTO } from "./en-bandeja";
@@ -122,7 +122,11 @@ async function nombreDelCelular(g: Grupo, ficha: { contacto?: string | null; nom
 
 export async function correrSeguimiento(
   db: SupabaseClient,
-  o: { simular?: boolean; hoy?: string; soloLead?: number; soloLeads?: number[]; sinAviso?: boolean; ahora?: Date } = {},
+  o: {
+    simular?: boolean; hoy?: string; soloLead?: number; soloLeads?: number[]; sinAviso?: boolean; ahora?: Date;
+    /** Quién apretó «Mandar ya» (acciones.ts): sin los frenos de tiempo, y Tomás lo sabe al decidir. */
+    pedidoPor?: string | null;
+  } = {},
 ): Promise<ResultadoSeguimiento> {
   const inicio = Date.now();
   const ahora = o.ahora ?? new Date();
@@ -190,7 +194,7 @@ export async function correrSeguimiento(
     while (siguiente < cola.length && Date.now() - inicio < PRESUPUESTO_MS) {
       const g = cola[siguiente++];
       try {
-        const ctx = { hoy, ahora, feriados, simular: !!o.simular };
+        const ctx = { hoy, ahora, feriados, simular: !!o.simular, pedidoPor: o.pedidoPor ?? null };
         filas.push(...(g.charla ? await unGrupo(db, { ...g, charla: g.charla }, ctx) : await unGrupoNuevo(db, g, { ...ctx, numero })));
       } catch (e) {
         const error = e instanceof Error ? e.message : String(e);
@@ -210,7 +214,7 @@ export async function correrSeguimiento(
 async function unGrupo(
   db: SupabaseClient,
   g: Grupo & { charla: Charla },
-  c: { hoy: string; ahora: Date; feriados: Set<string>; simular: boolean },
+  c: { hoy: string; ahora: Date; feriados: Set<string>; simular: boolean; pedidoPor?: string | null },
 ): Promise<FilaSeguimiento[]> {
   const { charla, telefono } = g;
   const filaDe = (lead: LeadSeguimiento, x: Partial<FilaSeguimiento>): FilaSeguimiento => ({ leadId: lead.id, titulo: lead.name, telefono, conversacionId: charla.id, resultado: "salteado", ...x });
@@ -256,7 +260,8 @@ async function unGrupo(
   const ultimaPersona = items.filter((it) => it.direccion === "saliente" && it.autor === "persona").at(-1)?.momento ?? null;
   // Si después del acuerdo le escribió alguien del equipo, vale «le escribimos hace poco».
   const fechaAcordada = !!ultimoEntrante && !!acuerdo && acuerdo >= ultimoEntrante.slice(0, 16) && !(ultimaPersona && ultimaPersona.slice(0, 16) > acuerdo.slice(0, 16));
-  const bloqueos = calcularBloqueos({ hilo: items, optOut: !!charla.opt_out, tarjetasPendientes: tarjetas ?? 0, ahora: c.ahora, estadoCharla: charla.estado, seguimientosOdoo, fechaAcordada });
+  const todos = calcularBloqueos({ hilo: items, optOut: !!charla.opt_out, tarjetasPendientes: tarjetas ?? 0, ahora: c.ahora, estadoCharla: charla.estado, seguimientosOdoo, fechaAcordada });
+  const bloqueos = c.pedidoPor ? bloqueosParaMandarYa(todos) : todos;
   const ficha = leerFicha(charla.ficha, charla.telefono);
   // La obra de la oportunidad, no la de la charla (que puede ser de otro pedido más nuevo).
   const obras = [...new Set(g.leads.map((l) => obraDelTitulo(l.name)).filter((x): x is string => !!x))];
@@ -289,6 +294,7 @@ async function unGrupo(
     bloqueos,
     notasOdoo,
     mensajes: items.map(aMensaje).filter((m): m is MensajeParaLeer => !!m),
+    pedidoPor: c.pedidoPor ?? null,
   });
 
   const nombre = await nombreDelCelular(g, ficha);
@@ -375,7 +381,7 @@ async function saltear(
 async function unGrupoNuevo(
   db: SupabaseClient,
   g: Grupo,
-  c: { hoy: string; ahora: Date; feriados: Set<string>; simular: boolean; numero: string },
+  c: { hoy: string; ahora: Date; feriados: Set<string>; simular: boolean; numero: string; pedidoPor?: string | null },
 ): Promise<FilaSeguimiento[]> {
   const { telefono } = g;
   const filaDe = (lead: LeadSeguimiento, x: Partial<FilaSeguimiento>, conv: string | null = null): FilaSeguimiento => ({ leadId: lead.id, titulo: lead.name, telefono, conversacionId: conv, resultado: "salteado", ...x });
@@ -390,7 +396,7 @@ async function unGrupoNuevo(
   const obras = [...new Set(g.leads.map((l) => obraDelTitulo(l.name)).filter((x): x is string => !!x))];
   const obra = obras.length ? obras.slice(0, 2).join(" y ") : "tu obra";
 
-  const decision = await decidirSeguimiento({ hoy: c.hoy, titulos: g.leads.map((l) => l.name), obra, intento: 1, bloqueos, notasOdoo, mensajes: [], numeroNuevo: true });
+  const decision = await decidirSeguimiento({ hoy: c.hoy, titulos: g.leads.map((l) => l.name), obra, intento: 1, bloqueos: c.pedidoPor ? bloqueosParaMandarYa(bloqueos) : bloqueos, notasOdoo, mensajes: [], numeroNuevo: true, pedidoPor: c.pedidoPor ?? null });
   const nombre = await nombreDelCelular(g, g.charla ? leerFicha(g.charla.ficha, g.telefono) : null);
   const sinNombre = nombre === "cómo estás";
   const pregunta = decision.enviar && !bloqueos.length && !sinNombre && obras.length ? validarPregunta(decision.pregunta) : null;

@@ -80,6 +80,17 @@ export type Bloqueo =
   | "charla_con_persona"
   | "seguimiento_manual_reciente";
 
+/**
+ * Los frenos que son sólo de tiempo («hablaron hace poco»). Con «Mandar ya» no van: una persona ya
+ * decidió que es el momento (JS, 15/12: «que le pregunte directo Tomás» y «Mandar ya» lo salteaba
+ * porque el cliente había escrito el viernes). Los demás (dio de baja, le debemos una respuesta,
+ * una cotización esperando, la despedida, la charla con una persona) frenan igual.
+ */
+export const FRENOS_DE_TIEMPO: ReadonlySet<Bloqueo> = new Set<Bloqueo>(["respondio_hace_poco", "le_escribimos_hace_poco", "seguimiento_manual_reciente"]);
+
+/** Los bloqueos sin los de tiempo, si lo pidió una persona con «Mandar ya». */
+export const bloqueosParaMandarYa = (b: readonly Bloqueo[]): Bloqueo[] => b.filter((x) => !FRENOS_DE_TIEMPO.has(x));
+
 export const TEXTO_BLOQUEO: Record<Bloqueo, string> = {
   dio_de_baja: "pidió no recibir más mensajes",
   le_debemos_respuesta: "el cliente hizo una pregunta y nadie le contestó",

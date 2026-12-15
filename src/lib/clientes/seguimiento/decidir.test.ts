@@ -23,3 +23,13 @@ test("seguimiento: las reglas de JS están en las instrucciones (leer todo, sin 
   assert.match(SISTEMA_SEGUIMIENTO, /Sin el signo de apertura «¿»/);
   assert.match(SISTEMA_SEGUIMIENTO, /pyme familiar/);
 });
+
+test("«Mandar ya»: el pedido dice quién lo pidió y el sistema le dice a Tomás que escriba salvo un motivo fuerte (JS, 15/12)", () => {
+  const p = pedidoSeguimiento({
+    hoy: "2026-12-15", titulos: ["Propuesta S03252 — Consorcio Bustamante — Bustamante 1989 — Bandeja"], obra: "Bustamante 1989", intento: 1,
+    bloqueos: [], notasOdoo: [], mensajes: [{ momento: "11/12/26 14:43", quien: "Cliente", texto: "ahí ya lo pasé, ni bien me lo definen te aviso" }], pedidoPor: "Joaquin",
+  });
+  assert.match(p, /Joaquin pidió mandarlo hoy desde la bandeja \(«Mandar ya»\)/);
+  assert.doesNotMatch(pedidoSeguimiento({ hoy: "2026-12-15", titulos: ["x"], obra: "x", intento: 1, bloqueos: [], notasOdoo: [], mensajes: [] }), /Mandar ya/);
+  assert.match(SISTEMA_SEGUIMIENTO, /# Si una persona del equipo pidió mandarlo ya/);
+});

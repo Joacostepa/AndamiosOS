@@ -232,6 +232,9 @@ test("telefonoWhatsapp normaliza a 549 + 10 dígitos", () => {
   assert.equal(telefonoWhatsapp("+54 9 11 5555-1234"), "5491155551234");
   assert.equal(telefonoWhatsapp("+54 11 5555 1234"), "5491155551234");
   assert.equal(telefonoWhatsapp("0221 15 456-7890"), "5492214567890");
+  // Celular de Buenos Aires sin la característica (RALF en Odoo, 15/12).
+  assert.equal(telefonoWhatsapp("15-6994-4427"), "5491169944427");
+  assert.equal(telefonoWhatsapp("54 9 1569944427"), "5491169944427");
   assert.equal(telefonoWhatsapp("4444-5555"), null);
   assert.equal(telefonoWhatsapp(null), null);
   assert.equal(linkWhatsapp(null, "hola"), null);

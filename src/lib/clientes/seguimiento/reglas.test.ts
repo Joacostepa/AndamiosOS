@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  bloqueosParaMandarYa,
   bloqueos, esAcuse, queHacerAlMandar, primerSeguimiento, DIAS_PRIMER_SEGUIMIENTO, DIAS_NUESTRO_RECIENTE, esDiaDeOficina, ultimoDelCliente, fechaParaPosponer, intentoDeHoy, obraDelTitulo, propuestaDelTitulo, proximoContacto,
   seguimientosSinRespuesta, textoSeguimiento, validarPregunta, type ItemSeguimiento, type LeadAlMandar, motivoPerdidaOdoo,
 } from "./reglas.ts";
@@ -195,4 +196,12 @@ test("el motivo de pérdida de Odoo según lo que contestó (JS, 10/12)", () => 
   assert.equal(motivoPerdidaOdoo("eligio_a_otro", "tiempos"), 8);
   assert.equal(motivoPerdidaOdoo("eligio_a_otro", "otro"), 11);
   assert.equal(motivoPerdidaOdoo("eligio_a_otro", null), 11);
+});
+
+test("«Mandar ya» saca sólo los frenos de tiempo (JS, 15/12)", () => {
+  assert.deepEqual(bloqueosParaMandarYa(["respondio_hace_poco", "le_escribimos_hace_poco", "seguimiento_manual_reciente"]), []);
+  assert.deepEqual(
+    bloqueosParaMandarYa(["dio_de_baja", "le_debemos_respuesta", "pendiente_nuestro", "sin_respuesta_tras_despedida", "charla_con_persona", "respondio_hace_poco"]),
+    ["dio_de_baja", "le_debemos_respuesta", "pendiente_nuestro", "sin_respuesta_tras_despedida", "charla_con_persona"],
+  );
 });

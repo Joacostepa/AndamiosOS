@@ -157,11 +157,11 @@ test("las frases fijas nuevas del prompt pasan el filtro de salida", () => {
 });
 
 test("el bloque del alquiler simple: §3, §6 y §7, sin montos ni porcentajes, adentro del bloque fijo", () => {
-  assert.equal(VERSION_PROMPT, "tomas-2026-12-14-alquiler-sale-solo");
+  assert.equal(VERSION_PROMPT, "tomas-2026-12-15-alquiler-sale-antes");
   assert.ok(INSTRUCCIONES.includes(ALQUILER_SIMPLE), "va en el bloque con caché, igual para todas las charlas");
   for (const regla of [
     // JS, 14/12: sale solo, anclaje del cliente, suma a su andamio, piezas sueltas y más de 30 días.
-    /Si la herramienta te devuelve «sale_ahora», le llega justo después de tu mensaje: decile que ahí se lo pasás/,
+    /Si la herramienta te devuelve «enviado», ya le llegó, recién, justo antes de tu mensaje: decile que ahí arriba lo tiene/,
     /de 4 a 7 módulos de alto \(contando los suyos, si suma a su andamio\), la torre va anclada a una pared o a una estructura firme, y el anclaje lo hace el cliente/,
     /acepta_anclaje/,
     /suma_a_su_andamio en true/,

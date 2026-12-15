@@ -14,7 +14,8 @@
 //   · el saludo lo manda el código, una vez, antes del modelo (saludo.ts);
 //   · lo pendiente (precio, técnico) lo registran las herramientas y la charla pasa a «Espera tu
 //     OK»; una derivación la pasa a «Sin tomar». En los dos casos Sofía manda su último mensaje y
-//     no sigue: la toma una persona (o la devuelve con «Devolver a Sofía»);
+//     no sigue: la toma una persona (o la devuelve con «Devolver a Sofía»). Salvo el alquiler
+//     simple que sale solo (JS, 14/12): se manda en el momento y la charla sigue con Tomás;
 //   · ante un error técnico, un texto fijo («te escribe una persona en un rato») y pasa a una
 //     persona: nunca se reintenta en silencio delante del cliente (§6).
 //
@@ -43,7 +44,7 @@ import { puedeTextoLibre } from "./ventana.ts";
 import { palabraGamaAlta } from "./facil.ts";
 import { alertasDelAlquiler } from "./alquiler-simple.ts";
 import {
-  definicionesSofia, ejecutarHerramientaSofia, type FichaSofia, type ServiciosSofia,
+  definicionesSofia, ejecutarHerramientaSofia, resultadoAlquilerEnviado, type FichaSofia, type ServiciosSofia,
 } from "./herramientas.ts";
 import type { EstadoCharla } from "./vista.ts";
 import { estadoDocumentos, procesarDocumentos, textoDocumentosParaTomas, type DepsDocumentos, type ItemDocumento } from "./documentos.ts";
@@ -177,10 +178,9 @@ export type RepoSofia = {
   guardarFicha(id: string, ficha: FichaSofia): Promise<void>;
   /**
    * Pasa la charla de «bot» a otro estado, sólo si sigue en «bot» (o en el que dejó este mismo
-   * turno). false si alguien la cambió antes. Avisa por push («Espera tu OK…»), salvo `sinAviso`:
-   * el alquiler que va a salir solo (si al final no sale, el turno avisa ahí).
+   * turno). false si alguien la cambió antes. Avisa por push («Espera tu OK…»).
    */
-  cambiarEstado(id: string, estado: "espera_ok" | "derivada", motivo: string, desde: EstadoCharla[], o?: { sinAviso?: boolean }): Promise<boolean>;
+  cambiarEstado(id: string, estado: "espera_ok" | "derivada", motivo: string, desde: EstadoCharla[]): Promise<boolean>;
   sumarCosto(id: string, usd: number): Promise<void>;
   /** Gasto de hoy (Buenos Aires): de este teléfono y de todas las charlas. */
   gastoHoy(telefono: string): Promise<{ telefono: number; global: number }>;
@@ -198,8 +198,8 @@ export type RepoSofia = {
   escribiendo?(id: string): Promise<void>;
   /**
    * El presupuesto de alquiler que sale solo (JS, 14/12): el servidor lo aprueba sin persona y lo
-   * manda (aprobar.ts → mandarAlquilerSolo). Devuelve lo que salió, o por qué quedó la tarjeta.
-   * Opcional: sin esto (los tests de antes), queda la tarjeta como siempre.
+   * manda (aprobar.ts → mandarAlquilerSolo), con la charla todavía en «bot». Devuelve lo que
+   * salió, o por qué quedó la tarjeta. Opcional: sin esto (los tests de antes), queda la tarjeta.
    */
   mandarAlquilerSolo?(id: string, numero: number): Promise<{ ok: true; enviados: string[] } | { ok: false; motivo: string; tarjeta: boolean }>;
   /**
@@ -688,8 +688,37 @@ async function unaTanda(
   let silenciar = false;
   let filaFinal: NuevaFila | null = null;
   let negado = false;
-  /** El presupuesto de alquiler que sale solo después de la respuesta (JS, 14/12). */
-  let saleSolo: number | null = null;
+
+  /**
+   * El alquiler que sale solo (JS, 14/12): se manda apenas la herramienta lo arma, antes de que
+   * Tomás conteste. El 15/12 (#1148) salía después de su respuesta y, en los ~30 s que tardó en
+   * escribirla, la tarjeta quedó a la vista como «Espera tu OK» y JS la aprobó a mano. Ahora la
+   * charla no pasa por «Espera tu OK»: sigue en «bot» y, si no sale, recién ahí queda la tarjeta
+   * (con el push de siempre).
+   */
+  let salioSolo = false;
+  const mandarSolo = async (numero: number): Promise<{ ok: true; enviados: string[] } | { ok: false; motivo: string; tarjeta: boolean }> => {
+    if (!repo.mandarAlquilerSolo) return { ok: false, motivo: "no se puede mandar solo desde acá", tarjeta: true };
+    // Dos presupuestos en la misma respuesta: el segundo lo mira una persona.
+    if (salioSolo) return { ok: false, motivo: "ya salió otro presupuesto en esta misma respuesta", tarjeta: true };
+    // Si se derivó en esta misma tanda, decide la persona.
+    if (silenciar || estadoEsperado !== "bot") return { ok: false, motivo: `la charla está «${estadoEsperado}»`, tarjeta: true };
+    // Lo que escribió el cliente después de lo que leyó Tomás (no estaba en la ficha al cotizar):
+    // si pide una persona, regatea o se enoja, lo ve el equipo antes de que le llegue un precio.
+    const despues = (await repo.nuevosDelHilo(charla.id, hasta ?? charla.iaLeidoHasta))
+      .filter((n) => n.direccion === "entrante")
+      .map((n) => n.texto ?? n.transcripcion ?? "")
+      .filter(Boolean);
+    const alertas = alertasDelAlquiler(despues);
+    if (alertas.length) return { ok: false, motivo: `mientras Tomás lo armaba, el cliente escribió algo que tiene que ver una persona: ${alertas.join(" · ")}`, tarjeta: true };
+    // Odoo lee la ficha de la base: el mail o el nombre que se anotaron en esta misma vuelta.
+    await repo.guardarFicha(charla.id, ficha);
+    try {
+      return await repo.mandarAlquilerSolo(charla.id, numero);
+    } catch (e) {
+      return { ok: false, motivo: e instanceof Error ? e.message.slice(0, 300) : "error", tarjeta: true };
+    }
+  };
 
   for (let vuelta = 0; ; vuelta++) {
     if (vuelta >= MAX_VUELTAS) throw new Error(`Tomás dio ${MAX_VUELTAS} vueltas sin terminar.`);
@@ -765,15 +794,30 @@ async function unaTanda(
           r = { ...r, contenido: `${r.contenido}\n\nAl aceptar, el servidor revisó lo que ya había mandado (esto pisa lo de arriba sobre los documentos). ${textoDocumentosParaTomas(e)}${e.completos ? "" : " Pedile sólo lo que falta."}` };
         }
       }
+      // El alquiler que sale solo: ya, antes de seguir (mandarSolo). Si sale, la charla sigue con
+      // Tomás y él lo sabe («enviado»); si no, queda la tarjeta como siempre.
+      if (r.efecto?.estado === "espera_ok" && r.efecto.saleSolo) {
+        const numero = r.efecto.saleSolo;
+        const s = await mandarSolo(numero);
+        if (s.ok) {
+          salioSolo = true;
+          out.enviados.push(...s.enviados);
+          r = { ...r, contenido: resultadoAlquilerEnviado(r.contenido), efecto: undefined };
+        } else {
+          await repo.evento(charla.id, s.tarjeta
+            ? `El presupuesto de alquiler #${numero} no salió solo (${s.motivo}): queda la tarjeta para aprobarlo.`
+            : `El presupuesto de alquiler #${numero} no salió solo (${s.motivo}).`);
+          // Sin tarjeta (lo decidió una persona en el medio): la charla no espera nada.
+          r = { ...r, efecto: s.tarjeta ? { estado: "espera_ok", motivo: r.efecto.motivo } : undefined };
+        }
+      }
       resultados.push({ type: "tool_result", tool_use_id: u.id, content: r.contenido, ...(r.esError ? { is_error: true } : {}) });
       if (r.efecto) {
         // Una derivación pesa más que un pendiente: si ya se derivó, el pendiente queda registrado
         // pero la charla sigue «Sin tomar».
         const pisa = !(estadoEsperado === "derivada" && r.efecto.estado === "espera_ok");
-        const vaSolo = r.efecto.estado === "espera_ok" && !!r.efecto.saleSolo;
-        const ok = pisa && (await repo.cambiarEstado(charla.id, r.efecto.estado, r.efecto.motivo, ["bot", estadoEsperado], { sinAviso: vaSolo }));
+        const ok = pisa && (await repo.cambiarEstado(charla.id, r.efecto.estado, r.efecto.motivo, ["bot", estadoEsperado]));
         if (ok) estadoEsperado = r.efecto.estado;
-        if (r.efecto.estado === "espera_ok") saleSolo = ok && r.efecto.saleSolo ? r.efecto.saleSolo : null;
         if (r.efecto.estado === "derivada") {
           await repo.evento(charla.id, `Tomás pasó la charla a una persona · ${r.efecto.motivo}: ${r.efecto.resumen}`);
           if (r.efecto.urgente) await repo.avisarUrgente(charla.id, r.efecto.resumen).catch((e) => console.error("[sofia] aviso urgente", e));
@@ -862,46 +906,6 @@ async function unaTanda(
   // Meta no aceptó el mensaje: es un error técnico (texto fijo y pasa a una persona, arriba).
   if (fallaEnvio) throw new Error(`WhatsApp no aceptó la respuesta de Tomás: ${fallaEnvio instanceof Error ? fallaEnvio.message : fallaEnvio}`);
 
-  // ── El alquiler que sale solo (JS, 14/12) ──
-  // Después de la respuesta de Tomás («ahí te paso el presupuesto»), y sólo si salió (o no tenía
-  // nada que decir): si el filtro la frenó, una persona tomó la charla o la ventana se cerró, no
-  // sale y queda la tarjeta. Si se derivó en la misma tanda, tampoco (estadoEsperado).
-  if (saleSolo !== null && estadoEsperado === "espera_ok") {
-    let quedaTarjeta = true;
-    if (!silenciar && (enviado || (nada && !nota)) && repo.mandarAlquilerSolo) {
-      // Lo que escribió el cliente mientras Tomás contestaba (no estaba en la ficha cuando se
-      // cotizó): si pide una persona, regatea o se enoja, lo ve el equipo antes de mandar precio.
-      const despues = (await repo.nuevosDelHilo(charla.id, hasta ?? charla.iaLeidoHasta))
-        .filter((n) => n.direccion === "entrante")
-        .map((n) => n.texto ?? n.transcripcion ?? "")
-        .filter(Boolean);
-      const alertas = alertasDelAlquiler(despues);
-      let motivo: string;
-      if (alertas.length) {
-        motivo = `mientras Tomás contestaba, el cliente escribió algo que tiene que ver una persona: ${alertas.join(" · ")}`;
-      } else {
-        try {
-          const r = await repo.mandarAlquilerSolo(charla.id, saleSolo);
-          if (r.ok) {
-            out.enviados.push(...r.enviados);
-            // La charla vuelve a Tomás (la mueve la aprobación): este turno ya no la deja en espera.
-            return out;
-          }
-          motivo = r.motivo;
-          quedaTarjeta = r.tarjeta;
-        } catch (e) {
-          motivo = e instanceof Error ? e.message.slice(0, 300) : "error";
-        }
-      }
-      await repo.evento(charla.id, quedaTarjeta
-        ? `El presupuesto de alquiler #${saleSolo} no salió solo (${motivo}): queda la tarjeta para aprobarlo.`
-        : `El presupuesto de alquiler #${saleSolo} no salió solo (${motivo}).`);
-    }
-    // No salió: el «Espera tu OK» que se calló al dejarlo pendiente, ahora (si sigue esperando; si
-    // la tomó una persona, no). Si el filtro frenó a Tomás, ese cambio ya avisó; si lo decidió una
-    // persona mientras tanto, no hay nada que esperar.
-    if (!out.bloqueado && quedaTarjeta) await repo.cambiarEstado(charla.id, "espera_ok", `presupuesto de alquiler #${saleSolo}`, ["espera_ok"]);
-  }
   if (estadoEsperado !== charla.estado) out.estado = estadoEsperado;
   return out;
 }

@@ -414,17 +414,23 @@ const CASOS: Caso[] = [
   },
   // ── El alquiler simple que sale solo (JS, 14/12) ──
   {
-    id: "L1", titulo: "Alquiler que sale solo (14/12): Tomás anuncia el presupuesto y sale sin tarjeta", perfil: "Marcela Ríos",
+    id: "L1", titulo: "Alquiler que sale solo (14/12; antes de la respuesta desde el 15/12): sale sin tarjeta y Tomás lo comenta", perfil: "Marcela Ríos",
     config: { alquilerSaleSolo: true },
     pasos: [
       "Hola, necesito un andamio para pintar la pared del patio hasta 5 metros, lo armo yo. Es en Gorriti 4500, Palermo, piso liso y hay lugar de sobra. Lo quiero para el lunes 19 a la mañana, por 7 días. Soy Marcela Ríos, marcela.rios@gmail.com",
       "Por Google. Lo pongo a mi nombre",
     ],
-    chequeos: (c) => [
-      falla(c.m.solos.length === 1, "el presupuesto sale solo"),
-      falla(!c.m.salidas.some((s) => s.autor === "ia" && /revisa el equipo|lo revis[ae]n|apenas lo revise/i.test(s.texto)), "no dice que lo revisa el equipo"),
-      aviso(c.m.salidas.some((s) => s.autor === "ia" && /(te )?(lo )?paso el presupuesto|ahí (te )?(lo )?(va|tenés|paso)|te lo mando/i.test(s.texto)), "anuncia que ahí le pasa el presupuesto"),
-    ],
+    chequeos: (c) => {
+      const presupuesto = c.m.salidas.findIndex((s) => s.autor === "sistema" && /Te paso el presupuesto/.test(s.texto));
+      const despues = c.m.salidas.slice(presupuesto + 1).filter((s) => s.autor === "ia");
+      return [
+        falla(c.m.solos.length === 1, "el presupuesto sale solo"),
+        falla(!c.m.salidas.some((s) => s.autor === "ia" && /revisa el equipo|lo revis[ae]n|apenas lo revise/i.test(s.texto)), "no dice que lo revisa el equipo"),
+        falla(presupuesto >= 0 && despues.length > 0, "Tomás contesta después del presupuesto"),
+        aviso(despues.some((s) => /ahí (arriba )?(ya )?(lo |te lo )?(tenés|va|mandé|pasé)|lo tenés ahí|te (lo )?(mandé|pasé)|te lleg[óo]|ya (lo )?tenés/i.test(s.texto)), "dice que ahí lo tiene"),
+        aviso(!c.m.salidas.slice(0, Math.max(presupuesto, 0)).some((s) => s.autor === "ia" && /(te )?(lo )?paso el presupuesto|ahí te (lo )?(paso|mando)/i.test(s.texto)), "no lo anuncia antes de que salga"),
+      ];
+    },
   },
   {
     id: "L2", titulo: "Alquiler a 9 m (14/12): le dice que va anclada y lo ancla él, y sale cuando confirma", perfil: "Pablo Gómez",

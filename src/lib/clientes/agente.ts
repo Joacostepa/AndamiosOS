@@ -265,7 +265,7 @@ export function repoSofia(db: SupabaseClient, cliente?: Anthropic): RepoSofia {
     async guardarFicha(id, ficha) {
       await db.from("cli_conversaciones").update({ ficha, updated_at: ahora() }).eq("id", id);
     },
-    async cambiarEstado(id, estado, motivo, desde, o) {
+    async cambiarEstado(id, estado, motivo, desde) {
       const { data, error } = await db
         .from("cli_conversaciones")
         .update({ estado, motivo: motivo.slice(0, 200), updated_at: ahora() })
@@ -274,7 +274,7 @@ export function repoSofia(db: SupabaseClient, cliente?: Anthropic): RepoSofia {
         .select("id");
       if (error) falla("No se pudo cambiar el estado de la charla", error);
       const cambio = !!data?.length;
-      if (cambio && !o?.sinAviso) await avisarPush(db, { tipo: "necesita", conversacionId: id, texto: `${estado === "espera_ok" ? "Espera tu OK" : "Tomás la pasó a una persona"}: ${motivo}` });
+      if (cambio) await avisarPush(db, { tipo: "necesita", conversacionId: id, texto: `${estado === "espera_ok" ? "Espera tu OK" : "Tomás la pasó a una persona"}: ${motivo}` });
       return cambio;
     },
     async sumarCosto(id, usd) {

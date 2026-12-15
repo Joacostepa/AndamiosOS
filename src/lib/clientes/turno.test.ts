@@ -837,25 +837,36 @@ const ARMA_ALQUILER = respuestaHerramientas(
   ["cotizar_alquiler_simple", { lugar: "afuera", altura_trabajo_m: 5, espacio_de_sobra: true, piso: "liso", direccion: "Gorriti 4500 2", fecha: "2026-10-16", franja: "manana", dias: 7 }],
 );
 
-test("alquiler que sale solo: después de la respuesta de Tomás sale el presupuesto, sin tarjeta, y la charla sigue con Tomás", async () => {
+test("alquiler que sale solo: el presupuesto sale apenas está, antes de la respuesta de Tomás, sin pasar por «Espera tu OK»", async () => {
+  // 15/12 (#1148): salía después de la respuesta y, mientras Tomás la escribía, la tarjeta quedó a
+  // la vista como «Espera tu OK» y JS la aprobó a mano. Ahora la charla nunca deja «bot».
   const m = crearMundo({ config: { alquilerSaleSolo: true } });
   m.escribe(PIDE_ALQUILER);
-  const dijo = "Te armé una torre de 2 módulos con baranda: trabajás cómoda hasta unos 5,75 m. Ahí te paso el presupuesto.";
-  await atenderCharla(m.deps(guion(ARMA_ALQUILER, respuestaTexto(dijo))), m.charla.id);
+  const dijo = "Te armé una torre de 2 módulos con baranda: trabajás cómoda hasta unos 5,75 m. Ahí arriba tenés el presupuesto.";
+  const estados: string[] = [];
+  const base = guion(ARMA_ALQUILER, respuestaTexto(dijo));
+  let llamadas = 0;
+  await atenderCharla(m.deps(async (params, senal) => {
+    // Lo que se ve en la bandeja mientras Tomás escribe su respuesta (la segunda llamada).
+    if (++llamadas === 2) estados.push(m.charla.estado);
+    return base(params, senal);
+  }), m.charla.id);
   const p = m.pendientes[0];
   assert.equal(p.carril, "alquiler");
   assert.deepEqual(m.solos, [p.numero]);
-  // Primero Tomás, después el presupuesto (lo manda el sistema).
+  assert.deepEqual(estados, ["bot"], "mientras Tomás escribe, la charla sigue con él: no hay tarjeta que aprobar");
+  // Primero el presupuesto (lo manda el sistema), después Tomás.
   const i = m.salidas.findIndex((x) => x.texto === dijo);
-  assert.ok(i >= 0);
-  assert.deepEqual(m.salidas.slice(i + 1).map((x) => x.autor), ["sistema", "sistema"]);
+  assert.ok(i >= 2);
+  assert.deepEqual(m.salidas.slice(i - 2, i).map((x) => x.autor), ["sistema", "sistema"]);
   assert.equal(m.charla.estado, "bot");
   assert.deepEqual(m.avisosPush, [], "no avisa «Espera tu OK» de algo que sale solo");
-  // Tomás supo que sale ahora (y sin plata).
-  const res = resultadosDeHerramientas(m).find((t) => t.includes("sale_ahora"));
-  assert.ok(res, "la herramienta le dice que sale ahora");
-  assert.match(res!, /ahí le pasás el presupuesto/);
+  // Tomás supo que ya le llegó (y sin plata).
+  const res = resultadosDeHerramientas(m).find((t) => t.includes('"estado":"enviado"'));
+  assert.ok(res, "la herramienta le dice que ya salió");
+  assert.match(res!, /El presupuesto ya le llegó/);
   assert.equal(detectarPlata(res!).bloquea, false);
+  assert.ok(!resultadosDeHerramientas(m).some((t) => t.includes('"estado":"pendiente"')), "no le queda el «pendiente»");
 });
 
 test("alquiler que sale solo: con deuda vencida (o sin poder revisarla) queda la tarjeta, como siempre", async () => {
@@ -871,35 +882,43 @@ test("alquiler que sale solo: con deuda vencida (o sin poder revisarla) queda la
   }
 });
 
-test("alquiler que sale solo: si no se puede mandar, queda la tarjeta con el motivo; si el filtro frena a Tomás, no sale", async () => {
+test("alquiler que sale solo: si no se puede mandar, queda la tarjeta con el motivo y Tomás sabe que está pendiente", async () => {
   const m = crearMundo({ config: { alquilerSaleSolo: true } });
   m.soloFalla = "Odoo no contestó";
   m.escribe(PIDE_ALQUILER);
-  await atenderCharla(m.deps(guion(ARMA_ALQUILER, respuestaTexto("Ahí te paso el presupuesto."))), m.charla.id);
+  await atenderCharla(m.deps(guion(ARMA_ALQUILER, respuestaTexto("El presupuesto lo revisa el equipo y te llega por acá."))), m.charla.id);
   assert.equal(m.charla.estado, "espera_ok");
   assert.ok(m.eventos.some((e) => /no salió solo \(Odoo no contestó\): queda la tarjeta/.test(e)), m.eventos.join("\n"));
-  assert.equal(m.avisosPush.length, 1, "como no salió, avisa «Espera tu OK» una vez");
+  assert.deepEqual(m.avisosPush.length, 1, "como no salió, avisa «Espera tu OK» una vez");
   assert.match(m.avisosPush[0], /^presupuesto de alquiler #\d+$/);
+  assert.ok(resultadosDeHerramientas(m).some((t) => t.includes('"estado":"pendiente"')));
+  assert.ok(!resultadosDeHerramientas(m).some((t) => t.includes('"estado":"enviado"')));
 
-  // Mientras Tomás contestaba, el cliente pidió un descuento: no sale solo (lo ve una persona).
+  // Mientras Tomás lo armaba, el cliente pidió un descuento: no sale solo (lo ve una persona).
   const d = crearMundo({ config: { alquilerSaleSolo: true } });
   d.escribe(PIDE_ALQUILER);
-  const base = guion(ARMA_ALQUILER, respuestaTexto("Ahí te paso el presupuesto."));
+  const base = guion(ARMA_ALQUILER, respuestaTexto("El presupuesto lo revisa el equipo y te llega por acá."));
   let llamadas = 0;
   await atenderCharla(d.deps(async (params, senal) => {
-    if (++llamadas === 2) d.escribe("Che, me hacés un descuento si pago en efectivo?");
+    if (++llamadas === 1) d.escribe("Che, me hacés un descuento si pago en efectivo?");
     return base(params, senal);
   }), d.charla.id);
   assert.deepEqual(d.solos, []);
-  assert.ok(d.eventos.some((e) => /no salió solo \(mientras Tomás contestaba, el cliente escribió algo que tiene que ver una persona: .*descuento/.test(e)), d.eventos.join("\n"));
+  assert.ok(d.eventos.some((e) => /no salió solo \(mientras Tomás lo armaba, el cliente escribió algo que tiene que ver una persona: .*descuento/.test(e)), d.eventos.join("\n"));
   assert.equal(d.charla.estado, "espera_ok");
 
-  // Lo que escribió Tomás no pasó el filtro: no sale el presupuesto detrás de un mensaje que no salió.
-  const b = crearMundo({ config: { alquilerSaleSolo: true } });
-  b.escribe(PIDE_ALQUILER);
-  await atenderCharla(b.deps(guion(ARMA_ALQUILER, respuestaTexto("Te sale $ 500.000 + IVA, ahí te lo paso."))), b.charla.id);
-  assert.equal(b.bloqueos.length, 1);
-  assert.deepEqual(b.solos, []);
+  // Una persona la tomó mientras Tomás lo armaba: no sale, decide ella (y no se le pisa el estado).
+  const t = crearMundo({ config: { alquilerSaleSolo: true } });
+  t.escribe(PIDE_ALQUILER);
+  const base2 = guion(ARMA_ALQUILER, respuestaTexto("Ahí arriba lo tenés."));
+  let vueltas = 0;
+  await atenderCharla(t.deps(async (params, senal) => {
+    if (++vueltas === 1) t.charla.estado = "humano";
+    return base2(params, senal);
+  }), t.charla.id);
+  assert.deepEqual(t.solos, []);
+  assert.equal(t.charla.estado, "humano");
+  assert.ok(!t.salidas.some((x) => x.texto === "Ahí arriba lo tenés."), "Tomás tampoco habla");
 });
 
 test("documentos: si acepta en este turno, se revisan las fotos de la tanda y las que mandó desde el presupuesto", async () => {

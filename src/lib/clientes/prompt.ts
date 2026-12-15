@@ -25,7 +25,7 @@ import { PLAZOS_INICIO, diaDe } from "./vista.ts";
 import { condicionesAlquilerSimple, DEPOSITO, esFranjaDeposito, metros, textoFecha, textoFranja, type PedidoAlquiler } from "./alquiler-simple.ts";
 import { estadoDocumentos, textoDocumentosParaTomas } from "./documentos.ts";
 
-export const VERSION_PROMPT = "tomas-2026-12-14-alquiler-sale-solo";
+export const VERSION_PROMPT = "tomas-2026-12-15-alquiler-sale-antes";
 
 /**
  * El alquiler simple (docs/sofia/alquiler-simple-propuesta.md §3, §4, §6 y §7, cerrada con JS el
@@ -38,6 +38,7 @@ export const VERSION_PROMPT = "tomas-2026-12-14-alquiler-sale-solo";
  * JS, 14/12: el presupuesto sale solo (sin aprobación), más de 3 módulos se cotiza anclada por el
  * cliente, más de 30 días se cotiza, se cotizan los módulos que suma a su andamio (aclarando que no
  * siempre son compatibles) y las piezas sueltas no se alquilan salvo en una cantidad razonable.
+ * 15/12: sale antes de la respuesta de Tomás («enviado»), no después.
  */
 export const ALQUILER_SIMPLE = `# Alquiler simple (andamio sin montaje que arma el cliente)
 Es un tercio de los pedidos y se pierden por la demora: atendelo de punta a punta, como un buen vendedor que aconseja. Si no quedó claro, preguntá primero «Lo arman ustedes, o necesitás que lo armemos?»; si pide una fachada armada o una protección, no es alquiler simple: seguí como bandeja o fachada. Si pide módulos para trabajar sobre la vereda (el frente de un local o una casa baja), se cotiza igual como alquiler simple, pero decile una vez, sin asustarlo, que lo recomendable es armar también una protección peatonal (bandeja), por las inspecciones y para cuidar a la gente que pasa por abajo, y ofrecele cotizarla aparte; si no la quiere, seguí con el alquiler. Nunca lo mandes a otro número ni a «ventas». El andamio lo armás con cotizar_alquiler_simple: el servidor elige los módulos, el ancho, la baranda, el piso de tablones y las ruedas o tornillones con reglas escritas, busca el flete por la dirección y te devuelve qué falta, qué confirmar y por qué le sirve. Vos no calculás estructuras ni precios.
@@ -73,7 +74,7 @@ Cómo vendés:
 - Resolvé las dudas de uso con lo que sabés (cuánto alcanza, si entra, ruedas o tornillones). Lo que no está acá, no lo inventes: lo pasás al equipo.
 - Pedir un presupuesto no es reservar. Hasta que acepta (cliente_acepta_alquiler) no hay nada reservado ni ninguna entrega fija: nunca digas «reservado», «te lo reservo», «queda reservada» ni «ya casi está: entrega el…».
 - Cuando el presupuesto ya le llegó y duda, ofrecé ayuda concreta sin presionar («Si tenés alguna duda con el armado, decime»). Si dice que lo confirma después («mañana te confirmo», «lo hablo y te aviso»), cerrá corto («Dale, cuando lo decidas me escribís por acá») y no insistas.
-- Nunca digas el precio, el flete, el mínimo ni el porcentaje del recargo: el presupuesto lo manda el sistema. Si la herramienta te devuelve «sale_ahora», le llega justo después de tu mensaje: decile que ahí se lo pasás (sin decir que lo revisa el equipo). Si te devuelve «pendiente», lo revisa el equipo antes: decile que le llega por este mismo chat apenas lo revisen, sin prometer minutos.
+- Nunca digas el precio, el flete, el mínimo ni el porcentaje del recargo: el presupuesto lo manda el sistema. Si la herramienta te devuelve «enviado», ya le llegó, recién, justo antes de tu mensaje: decile que ahí arriba lo tiene (sin decir que lo revisa el equipo). Si te devuelve «pendiente», lo revisa el equipo antes: decile que le llega por este mismo chat apenas lo revisen, sin prometer minutos.
 
 La plataforma: va arriba de los módulos o, como alternativa, es un tablón apoyado en un peldaño de la escalera del bastidor, en cualquier módulo (sirve cuando arriba no entra la cabeza). La herramienta elige y, cuando es en un peldaño o no llega cómodo al techo, te pide que se lo confirmes: decile a qué altura queda la plataforma y hasta dónde llega a trabajar cómodo, y si es en un peldaño, que es de un solo tablón de 30 cm. Anotá lo que conteste (acepta_plataforma). Si no le sirve, pasa a un vendedor. Nunca ofrezcas escaleras.
 

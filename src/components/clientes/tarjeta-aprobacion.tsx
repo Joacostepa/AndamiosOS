@@ -463,7 +463,7 @@ function Intermedio({ t, charla, ahora, puedeEditar, onResultado, paginador, tit
   let texto: ReactNode;
   let accion: ReactNode = null;
   if (t.estado === "ejecutando" && !t.colgada) {
-    texto = <span className="inline-flex items-center gap-1.5"><Loader2 className="size-4 animate-spin" /> Aprobado por {t.decididoPor ?? "alguien"}, guardando en Odoo y mandando…</span>;
+    texto = <span className="inline-flex items-center gap-1.5"><Loader2 className="size-4 animate-spin" /> {t.decididoPor ? `Aprobado por ${t.decididoPor}` : t.carril === "alquiler" ? "Sale solo, sin aprobación" : "Aprobado"}, guardando en Odoo y mandando…</span>;
   } else if (t.estado === "error" || t.colgada) {
     tono = "rojo";
     texto = <span className="text-hd-rojo"><b>No salió la #{t.numero}.</b> {t.colgada ? "Se cortó mientras se guardaba: revisá Odoo; reintentar no duplica la orden." : t.error ?? "Algo falló."} {t.odooVenta ? `Ya está en Odoo (${t.odooVenta.nombre}).` : "Al cliente no le llegó nada."}</span>;

@@ -334,7 +334,7 @@ export type ResultadoRespuestaSeguimiento = (typeof RESULTADOS_RESPUESTA_SEGUIMI
 
 /**
  * Lo que una herramienta le pide al turno, además de su resultado. `saleSolo`: el número del
- * presupuesto de alquiler que el turno manda solo después de la respuesta de Tomás (JS, 14/12).
+ * presupuesto de alquiler que el turno manda solo, antes de la respuesta de Tomás (JS, 14/12 y 15/12).
  */
 export type Efecto =
   | { estado: "espera_ok"; motivo: string; saleSolo?: number }
@@ -966,11 +966,20 @@ const QUE_DECIR_ALQUILER =
   "Contale en una o dos líneas lo que le armaste y por qué le sirve (con las mismas alturas de arriba) y decile que el presupuesto lo revisa el equipo y le llega por este mismo chat. No prometas minutos. Las condiciones (abajo) van completas en el presupuesto: no se las expliques ahora, salvo que pregunte algo puntual. Fuera de horario, aclarale cuándo le escribe una persona (está en el aviso). Sin montos ni porcentajes.";
 
 /**
- * Sale solo (JS, 14/12): el presupuesto lo manda el servidor apenas sale esta respuesta, en dos
- * mensajes (el precio y las condiciones). Tomás anuncia que se lo pasa; no lo revisa nadie antes.
+ * Salió solo (JS, 14/12): el turno lo mandó recién, antes de esta respuesta, en dos mensajes (el
+ * precio y las condiciones). Tomás lo comenta; no lo revisó nadie.
  */
-const QUE_DECIR_ALQUILER_SOLO =
-  "Contale en una o dos líneas lo que le armaste y por qué le sirve (con las mismas alturas de arriba) y decile que ahí le pasás el presupuesto: le llega ahora mismo, en este chat, justo después de tu mensaje. No digas que lo revisa el equipo. No digas montos ni porcentajes, y no expliques las condiciones: van completas en el presupuesto.";
+const QUE_DECIR_ALQUILER_ENVIADO =
+  "El presupuesto ya le llegó: recién, en este chat, en dos mensajes del sistema (el precio y las condiciones), justo antes de tu respuesta. Contale en una o dos líneas lo que le armaste y por qué le sirve (con las mismas alturas de arriba) y decile que ahí arriba lo tiene, y que cualquier duda te pregunte. No digas que lo revisa el equipo. No repitas montos ni porcentajes, y no expliques las condiciones: ya las tiene.";
+
+/**
+ * El resultado de cotizar_alquiler_simple cuando el turno ya mandó solo el presupuesto (turno.ts):
+ * el mismo, con «enviado» y qué decir. La herramienta nunca dice que salió: lo dice el turno
+ * después de mandarlo, así Tomás no anuncia algo que al final quedó en la tarjeta.
+ */
+export function resultadoAlquilerEnviado(contenido: string): string {
+  return json({ ...(JSON.parse(contenido) as Record<string, unknown>), estado: "enviado", que_decir: QUE_DECIR_ALQUILER_ENVIADO });
+}
 
 /** Provincia y no puede retirar en el depósito (fila 23): un no amable, sin derivar. */
 const QUE_HACER_FUERA_DE_CABA = MENSAJE_PROVINCIA;
@@ -1138,11 +1147,13 @@ async function cotizarAlquiler(i: z.infer<typeof esquemaAlquiler>, { ficha, serv
   a.cotizacion = { numero, at: (servicios.ahora?.() ?? new Date()).toISOString(), ...entrega };
   // Sale solo (JS, 14/12) si el cliente también es fácil: sin deuda vencida (revisada), sin la
   // cuenta de los socios y sin nada que tenga que ver una persona. Si no, la tarjeta, como siempre.
+  // Lo manda el turno enseguida, antes de que Tomás conteste; si sale, le cambia este resultado
+  // por «enviado» (resultadoAlquilerEnviado). Hasta entonces, para Tomás es «pendiente».
   const saleSolo = servicios.alquilerSaleSolo === true && r.facil;
   return {
     contenido: json({
-      estado: saleSolo ? "sale_ahora" : "pendiente", presupuesto: `#${numero}`, detalle: paraTomas,
-      que_decir: saleSolo ? QUE_DECIR_ALQUILER_SOLO : QUE_DECIR_ALQUILER, condiciones: condicionesAlquilerSimple(r.modalidad),
+      estado: "pendiente", presupuesto: `#${numero}`, detalle: paraTomas,
+      que_decir: QUE_DECIR_ALQUILER, condiciones: condicionesAlquilerSimple(r.modalidad),
     }),
     efecto: { estado: "espera_ok", motivo: `presupuesto de alquiler #${numero}`, ...(saleSolo ? { saleSolo: numero } : {}) },
   };
@@ -1592,7 +1603,7 @@ const HERRAMIENTAS: Def[] = [
   },
   {
     nombre: "cotizar_alquiler_simple",
-    descripcion: "Alquiler simple (andamio sin montaje que arma el cliente: módulos, baranda, tablones, ruedas o tornillones). Anota lo que te dijo (se suma en cada llamada: pasá sólo lo nuevo), busca el flete por la dirección (sólo Capital) o anota que lo retira en el depósito, y arma con las reglas del servidor el andamio que le sirve. Devuelve qué falta preguntar, qué tenés que confirmar con el cliente, «sale_ahora» (el sistema le manda el presupuesto apenas sale tu respuesta), «pendiente» (lo aprueba el equipo y lo manda el sistema) o «no es fácil» con qué hacer. Nunca devuelve montos.",
+    descripcion: "Alquiler simple (andamio sin montaje que arma el cliente: módulos, baranda, tablones, ruedas o tornillones). Anota lo que te dijo (se suma en cada llamada: pasá sólo lo nuevo), busca el flete por la dirección (sólo Capital) o anota que lo retira en el depósito, y arma con las reglas del servidor el andamio que le sirve. Devuelve qué falta preguntar, qué tenés que confirmar con el cliente, «enviado» (el sistema ya le mandó el presupuesto, justo antes de tu respuesta), «pendiente» (lo aprueba el equipo y lo manda el sistema) o «no es fácil» con qué hacer. Nunca devuelve montos.",
     esquema: esquemaAlquiler,
     ejecutar: cotizarAlquiler as Def["ejecutar"],
   },

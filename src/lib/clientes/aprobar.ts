@@ -53,11 +53,13 @@
 //        para la de la etapa 2 de la bandeja.
 //
 //   EL ALQUILER SIMPLE QUE SALE SOLO (JS, 14/12: «que no haga falta aprobación»; interruptor
-//   clientes_alquiler_sale_solo): mandarAlquilerSolo, que llama el turno de Tomás después de su
-//   respuesta. Son los mismos pasos de arriba sin persona: decidido_por vacío, el monto «visto»
-//   es el que calculó Tomás (si el recálculo da otro, no sale), y además exige que el cliente sea
-//   fácil (sin deuda vencida revisada ni cuenta de los socios) y la ventana abierta. Si algo de
-//   eso falla, no se manda nada y queda la tarjeta para una persona.
+//   clientes_alquiler_sale_solo): mandarAlquilerSolo, que llama el turno de Tomás apenas arma el
+//   presupuesto, antes de su respuesta y con la charla en «bot» (nunca pasa por «Espera tu OK»:
+//   el 15/12, cuando salía después de la respuesta, JS aprobó #1148 en esos segundos). Son los
+//   mismos pasos de arriba sin persona: decidido_por vacío, el monto «visto» es el que calculó
+//   Tomás (si el recálculo da otro, no sale), y además exige que el cliente sea fácil (sin deuda
+//   vencida revisada ni cuenta de los socios), la ventana abierta y que nadie haya tomado la
+//   charla. Si algo de eso falla, no se manda nada y queda la tarjeta para una persona.
 //
 // Después de decidir, la charla sigue con quien dice la regla fija de la decisión 7 de JS (10/12,
 // aprobacion.ts → quienSigue): Tomás, quien decidió o la vendedora de la pareja. Si
@@ -1065,9 +1067,9 @@ async function aprobarAlquiler(db: Db, f: Fila, quien: Quien | null, p: PedidoAp
   if (r.total === null || !r.mensaje || !r.cotizacion || !r.entrega) return { ok: false, codigo: "bloqueo", error: "No se pudo armar el presupuesto: volvé a mirar la tarjeta." };
   const v = verificarRecalculo(p.montoVisto, r.total);
   if (!v.ok) return { ok: false, codigo: "cambio_monto", error: v.texto, antes: v.antes, despues: v.despues };
-  // Sin persona, la charla tiene que seguir esperando este OK: si alguien la tomó o la cerró
-  // mientras Tomás contestaba, decide esa persona (revisión del 14/12).
-  if (!quien && charla.estado !== "espera_ok") return { ok: false, codigo: "bloqueo", error: `la charla ya no está esperando el OK (está «${charla.estado}»)` };
+  // Sin persona, la charla tiene que seguir con Tomás: si alguien la tomó, la cerró o ya espera
+  // otro OK, decide una persona (revisión del 14/12; desde el 15/12 sale en «bot»).
+  if (!quien && charla.estado !== "bot") return { ok: false, codigo: "bloqueo", error: `la charla no está con Tomás (está «${charla.estado}»)` };
   // Sin persona, lo del cliente también tiene que estar bien (la deuda, revisada; nada de socios
   // ni de palabras de alerta): lo que la tarjeta muestra en rojo para que decida alguien.
   if (!quien && !r.resultado.facil) {
@@ -1127,8 +1129,8 @@ async function aprobarAlquiler(db: Db, f: Fila, quien: Quien | null, p: PedidoAp
 const TOMAS_SOLO: Quien = { id: "", nombre: "Tomás" };
 
 /**
- * El alquiler simple que sale solo (JS, 14/12). Lo llama el turno de Tomás después de su
- * respuesta (agente.ts → repo.mandarAlquilerSolo). Mismos pasos que «Aprobar» sin persona
+ * El alquiler simple que sale solo (JS, 14/12). Lo llama el turno de Tomás apenas lo arma, antes
+ * de su respuesta y con la charla en «bot» (agente.ts → repo.mandarAlquilerSolo). Mismos pasos que «Aprobar» sin persona
  * (aprobarAlquiler con quien null): si no se puede, no se manda nada y queda la tarjeta, con el
  * motivo. Devuelve lo que se le mandó al cliente.
  */
@@ -1209,7 +1211,7 @@ async function ejecutarAlquiler(db: Db, f: Fila, quien: Quien): Promise<Resultad
   // en la tarjeta (con la orden ya en Odoo) para que esa persona lo mande con «Reintentar» o no.
   if (!quien.id && !pasos.textoEnviado && !pasos.partesEnviadas) {
     const ahoraCharla = await leerCharlaAprobacion(db, f.conversacion_id);
-    if (ahoraCharla.estado !== "espera_ok") {
+    if (ahoraCharla.estado !== "bot") {
       const error = `Iba a salir solo, pero la charla pasó a «${ahoraCharla.estado}» antes de mandarlo: al cliente no le llegó nada. La orden ${orden.nombre} quedó en Odoo; mandalo con «Reintentar» si corresponde.`;
       await actualizar(db, f.id, { estado: "error", error, pasos });
       await anotarEvento(db, f.conversacion_id, error);
@@ -1247,7 +1249,8 @@ async function ejecutarAlquiler(db: Db, f: Fila, quien: Quien): Promise<Resultad
   await actualizar(db, f.id, { estado: final, pasos, error: null, texto_enviado: envio.texto, turno_tecnico: turno, resultado: { venta: orden.nombre, avisos } });
   const r = await rachaActual(db, CARRIL_ALQUILER);
   const corta = f.correccion_tipo && CORTAN_RACHA.has(f.correccion_tipo);
-  const sigue = await seguirCon(db, f.conversacion_id, envio.despues, quien, envio.vendedora);
+  // Si salió solo, la charla nunca dejó de estar con Tomás: no hay nada que mover.
+  const sigue = quien.id ? await seguirCon(db, f.conversacion_id, envio.despues, quien, envio.vendedora) : "";
   await anotarEvento(db, f.conversacion_id, `Se le mandó el presupuesto del alquiler #${f.numero} (${orden.nombre}) · alquiler: ${corta ? `racha vuelve a 0 de ${r.meta}` : textoRacha(r)}.${sigue}`);
   return { ok: true, estado: final, venta: orden.nombre, avisos, sigue: sigue.trim() };
 }

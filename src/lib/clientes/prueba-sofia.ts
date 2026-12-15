@@ -176,11 +176,11 @@ export function crearMundo(o: { perfil?: string | null; estado?: EstadoCharla; c
         async guardarFicha(_id, ficha) {
           mundo.charla.ficha = structuredClone(ficha);
         },
-        async cambiarEstado(_id, estado, motivo, desde, o) {
+        async cambiarEstado(_id, estado, motivo, desde) {
           if (!desde.includes(mundo.charla.estado)) return false;
           mundo.charla.estado = estado;
           mundo.charla.motivo = motivo;
-          if (!o?.sinAviso) mundo.avisosPush.push(motivo);
+          mundo.avisosPush.push(motivo);
           return true;
         },
         async sumarCosto(_id, usd) {
@@ -205,16 +205,16 @@ export function crearMundo(o: { perfil?: string | null; estado?: EstadoCharla; c
         async avisarUrgente(_id, resumen) {
           mundo.urgentes.push(resumen);
         },
-        // Como aprobar.ts: manda el presupuesto en dos mensajes y la charla vuelve a Tomás.
+        // Como aprobar.ts: sólo con la charla en «bot»; manda el presupuesto en dos mensajes y la
+        // charla sigue con Tomás.
         async mandarAlquilerSolo(_id, numero) {
           if (mundo.soloFalla) return { ok: false, motivo: mundo.soloFalla, tarjeta: true };
+          if (mundo.charla.estado !== "bot") return { ok: false, motivo: `la charla no está con Tomás (está «${mundo.charla.estado}»)`, tarjeta: true };
           mundo.solos.push(numero);
           const p = mundo.pendientes.find((x) => x.numero === numero);
           if (p) p.enviado = true;
           const enviados = [`Te paso el presupuesto (#${numero}).`, "Te cuento cómo funciona."];
           for (const texto of enviados) mundo.salidas.push({ texto, autor: "sistema" });
-          mundo.charla.estado = "bot";
-          mundo.charla.motivo = null;
           return { ok: true, enviados };
         },
       };

@@ -43,6 +43,8 @@ import { mandarNotaDeVoz, mandarTexto } from "./envio";
 import { mandarAlquilerSolo } from "./aprobar";
 import { audioSaludo } from "./voz";
 import { anotarEvento, BUCKET } from "./webhook";
+import { mailsEsperandoCelular, vincularMailACharla } from "./mail/correr";
+import { mailDeEsteWhatsapp } from "./mail/vincular";
 import { nombresDe, ultimoEntrante } from "./bandeja";
 import { avisarPush } from "./push";
 import type { EstadoCharla } from "./vista";
@@ -344,6 +346,17 @@ export function repoSofia(db: SupabaseClient, cliente?: Anthropic): RepoSofia {
     },
     // El alquiler simple que sale solo (JS, 14/12): los mismos pasos que «Aprobar», sin persona.
     mandarAlquilerSolo: (id, numero) => mandarAlquilerSolo(db, id, numero),
+    // El WhatsApp de una consulta por mail que esperaba celular (JS, 15/12: Ezequiel de CRIBA).
+    async vincularMailPendiente(charla, textos) {
+      if (charla.ficha.mail) return false;
+      const ahora = new Date();
+      const pendientes = await mailsEsperandoCelular(db, ahora);
+      if (!pendientes.length) return false;
+      const { data } = await db.from("cli_conversaciones").select("created_at").eq("id", charla.id).maybeSingle();
+      const charlaNueva = !!data && ahora.getTime() - Date.parse(data.created_at as string) < 24 * 3_600_000;
+      const m = mailDeEsteWhatsapp({ perfil: charla.nombrePerfil, textos, pendientes, ahora, charlaNueva });
+      return m ? vincularMailACharla(db, { mailId: m.id, conversacionId: charla.id, telefono: charla.telefono }) : false;
+    },
   };
 }
 

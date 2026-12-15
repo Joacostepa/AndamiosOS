@@ -203,6 +203,12 @@ export type RepoSofia = {
    */
   mandarAlquilerSolo?(id: string, numero: number): Promise<{ ok: true; enviados: string[] } | { ok: false; motivo: string; tarjeta: boolean }>;
   /**
+   * Si este WhatsApp es de una consulta por mail (o de la web) que esperaba celular (mail/vincular.ts),
+   * la suma a la charla con sus adjuntos y devuelve true: el turno vuelve a leer lo nuevo, así Tomás
+   * la ve antes de contestar (JS, 15/12). Opcional: sin esto, no se busca.
+   */
+  vincularMailPendiente?(charla: CharlaSofia, textos: string[]): Promise<boolean>;
+  /**
    * Una foto o un PDF del cliente, listo para que lo vea el modelo: lo sube una vez a la Files API
    * de Anthropic y guarda el id en el adjunto (así la historia se reenvía igual y no rompe el
    * caché). null si no se puede o no conviene (un formato que el modelo no lee, un PDF muy largo,
@@ -383,7 +389,7 @@ export async function atenderCharla(
   try {
     await deps.esperarTanda?.();
     for (let tanda = 0; tanda < MAX_TANDAS && Date.now() - inicio < PRESUPUESTO_MS; tanda++) {
-      const charla = await repo.leerCharla(conversacionId);
+      let charla = await repo.leerCharla(conversacionId);
       if (!charla || charla.estado !== primera.estado) break;
       let nuevos = await repo.nuevosDelHilo(charla.id, charla.iaLeidoHasta);
       let entrantes = nuevos.filter((n) => n.direccion === "entrante");
@@ -394,6 +400,24 @@ export async function atenderCharla(
         await deps.esperarAdjunto();
         nuevos = await repo.nuevosDelHilo(charla.id, charla.iaLeidoHasta);
         entrantes = nuevos.filter((n) => n.direccion === "entrante");
+      }
+      // Una consulta que llegó por mail sin celular (le pedimos que escriba por acá): si este
+      // WhatsApp es de esa persona, el mail y sus adjuntos entran ya, antes de que Tomás lea (JS,
+      // 15/12: Ezequiel de CRIBA escribió «soy Ezequiel de Compras de Criba» y Tomás le preguntó qué
+      // necesitaba). Se relee la charla: el mail y el nombre quedaron en la ficha.
+      if (repo.vincularMailPendiente && entrantes.length) {
+        const textos = [...charla.ficha.mensajesCliente, ...entrantes.map((e) => e.texto ?? e.transcripcion ?? "")].filter(Boolean);
+        const sumado = await repo.vincularMailPendiente(charla, textos).catch((e) => {
+          console.error("[sofia] vincular el mail", e);
+          return false;
+        });
+        if (sumado) {
+          const otra = await repo.leerCharla(conversacionId);
+          if (!otra) break;
+          charla = otra;
+          nuevos = await repo.nuevosDelHilo(charla.id, charla.iaLeidoHasta);
+          entrantes = nuevos.filter((n) => n.direccion === "entrante");
+        }
       }
       // Una reacción (👍), o el «Hola» que ya se contestó con el saludo, solos no se contestan:
       // quedan para la próxima.

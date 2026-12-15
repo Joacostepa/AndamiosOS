@@ -28,6 +28,7 @@ import { puedeTextoLibre } from "../ventana";
 import { telefonoLegible } from "../vista";
 import { anotarEvento, BUCKET, charlaPara } from "../webhook";
 import { clasificarMail, consultaParaPlantilla, type ClasificacionMail } from "./clasificar";
+import type { MailPendiente } from "./vincular";
 import { archivarGmail, bajarAdjuntoGmail, buscarMensajes, direccionesPropias, etiquetar, leerMensajeGmail, mandarMail, messageIdDe } from "./gmail";
 import {
   aCelular, armarMail, busquedaGmail, CASILLA_INFO, celularConfirmado, celularesDelTexto, DOMINIO_ABA, esDeNoche, esFormulario, ETIQUETA_GMAIL, leerMail,
@@ -461,6 +462,55 @@ async function mandarLosDeLaNoche(db: SupabaseClient, c: Contexto): Promise<Fila
     out.push(await mandarPlantilla(db, { gmailId: f.gmail_id, conversacionId: f.conversacion_id, telefono: f.telefono, nombre: plantilla.nombre ?? "cómo estás", consulta: plantilla.consulta, canal: f.canal, clas: f.datos as unknown as ClasificacionMail }, base));
   }
   return out;
+}
+
+// ── El WhatsApp de una consulta que esperaba celular (JS, 15/12) ──────────────────────────
+
+/** Las consultas por mail (o de la web) sin celular a las que les pedimos que escriban, de los últimos 3 días. */
+export async function mailsEsperandoCelular(db: SupabaseClient, ahora: Date): Promise<MailPendiente[]> {
+  const { data, error } = await db
+    .from("cli_mails")
+    .select("id, de, recibido_at, datos")
+    .eq("estado", "pidio_celular")
+    .gte("recibido_at", new Date(ahora.getTime() - 3 * DIA_MS).toISOString())
+    .order("recibido_at", { ascending: false })
+    .limit(20);
+  if (error) throw new Error(`No se pudieron leer las consultas por mail: ${error.message}`);
+  return ((data ?? []) as { id: string; de: string; recibido_at: string; datos: Record<string, unknown> | null }[]).map((f) => ({
+    id: f.id, recibido: f.recibido_at, de: f.de,
+    nombre: typeof f.datos?.nombre === "string" ? f.datos.nombre : null,
+    empresa: typeof f.datos?.empresa === "string" ? f.datos.empresa : null,
+    mailCliente: typeof f.datos?.mail_cliente === "string" ? f.datos.mail_cliente : null,
+  }));
+}
+
+/**
+ * Este WhatsApp es de una consulta que esperaba celular (vincular.ts): el mail y sus adjuntos entran
+ * a la charla como si hubiera llegado con el celular (el mail y el nombre a la ficha, origen «mail»
+ * o «web»), la consulta queda «sumada» con este teléfono y en Gmail se etiqueta y se archiva. Se
+ * toma la fila primero: dos turnos a la vez no la suman dos veces. Si Gmail falla, vuelve a esperar.
+ */
+export async function vincularMailACharla(db: SupabaseClient, p: { mailId: string; conversacionId: string; telefono: string }): Promise<boolean> {
+  const { data } = await db.from("cli_mails").select("id, gmail_id, estado, conversacion_id, telefono, datos, canal, recibido_at").eq("id", p.mailId).maybeSingle();
+  const fila = data as (FilaCliMail & { recibido_at: string }) | null;
+  if (!fila || fila.estado !== "pidio_celular") return false;
+  const { data: tomada } = await db.from("cli_mails")
+    .update({ estado: "sumado", conversacion_id: p.conversacionId, telefono: p.telefono, updated_at: new Date().toISOString() })
+    .eq("id", fila.id).eq("estado", "pidio_celular").select("id");
+  if (!tomada?.length) return false;
+  try {
+    const original = leerMail(await leerMensajeGmail(fila.gmail_id));
+    const clas = (fila.datos ?? {}) as unknown as ClasificacionMail;
+    const mailCliente = typeof fila.datos?.mail_cliente === "string" ? fila.datos.mail_cliente : mailDelCliente(original, clas);
+    await sumarMails(db, p.conversacionId, [original], fila.canal, { mailCliente, nombre: clas.nombre, origen: true });
+    await etiquetar(fila.gmail_id, ETIQUETA_GMAIL).catch(() => {});
+    const hora = new Date(fila.recibido_at).toLocaleString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    await anotarEvento(db, p.conversacionId, `Este WhatsApp es de la consulta que llegó por ${fila.canal === "web" ? "el formulario de la web" : "mail"} el ${hora} sin celular (le pedimos que nos escriba por acá): se sumó a la charla con sus adjuntos.`).catch(() => {});
+    return true;
+  } catch (e) {
+    await db.from("cli_mails").update({ estado: "pidio_celular", conversacion_id: null, telefono: null, error: `No se pudo sumar a la charla del WhatsApp: ${e instanceof Error ? e.message : e}`.slice(0, 500), updated_at: new Date().toISOString() }).eq("id", fila.id);
+    throw e;
+  }
 }
 
 /**

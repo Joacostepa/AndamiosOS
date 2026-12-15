@@ -1120,3 +1120,39 @@ test("en espera: si le devuelven la charla mientras piensa, sigue como devuelta"
   assert.deepEqual(m.salidas.map((s) => s.texto), ["El presupuesto lo arma el equipo y te llega por acá. ¿Me confirmás la dirección de la obra?"]);
   assert.match(ultimoAviso(m), /te la devolvió/);
 });
+
+// ── La consulta por mail sin celular, cuando el cliente escribe por WhatsApp (JS, 15/12) ──────
+
+test("mail sin celular: si el WhatsApp es de esa consulta, el mail entra antes de que Tomás lea", async () => {
+  const m = crearMundo({ perfil: "Subcontratos CRIBA", ficha: { mail: null } });
+  m.escribe("Hola Tomas, soy Ezequiel de Compras de Criba");
+  let leyo = "";
+  let llamadas = 0;
+  const base = guion(respuestaTexto("Gracias, Ezequiel. Por lo que nos mandaste: multidireccional para JP Morgan."));
+  const d = m.deps(async (params, senal) => {
+    if (++llamadas === 1) leyo = JSON.stringify(params.messages);
+    return base(params, senal);
+  });
+  let textosVistos: string[] = [];
+  d.repo.vincularMailPendiente = async (charla, textos) => {
+    textosVistos = textos;
+    if (charla.ficha.mail) return false;
+    // Lo que hace mail/correr.ts → vincularMailACharla: el mail como mensaje del cliente y la ficha.
+    m.escribe("Solicitud de cotización: alquiler de multidireccional para la obra JP Morgan & Chase. Alcance en el PDF adjunto.", { tipo: "email", adjunto: { canal: "mail", asunto: "JP Morgan & Chase | SOLICITUD DE COTIZACION", de: "ezequiel.secchi@criba.com.ar" } });
+    m.charla.ficha.mail = "ezequiel.secchi@criba.com.ar";
+    return true;
+  };
+  await atenderCharla(d, m.charla.id);
+  assert.ok(textosVistos.some((t) => /soy Ezequiel de Compras de Criba/.test(t)), "se busca con lo que escribió");
+  assert.match(leyo, /JP Morgan/, "Tomás lee el mail en el mismo turno");
+  assert.equal(m.charla.ficha.mail, "ezequiel.secchi@criba.com.ar", "la ficha que guarda el turno trae el mail (se releyó la charla)");
+});
+
+test("mail sin celular: si no es de ninguna consulta, sigue como siempre", async () => {
+  const m = crearMundo();
+  m.escribe("Hola, necesito un andamio para pintar");
+  const d = m.deps(guion(respuestaTexto("Hola! Contame qué trabajo es.")));
+  d.repo.vincularMailPendiente = async () => false;
+  await atenderCharla(d, m.charla.id);
+  assert.ok(m.salidas.some((s) => /Contame qué trabajo es/.test(s.texto)));
+});

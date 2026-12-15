@@ -157,9 +157,17 @@ test("las frases fijas nuevas del prompt pasan el filtro de salida", () => {
 });
 
 test("el bloque del alquiler simple: §3, §6 y §7, sin montos ni porcentajes, adentro del bloque fijo", () => {
-  assert.equal(VERSION_PROMPT, "tomas-2026-12-14-oferta-competencia");
+  assert.equal(VERSION_PROMPT, "tomas-2026-12-14-alquiler-sale-solo");
   assert.ok(INSTRUCCIONES.includes(ALQUILER_SIMPLE), "va en el bloque con caché, igual para todas las charlas");
   for (const regla of [
+    // JS, 14/12: sale solo, anclaje del cliente, suma a su andamio, piezas sueltas y más de 30 días.
+    /Si la herramienta te devuelve «sale_ahora», le llega justo después de tu mensaje: decile que ahí se lo pasás/,
+    /de 4 a 7 módulos de alto \(contando los suyos, si suma a su andamio\), la torre va anclada a una pared o a una estructura firme, y el anclaje lo hace el cliente/,
+    /acepta_anclaje/,
+    /suma_a_su_andamio en true/,
+    /nuestros módulos no siempre son compatibles con andamios de otras marcas/,
+    /Piezas sueltas no alquilamos, salvo en cantidad/,
+    /Lo que pida por más de 30 días se cotiza igual/,
     /Qué trabajo van a hacer y hasta qué altura/,
     /Cuánto espacio libre hay en el piso/,
     /Cómo es el piso: liso, o desparejo/,
@@ -186,7 +194,7 @@ test("el bloque del alquiler simple: §3, §6 y §7, sin montos ni porcentajes, 
     /de lunes a viernes de 10 a 12 o de 13 a 16 \(de 12 a 13 el depósito está cerrado\)/,
     /traelo desarmado al depósito/,
     /Si no puede retirarlo, explicale con amabilidad que los alquileres sin armado no se entregan en provincia/,
-    /si la herramienta dice que lo ve un vendedor \(anclar, muchos módulos, montaje\), a provincia vamos/,
+    /si la herramienta dice que lo ve un vendedor \(más de 7 módulos de alto, muchos módulos, montaje\), a provincia vamos/,
     /si igual insiste en lo que pidió, se cotiza eso: insiste_en_lo_que_pidio/,
     /lo recomendable es armar también una protección peatonal \(bandeja\), por las inspecciones y para cuidar a la gente que pasa por abajo/,
     /De 12 a 13 no se entrega ni se retira/,

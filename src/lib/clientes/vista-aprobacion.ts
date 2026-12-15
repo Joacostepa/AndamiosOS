@@ -101,7 +101,7 @@ export type TarjetaAlquiler = {
     ajustes: string[];
   } | null;
   /** Las líneas de la orden: piezas, flete, mínimo operativo y recargo (netas). */
-  lineas: { descripcion: string; cantidad: number; precioUnitario: number; importe: number; tipo: "pieza" | "flete" | "minimo" | "recargo" }[];
+  lineas: { descripcion: string; cantidad: number; precioUnitario: number; importe: number; tipo: "pieza" | "flete" | "minimo" | "recargo" | "renovacion" }[];
   flete: { barrio: string | null; metodo: string | null; monto: number } | null;
   minimoOperativo: number;
   recargo: { pct: number; monto: number; franja: string } | null;

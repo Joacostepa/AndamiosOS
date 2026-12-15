@@ -52,6 +52,13 @@
 //     7. la charla vuelve a Tomás (quienSigue). El alquiler tiene su propia racha: no cuenta
 //        para la de la etapa 2 de la bandeja.
 //
+//   EL ALQUILER SIMPLE QUE SALE SOLO (JS, 14/12: «que no haga falta aprobación»; interruptor
+//   clientes_alquiler_sale_solo): mandarAlquilerSolo, que llama el turno de Tomás después de su
+//   respuesta. Son los mismos pasos de arriba sin persona: decidido_por vacío, el monto «visto»
+//   es el que calculó Tomás (si el recálculo da otro, no sale), y además exige que el cliente sea
+//   fácil (sin deuda vencida revisada ni cuenta de los socios) y la ventana abierta. Si algo de
+//   eso falla, no se manda nada y queda la tarjeta para una persona.
+//
 // Después de decidir, la charla sigue con quien dice la regla fija de la decisión 7 de JS (10/12,
 // aprobacion.ts → quienSigue): Tomás, quien decidió o la vendedora de la pareja. Si
 // quedan otras aprobaciones pendientes en la charla, sigue en «Espera tu OK».
@@ -926,7 +933,7 @@ function contextoRecalculo(c: CtxAlquiler, charla: Charla): ContextoRecalculo {
   };
 }
 
-const TIPO_LINEA: Record<string, TarjetaAlquiler["lineas"][number]["tipo"]> = { flete: "flete", minimo_operativo: "minimo", recargo_franja: "recargo" };
+const TIPO_LINEA: Record<string, TarjetaAlquiler["lineas"][number]["tipo"]> = { flete: "flete", minimo_operativo: "minimo", recargo_franja: "recargo", renovacion: "renovacion" };
 
 function tarjetaAlquiler(f: Fila, charla: Charla, c: CtxAlquiler, r: RecalculoAlquiler): TarjetaAlquiler {
   const a = r.resultado.armado;
@@ -1029,7 +1036,11 @@ type EnvioAlquiler = {
   entrega: NonNullable<RecalculoAlquiler["entrega"]>;
 };
 
-async function aprobarAlquiler(db: Db, f: Fila, quien: Quien, p: PedidoAprobar, iaActiva: boolean): Promise<ResultadoDecision> {
+/**
+ * `quien` null: sale solo, sin persona (mandarAlquilerSolo). Entonces además el cliente tiene que
+ * ser fácil y la ventana tiene que estar abierta del todo; si no, no se toca nada (queda la tarjeta).
+ */
+async function aprobarAlquiler(db: Db, f: Fila, quien: Quien | null, p: PedidoAprobar, iaActiva: boolean): Promise<ResultadoDecision> {
   if (f.estado !== "pendiente") {
     return { ok: false, codigo: "ya_decidida", error: motivoYaDecidida(f.estado, await nombreDe(db)(f.decidido_por), f.tipo) };
   }
@@ -1054,21 +1065,34 @@ async function aprobarAlquiler(db: Db, f: Fila, quien: Quien, p: PedidoAprobar, 
   if (r.total === null || !r.mensaje || !r.cotizacion || !r.entrega) return { ok: false, codigo: "bloqueo", error: "No se pudo armar el presupuesto: volvé a mirar la tarjeta." };
   const v = verificarRecalculo(p.montoVisto, r.total);
   if (!v.ok) return { ok: false, codigo: "cambio_monto", error: v.texto, antes: v.antes, despues: v.despues };
+  // Sin persona, la charla tiene que seguir esperando este OK: si alguien la tomó o la cerró
+  // mientras Tomás contestaba, decide esa persona (revisión del 14/12).
+  if (!quien && charla.estado !== "espera_ok") return { ok: false, codigo: "bloqueo", error: `la charla ya no está esperando el OK (está «${charla.estado}»)` };
+  // Sin persona, lo del cliente también tiene que estar bien (la deuda, revisada; nada de socios
+  // ni de palabras de alerta): lo que la tarjeta muestra en rojo para que decida alguien.
+  if (!quien && !r.resultado.facil) {
+    const porQue = r.resultado.enContra.map((m) => m.texto).join(" · ");
+    return { ok: false, codigo: "bloqueo", error: `lo tiene que ver una persona (${porQue || "el cliente no es fácil"})` };
+  }
 
-  // 2. La ventana: con menos de 2 h, se pregunta antes.
+  // 2. La ventana: con menos de 2 h, se pregunta antes. Sin persona, sólo con la ventana abierta.
   const ventana = avisoVentana(charla.ultimo_entrante_at);
+  if (!quien && (ventana.nivel !== "ok" || modoEnvio(charla.ultimo_entrante_at) !== "libre")) {
+    return { ok: false, codigo: "ventana_por_vencer", error: `la ventana de 24 h no está abierta del todo (${ventana.texto})` };
+  }
   if (ventana.nivel === "por_vencer" && !p.confirmarVentana) return { ok: false, codigo: "ventana_por_vencer", error: ventana.texto };
 
   // 3. Una sola vez.
   const ctxSigue = contextoSigue(f, charla, iaActiva);
-  const despues = quienSigue({ ...ctxSigue, elegido: leerSigue(p.despues) });
+  // Sin persona, sigue Tomás (espera que acepte y pida la entrega).
+  const despues: Sigue = quien ? quienSigue({ ...ctxSigue, elegido: leerSigue(p.despues) }) : "sofia";
   const envio: EnvioAlquiler = {
     cotizacion: r.cotizacion,
     texto: r.mensaje,
     total: r.total,
     direccion: payload.direccion,
     notaHtml: notaInternaAlquiler({
-      numero: Number(f.numero), aprobo: quien.nombre, correccion: correccion ? { tipo: correccion.tipo, motivo: correccion.motivo } : null, r,
+      numero: Number(f.numero), aprobo: quien?.nombre ?? null, correccion: correccion ? { tipo: correccion.tipo, motivo: correccion.motivo } : null, r,
       direccion: payload.direccion, sinCuit: !charla.ficha.cuit?.trim(), avisos: r.avisos,
     }),
     despues,
@@ -1078,20 +1102,55 @@ async function aprobarAlquiler(db: Db, f: Fila, quien: Quien, p: PedidoAprobar, 
   };
   const toma = await tomarUnaVez(repoUnaVez(db), f.id, "aprobar", {
     estado: "ejecutando",
-    decidido_por: quien.id,
+    decidido_por: quien?.id ?? null,
     decidido_at: ahoraIso(),
     monto_enviado: r.total,
     correccion_tipo: correccion ? CORRECCION_EN_BASE[correccion.tipo] : null,
     motivo_correccion: correccion ? `${etiquetaCorreccion(correccion.tipo)}: ${correccion.motivo.trim()}` : null,
     error: null,
-    payload: { ...f.payload, envioAlquiler: envio },
+    payload: { ...f.payload, envioAlquiler: envio, ...(quien ? {} : { salioSolo: true }) },
   }, nombreDe(db));
   if (!toma.ok) return { ok: false, codigo: "ya_decidida", error: toma.motivo };
-  const eventoDecision = correccion
+  const eventoDecision = !quien
+    ? `Tomás mandó solo el alquiler #${f.numero}, sin aprobación: ${pesoCorto(r.total)} + IVA.`
+    : correccion
     ? `${quien.nombre} corrigió ${etiquetaCorreccion(correccion.tipo).toLowerCase()} del alquiler #${f.numero} (${correccion.motivo.trim()}) y lo aprobó: ${pesoCorto(r.total)} + IVA.`
     : `${quien.nombre} aprobó el alquiler #${f.numero} sin cambios: ${pesoCorto(r.total)} + IVA.`;
   await anotarEvento(db, f.conversacion_id, `${eventoDecision} Guardando en Odoo…`);
-  return ejecutarAlquiler(db, toma.fila, quien);
+  return ejecutarAlquiler(db, toma.fila, quien ?? TOMAS_SOLO);
+}
+
+/**
+ * Quien «decide» cuando sale solo. Sin id: no va a decidido_por (queda vacío) ni se le pasa una
+ * charla («persona» con esto no mueve nada; ver ejecutarAlquiler).
+ */
+const TOMAS_SOLO: Quien = { id: "", nombre: "Tomás" };
+
+/**
+ * El alquiler simple que sale solo (JS, 14/12). Lo llama el turno de Tomás después de su
+ * respuesta (agente.ts → repo.mandarAlquilerSolo). Mismos pasos que «Aprobar» sin persona
+ * (aprobarAlquiler con quien null): si no se puede, no se manda nada y queda la tarjeta, con el
+ * motivo. Devuelve lo que se le mandó al cliente.
+ */
+export async function mandarAlquilerSolo(
+  db: Db, conversacionId: string, numero: number,
+): Promise<{ ok: true; enviados: string[] } | { ok: false; motivo: string; /** false: ya no espera a nadie (lo decidió una persona). */ tarjeta: boolean }> {
+  const { data, error } = await db
+    .from("cli_aprobaciones").select("*")
+    .eq("conversacion_id", conversacionId).eq("numero", numero).eq("tipo", "precio").eq("carril", CARRIL_ALQUILER)
+    .maybeSingle();
+  if (error) return { ok: false, motivo: `no se pudo leer el presupuesto (${error.message})`, tarjeta: true };
+  if (!data) return { ok: false, motivo: "no se encontró el presupuesto", tarjeta: true };
+  const f = aFila(data as FilaDb);
+  const monto = num(f.monto_propuesto);
+  if (monto === null) return { ok: false, motivo: "el presupuesto no tiene monto", tarjeta: true };
+  const r = await aprobarAlquiler(db, f, null, { montoVisto: monto }, true);
+  if (!r.ok || r.estado !== "aprobada") {
+    const ahora = await leerFila(db, f.id).catch(() => null);
+    return { ok: false, motivo: r.ok ? `quedó «${r.estado}»` : r.error, tarjeta: !ahora || ["pendiente", "error", "falta_plantilla"].includes(ahora.estado) };
+  }
+  const despues = await leerFila(db, f.id);
+  return { ok: true, enviados: partesDelPresupuesto(despues?.texto_enviado ?? "") };
 }
 
 const ETIQUETA_CORRECCION: Record<TipoCorreccionAlquiler, string> = { precio: "El total", piezas: "Las cantidades", fecha: "La fecha", dias: "Los días", texto: "El texto" };
@@ -1146,10 +1205,22 @@ async function ejecutarAlquiler(db: Db, f: Fila, quien: Quien): Promise<Resultad
   // ── 6. WhatsApp: el texto del motor, sin PDF ──
   const final: EstadoAprobacion = f.correccion_tipo ? "corregida" : "aprobada";
   const turno = a?.regla === "turno" && a.tecnico ? a.tecnico : null;
+  // Si sale solo y en los segundos de Odoo una persona tomó o cerró la charla, no se manda: queda
+  // en la tarjeta (con la orden ya en Odoo) para que esa persona lo mande con «Reintentar» o no.
+  if (!quien.id && !pasos.textoEnviado && !pasos.partesEnviadas) {
+    const ahoraCharla = await leerCharlaAprobacion(db, f.conversacion_id);
+    if (ahoraCharla.estado !== "espera_ok") {
+      const error = `Iba a salir solo, pero la charla pasó a «${ahoraCharla.estado}» antes de mandarlo: al cliente no le llegó nada. La orden ${orden.nombre} quedó en Odoo; mandalo con «Reintentar» si corresponde.`;
+      await actualizar(db, f.id, { estado: "error", error, pasos });
+      await anotarEvento(db, f.conversacion_id, error);
+      return { ok: false, codigo: "error", error };
+    }
+  }
   if (modoEnvio(charla.ultimo_entrante_at) !== "libre") {
     await actualizar(db, f.id, { estado: "falta_plantilla", pasos, error: null, texto_enviado: null, turno_tecnico: turno, resultado: { venta: orden.nombre, avisos } });
     await anotarEvento(db, f.conversacion_id, `Alquiler #${f.numero} en Odoo (${orden.nombre}), pero la ventana de 24 h está cerrada: no se le mandó al cliente. Queda «aprobado, falta la plantilla»: sale cuando el cliente vuelva a escribir.`);
-    const sigue = await despuesDeDecidir(db, f.conversacion_id, "persona", quien);
+    // Si salía solo (sin persona), la charla queda esperando a alguien que lo mande desde la tarjeta.
+    const sigue = quien.id ? await despuesDeDecidir(db, f.conversacion_id, "persona", quien) : "";
     return { ok: true, estado: "falta_plantilla", venta: orden.nombre, avisos: [...avisos, `La ventana de 24 h está cerrada: quedó en Odoo y falta mandarlo con la plantilla.${sigue}`] };
   }
   try {
@@ -1480,7 +1551,10 @@ export async function auditoria(db: Db): Promise<Auditoria> {
   const decisiones: DecisionAuditada[] = ds.map((d) => ({
     id: d.id, numero: Number(d.numero), conversacionId: d.conversacion_id, cliente: cliente(d.conversacion_id), tipo: d.tipo, carril: d.carril, estado: d.estado,
     resumen: d.resumen, propuesto: num(d.monto_propuesto), enviado: num(d.monto_enviado), correccionTipo: d.correccion_tipo ?? null,
-    motivoCorreccion: d.motivo_correccion, decididoPor: d.decidido_por ? nombres.get(d.decidido_por) ?? "otra persona" : null, decididoAt: d.decidido_at,
+    motivoCorreccion: d.motivo_correccion, decididoPor: d.decidido_por ? nombres.get(d.decidido_por) ?? "otra persona"
+      // Sin persona y aprobado: salió solo (el alquiler simple desde el 14/12).
+      : d.carril === CARRIL_ALQUILER && d.tipo === "precio" && (ESTADOS_APROBADOS as readonly string[]).includes(d.estado) ? "Tomás (salió solo)" : null,
+    decididoAt: d.decidido_at,
     venta: d.odoo_venta_nombre ?? null,
   }));
   const intervenidas: CharlaIntervenida[] = [...porCharla.entries()]

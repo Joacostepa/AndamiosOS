@@ -22,7 +22,8 @@
 // SERVIDOR al aprobar (mensajePresupuestoAlquiler del motor).
 
 import {
-  cotizarAlquilerSimple, DEPOSITO, describirArmado, mensajePresupuestoAlquiler, metros, pesos, textoFecha, textoFranja, textoNoLlega, textoPeldano,
+  cotizarAlquilerSimple, DEPOSITO, describirArmado, diasDeMasDe, lineaDiasDeMas, mensajePresupuestoAlquiler, metros, pesos, servicioDe, textoFecha, textoFranja,
+  textoNoLlega, textoPeldano,
   type Armado, type ClienteAlquiler, type CodigoMotivoAlquiler, type CodigoPieza, type FleteAlquiler, type Franja,
   type CodigoConfirmacion, type LineaAlquiler, type MotivoAlquiler, type ParametrosAlquiler, type PedidoAlquiler, type PrecioAlquiler, type ResultadoAlquiler,
 } from "./alquiler-simple.ts";
@@ -200,13 +201,14 @@ export function clienteParaRecalculo(ficha: ContextoRecalculo["ficha"], guardado
  * persona, como en la bandeja fácil («Fácil el trabajo, no el cliente»).
  */
 export const MOTIVOS_QUE_BLOQUEAN: readonly CodigoMotivoAlquiler[] = [
-  "para_hoy", "anclar", "techo_no_deja", "plataforma_rechazada", "espacio_ancho", "espacio_largo", "sin_flete", "fuera_de_caba", "piezas_fuera",
-  "montaje", "tope_modulos", "cuenta_socio", "mas_de_30_dias",
+  "para_hoy", "anclar", "muy_alto", "anclaje_rechazado", "techo_no_deja", "plataforma_rechazada", "espacio_ancho", "espacio_largo", "sin_flete",
+  "fuera_de_caba", "piezas_fuera", "montaje", "tope_modulos", "cuenta_socio", "mas_de_30_dias",
 ];
 
 const BLOQUEO_CONFIRMACION: Partial<Record<CodigoConfirmacion, string>> = {
   plataforma: "Falta que el cliente diga si le sirve la plataforma (en un peldaño, o que no llega cómodo al techo).",
   deposito: "La obra está en provincia: falta que el cliente diga si lo retira en el depósito (no se entrega fuera de CABA).",
+  anclaje: "Falta que el cliente confirme que puede anclar la torre a una pared o estructura firme (más de 3 módulos de alto).",
 };
 
 export function bloqueosAlquiler(r: ResultadoAlquiler, entrega: EntregaPedida | null): string[] {
@@ -231,8 +233,8 @@ export function bloqueosAlquiler(r: ResultadoAlquiler, entrega: EntregaPedida | 
  *   · piezas: los módulos de alto y la cantidad de torres. Se vuelve a pasar por el motor: si con
  *     eso no le sirve (no llega, no entra la cabeza, pasa el tope), bloquea;
  *   · fecha: el día y la franja de entrega (una franja de una hora suma el recargo);
- *   · días: por cuántos días lo necesita (el precio es siempre el de 30; cambia la devolución y
- *     el mensaje; más de 30 va a un vendedor). «Corregir en el lugar» (rediseño de Comercial,
+ *   · días: por cuántos días lo necesita (hasta 30, el precio es el de 30; cambia la devolución y
+ *     el mensaje; más de 30 suma los días de más, JS 14/12). «Corregir en el lugar» (rediseño de Comercial,
  *     decisión 8): las cantidades también pueden traer los días;
  *   · texto: el mensaje que le llega, escrito a mano.
  * En la base (correccion_tipo) «fecha» y «días» quedan como «otro»: el CHECK sólo acepta los
@@ -374,7 +376,7 @@ const centavos = (n: number) => Math.round(n * 100) / 100;
  *   · si baja: primero se achica el mínimo operativo; si no alcanza, se bajan las piezas en
  *     proporción (el flete queda el de la lista del barrio). Menos que el flete no se puede.
  * El recargo de la franja de una hora se vuelve a calcular sobre el total nuevo (fila 15) y la
- * renovación por día sale del total nuevo (§5).
+ * renovación por día sale del total nuevo (§5), igual que los días de más de 30 (JS, 14/12).
  */
 export function precioConTotal(precio: PrecioAlquiler, total: number, recargoPct: number): PrecioAlquiler {
   const base = Math.round(total);
@@ -397,6 +399,8 @@ export function precioConTotal(precio: PrecioAlquiler, total: number, recargoPct
   }
   const material = centavos(lineas.filter((l) => l.codigo !== "flete").reduce((s, l) => s + l.importe, 0));
   if (minimo > 0) lineas.push({ codigo: "minimo_operativo", descripcion: "Mínimo operativo", cantidad: 1, precioUnitario: minimo, importe: minimo });
+  const { diasDeMas, renovacion } = diasDeMasDe(base, (precio.diasDeMas ?? 0) + DIAS_SERVICIO);
+  if (renovacion > 0) lineas.push(lineaDiasDeMas(base, diasDeMas, renovacion));
   const recargoFranja = precio.recargoFranja > 0 ? Math.round((base * recargoPct) / 100) : 0;
   const recargo = precio.lineas.find((l) => l.codigo === "recargo_franja");
   if (recargoFranja > 0 && recargo) lineas.push({ ...recargo, precioUnitario: recargoFranja, importe: recargoFranja });
@@ -406,9 +410,12 @@ export function precioConTotal(precio: PrecioAlquiler, total: number, recargoPct
     flete: precio.flete,
     minimoOperativo: minimo,
     base,
+    diasDeMas,
+    renovacion,
+    servicio: base + renovacion,
     recargoFranja,
     recargoFranjaPct: recargoFranja > 0 ? recargoPct : 0,
-    total: base + recargoFranja,
+    total: base + renovacion + recargoFranja,
     porDia: Math.round(base / 30),
   };
 }
@@ -455,6 +462,8 @@ export function cotizacionParaOdoo(precio: PrecioAlquiler, flete: FleteGuardado 
     entrega: entrega.fecha,
     fin: sumarDias(entrega.fecha, dias ?? DIAS_SERVICIO),
     franja: franjaParaOdoo(entrega.franja),
+    // Más de 30 días (JS, 14/12): los días de más, como una renovación desde el día 30.
+    renovacion: (precio.renovacion ?? 0) > 0 ? { monto: precio.renovacion as number, desde: sumarDias(entrega.fecha, DIAS_SERVICIO) } : null,
   };
 }
 
@@ -563,7 +572,13 @@ export function datosDelPedido(pedido: PedidoAlquiler): { etiqueta: string; valo
   const d: { etiqueta: string; valor: string }[] = [];
   d.push({ etiqueta: "Lugar", valor: pedido.lugar === "adentro" ? "Adentro" : pedido.lugar === "afuera" ? "Afuera" : "—" });
   d.push({ etiqueta: "Cómo llega", valor: pedido.retiraEnDeposito === true ? `Retira en el depósito (${DEPOSITO.texto})` : "Se lo llevamos (envío)" });
-  d.push({ etiqueta: "Por cuántos días", valor: typeof pedido.dias === "number" ? `${pedido.dias} ${pedido.dias === 1 ? "día" : "días"} (precio de 30)` : "—" });
+  d.push({
+    etiqueta: "Por cuántos días",
+    valor: typeof pedido.dias !== "number" ? "—"
+      : pedido.dias > DIAS_SERVICIO ? `${pedido.dias} días (30 + ${pedido.dias - DIAS_SERVICIO} de más)`
+      : `${pedido.dias} ${pedido.dias === 1 ? "día" : "días"} (precio de 30)`,
+  });
+  if (pedido.sumaASuAndamio) d.push({ etiqueta: "Suma a su andamio", valor: typeof pedido.modulosPropios === "number" ? `tiene ${pedido.modulosPropios} de alto` : "sí" });
   d.push({ etiqueta: "Trabajo", valor: pedido.trabajoEnTecho ? "En el techo (cielorraso)" : pedido.alturaTrabajo ? `Hasta ${metros(pedido.alturaTrabajo)} m` : "—" });
   if (pedido.alturaTecho || pedido.lugar === "adentro") d.push({ etiqueta: "Techo", valor: pedido.alturaTecho ? `${metros(pedido.alturaTecho)} m` : "—" });
   const espacio = pedido.espacioDeSobra
@@ -611,7 +626,8 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
  */
 export function notaInternaAlquiler(p: {
   numero: number;
-  aprobo: string;
+  /** Quién lo aprobó; null: salió solo, sin tarjeta (JS, 14/12). */
+  aprobo: string | null;
   correccion: { tipo: TipoCorreccionAlquiler; motivo: string } | null;
   r: RecalculoAlquiler;
   direccion: string | null;
@@ -622,10 +638,14 @@ export function notaInternaAlquiler(p: {
   const a = r.resultado.armado;
   const pr = r.precio;
   const parrafos: string[] = [];
-  parrafos.push(`<p><b>Alquiler simple cotizado por Tomás</b> (WhatsApp de clientes, cotización #${p.numero}), aprobado por ${esc(p.aprobo)}${p.correccion ? ` con una corrección (${esc(TIPOS_CORRECCION_ALQUILER.find((t) => t.id === p.correccion!.tipo)?.etiqueta.toLowerCase() ?? p.correccion.tipo)}): ${esc(p.correccion.motivo.trim())}` : " sin cambios"}.</p>`);
+  parrafos.push(p.aprobo === null
+    ? `<p><b>Alquiler simple cotizado por Tomás</b> (WhatsApp de clientes, cotización #${p.numero}). <b>Salió solo, sin aprobación</b> (JS, 14/12): revisá la orden.</p>`
+    : `<p><b>Alquiler simple cotizado por Tomás</b> (WhatsApp de clientes, cotización #${p.numero}), aprobado por ${esc(p.aprobo)}${p.correccion ? ` con una corrección (${esc(TIPOS_CORRECCION_ALQUILER.find((t) => t.id === p.correccion!.tipo)?.etiqueta.toLowerCase() ?? p.correccion.tipo)}): ${esc(p.correccion.motivo.trim())}` : " sin cambios"}.</p>`);
   parrafos.push(`<p><b>Pedido:</b> ${esc(datosDelPedido(r.pedido).map((d) => `${d.etiqueta}: ${d.valor}`).join(" · "))}.</p>`);
   if (a) {
     parrafos.push(`<p><b>Armado:</b> ${esc(describirArmado(a))}. ${esc(textoPlataforma(a))}.${a.ajustes.length ? ` ${esc(a.ajustes.join(" "))}` : ""}</p>`);
+    if (a.sumaASuAndamio) parrafos.push("<p><b>Suma a su andamio:</b> se le aclaró que nuestros módulos no siempre son compatibles con los de otras marcas.</p>");
+    if (a.anclada) parrafos.push(`<p><b>Anclada:</b> ${a.altoTotal ?? a.modulosPorTorre} módulos de alto${a.sumaASuAndamio ? " con los suyos" : ""}: va anclada a una pared o estructura firme y el anclaje lo hace el cliente (lo confirmó).</p>`);
   }
   const deposito = r.resultado.modalidad === "deposito";
   const diasNota = r.resultado.dias ?? DIAS_SERVICIO;
@@ -637,7 +657,10 @@ export function notaInternaAlquiler(p: {
       : `<p><b>Entrega:</b> el ${esc(textoFecha(r.entrega.fecha))}, ${esc(textoFranja(r.entrega.franja))}${p.direccion ? `, en ${esc(p.direccion)}` : ""}. Lo necesita por ${diasNota} días.</p>`);
   }
   if (pr) {
-    const partes = [`<b>Total del servicio (precio de ${DIAS_SERVICIO} días, por los ${diasNota} que pidió), ${deposito ? "retirando en el depósito (sin flete)" : "con la entrega y el retiro"}:</b> ${pesos(pr.base)} + IVA`];
+    const deMas = pr.diasDeMas ?? 0;
+    const partes = deMas > 0
+      ? [`<b>Total del servicio por los ${diasNota} días que pidió, ${deposito ? "retirando en el depósito (sin flete)" : "con la entrega y el retiro"}:</b> ${pesos(servicioDe(pr))} + IVA (${pesos(pr.base)} los primeros ${DIAS_SERVICIO} días y ${pesos(pr.renovacion ?? 0)} por los ${deMas} de más, a la renovación por día)`]
+      : [`<b>Total del servicio (precio de ${DIAS_SERVICIO} días, por los ${diasNota} que pidió), ${deposito ? "retirando en el depósito (sin flete)" : "con la entrega y el retiro"}:</b> ${pesos(pr.base)} + IVA`];
     if (pr.minimoOperativo > 0) partes.push(`(con ${pesos(pr.minimoOperativo)} de mínimo operativo)`);
     if (pr.recargoFranja > 0) partes.push(`· recargo de la franja de una hora (${pr.recargoFranjaPct} %): ${pesos(pr.recargoFranja)} · en total ${pesos(pr.total)} + IVA`);
     partes.push(`· renovación por día: ${pesos(pr.porDia)} + IVA`);

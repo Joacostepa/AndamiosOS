@@ -23,7 +23,7 @@ export const CONFIG_PRUEBA: ConfigSofia = {
   topeTelefonoUsd: 1,
   topeGlobalUsd: 15,
   horario: HORARIO_POR_DEFECTO,
-  telefonoGuardia: "11 0000-0000", datosEmpresa: null, guiaTrabajos: null, saludoVoz: false,
+  telefonoGuardia: "11 0000-0000", datosEmpresa: null, guiaTrabajos: null, saludoVoz: false, alquilerSaleSolo: false,
 };
 
 export function lotePrueba(direccion: string, cambios: Partial<Lote> = {}): Lote {
@@ -42,7 +42,7 @@ export const PARAMETROS_ALQUILER_PRUEBA: ParametrosAlquiler = {
 /** El flete de Palermo de la lista de Odoo (método 400 inventado; el precio es el de la §5). */
 export const FLETE_PALERMO = { carrierId: 400, nombre: "Palermo", precio: 140_400 };
 
-export type Pendiente = { numero: number; tipo: string; carril: string; resumen: string; montoPropuesto: number | null; payload: Record<string, unknown> };
+export type Pendiente = { numero: number; tipo: string; carril: string; resumen: string; montoPropuesto: number | null; payload: Record<string, unknown>; enviado?: boolean };
 
 export type Mundo = {
   charla: CharlaSofia & { motivo: string | null; ocupada: boolean; costo: number };
@@ -75,6 +75,11 @@ export type Mundo = {
   agendados: { resultado: string; fecha: string | null; loQueDijo: string; competidor?: string | null; motivo?: string | null }[];
   /** Si la charla tiene una propuesta en seguimiento (si no, agendar_seguimiento contesta que no hace falta). */
   conSeguimiento: boolean;
+  /** Los presupuestos de alquiler que salieron solos (JS, 14/12), y por qué falla si se quiere probar eso. */
+  solos: number[];
+  soloFalla: string | null;
+  /** Los avisos push de «Espera tu OK» / «la pasó a una persona» (los motivos), en orden. */
+  avisosPush: string[];
   /** Agrega un mensaje del cliente al hilo (o de una persona). */
   escribe(texto: string, o?: Partial<ItemNuevo>): ItemNuevo;
   deps(modelo: DepsSofia["modelo"], cambios?: Partial<DepsSofia>): DepsSofia;
@@ -120,6 +125,9 @@ export function crearMundo(o: { perfil?: string | null; estado?: EstadoCharla; c
     avisos: [],
     agendados: [],
     conSeguimiento: true,
+    solos: [],
+    soloFalla: null,
+    avisosPush: [],
     referencias: [],
     fotosFachada: [],
     plantaBaja: "normal",
@@ -168,10 +176,11 @@ export function crearMundo(o: { perfil?: string | null; estado?: EstadoCharla; c
         async guardarFicha(_id, ficha) {
           mundo.charla.ficha = structuredClone(ficha);
         },
-        async cambiarEstado(_id, estado, motivo, desde) {
+        async cambiarEstado(_id, estado, motivo, desde, o) {
           if (!desde.includes(mundo.charla.estado)) return false;
           mundo.charla.estado = estado;
           mundo.charla.motivo = motivo;
+          if (!o?.sinAviso) mundo.avisosPush.push(motivo);
           return true;
         },
         async sumarCosto(_id, usd) {
@@ -182,7 +191,7 @@ export function crearMundo(o: { perfil?: string | null; estado?: EstadoCharla; c
         },
         async pendientes() {
           const nombre = (p: Pendiente) => (p.tipo !== "precio" ? "asignación" : p.carril === "simple" ? "pedido de alquiler" : p.carril === "alquiler" ? "presupuesto de alquiler" : "cotización");
-          return mundo.pendientes.map((p) => `${nombre(p)} #${p.numero}: pendiente de revisión del equipo`);
+          return mundo.pendientes.map((p) => `${nombre(p)} #${p.numero}: ${p.enviado ? "se envió" : "pendiente de revisión del equipo"}`);
         },
         async registrarBloqueo(_id, texto, motivo, hallazgos) {
           mundo.bloqueos.push({ texto, motivo, hallazgos });
@@ -196,6 +205,18 @@ export function crearMundo(o: { perfil?: string | null; estado?: EstadoCharla; c
         async avisarUrgente(_id, resumen) {
           mundo.urgentes.push(resumen);
         },
+        // Como aprobar.ts: manda el presupuesto en dos mensajes y la charla vuelve a Tomás.
+        async mandarAlquilerSolo(_id, numero) {
+          if (mundo.soloFalla) return { ok: false, motivo: mundo.soloFalla, tarjeta: true };
+          mundo.solos.push(numero);
+          const p = mundo.pendientes.find((x) => x.numero === numero);
+          if (p) p.enviado = true;
+          const enviados = [`Te paso el presupuesto (#${numero}).`, "Te cuento cómo funciona."];
+          for (const texto of enviados) mundo.salidas.push({ texto, autor: "sistema" });
+          mundo.charla.estado = "bot";
+          mundo.charla.motivo = null;
+          return { ok: true, enviados };
+        },
       };
       const servicios = (): ServiciosSofia => ({
         verificarDireccion: (d) => mundo.catastro(d),
@@ -206,7 +227,7 @@ export function crearMundo(o: { perfil?: string | null; estado?: EstadoCharla; c
         tarifas: async () => TARIFAS_AGO26,
         asignar: async (f) => asignarPareja({ alquilerSimple: f.trabajo === "alquiler_simple" }, { config: PAREJAS_15_10, cuentasSocios: [], turno: { ultimo: null } }),
         registrarPendiente: async (p) => {
-          const previo = mundo.pendientes.find((x) => x.tipo === p.tipo && x.carril === p.carril);
+          const previo = mundo.pendientes.find((x) => x.tipo === p.tipo && x.carril === p.carril && !x.enviado);
           if (previo) {
             Object.assign(previo, p);
             return { numero: previo.numero, yaEstaba: true };

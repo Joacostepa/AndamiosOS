@@ -449,6 +449,21 @@ test("la renovación: una línea más, por el monto y con el período hasta la n
   assert.throws(() => lineaRenovacion({ monto: 0, inicio: "2026-11-16", finNuevo: "2026-12-26", hora: "08:00" }));
 });
 
+test("más de 30 días (JS, 14/12): las piezas por los primeros 30 y la renovación hasta la devolución", () => {
+  const c = palermo({ fin: "2027-01-15", renovacion: { monto: 333333.33, desde: "2026-12-16" } });
+  const a = lineasOrdenAlquilerSimple(c);
+  const piezas = a.lineas.filter((l) => l.productId !== PRODUCTO_RENOVACION && !l.esFlete);
+  assert.ok(piezas.every((l) => l.descripcion.endsWith(`al 16/12/2026 ${c.franja.desde}`)), "las piezas van hasta el día 30");
+  const r = a.lineas.find((l) => l.productId === PRODUCTO_RENOVACION);
+  assert.equal(r?.precioUnitario, 333333.33);
+  assert.equal(r?.descripcion, `RENOVACIÓN ALQUILER SIMPLE (SIN MONTAJE)\ndel 16/12/2026 ${c.franja.desde} al 15/01/2027 ${c.franja.desde}`);
+  assert.equal(a.finUtc.slice(0, 10), "2027-01-15", "la devolución es la del pedido");
+  const sin = lineasOrdenAlquilerSimple(palermo({ fin: "2027-01-15" }));
+  assert.equal(Math.round((a.neto - sin.neto) * 100) / 100, 333333.33);
+  // La renovación tiene que caer adentro del período.
+  assert.throws(() => lineasOrdenAlquilerSimple(palermo({ fin: "2026-12-10", renovacion: { monto: 1, desde: "2026-12-16" } })));
+});
+
 // ── La orden ───────────────────────────────────────────────────────────────────────────
 
 test("valoresOrdenAlquilerSimple: orden de alquiler «Simple», con el flete, las fechas y la marca", () => {

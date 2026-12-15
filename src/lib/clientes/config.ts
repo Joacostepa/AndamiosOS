@@ -34,6 +34,14 @@ export type ConfigSofia = {
   /** El saludo también como nota de voz, antes del texto (clientes_saludo_voz = 1; pruebas del
    *  17/10). Apagado por defecto: sin la clave, sólo el texto. */
   saludoVoz: boolean;
+  /**
+   * El alquiler simple que cotiza Tomás sale solo, sin la tarjeta (clientes_alquiler_sale_solo;
+   * JS, 14/12: «que no haga falta aprobación»). PRENDIDO POR DEFECTO: sin la clave (la migración
+   * 20261214000001 sin aplicar) también sale solo. Con 0, vuelve la tarjeta «Espera tu OK».
+   * Nunca sale solo con deuda vencida (o sin poder revisarla), palabras de alerta, o si la charla
+   * ya no espera el OK. La cuenta de los socios todavía no está cargada (cuentas-socios.md).
+   */
+  alquilerSaleSolo: boolean;
 };
 
 /** Decisión 19 de JS: Opus 5.5 con esfuerzo bajo. */
@@ -41,7 +49,7 @@ export const MODELO_POR_DEFECTO = "claude-opus-5-5";
 
 export const CLAVES_SOFIA = [
   "clientes_ia_activa", "clientes_modelo", "clientes_esfuerzo", "clientes_tope_tel_usd", "clientes_tope_global_usd", "clientes_horario",
-  "clientes_telefono_guardia", "clientes_datos_empresa", "clientes_guia_trabajos", "clientes_saludo_voz",
+  "clientes_telefono_guardia", "clientes_datos_empresa", "clientes_guia_trabajos", "clientes_saludo_voz", "clientes_alquiler_sale_solo",
 ] as const;
 
 export function configSofiaDesdeFilas(filas: FilaConfig[]): ConfigSofia {
@@ -62,5 +70,6 @@ export function configSofiaDesdeFilas(filas: FilaConfig[]): ConfigSofia {
     datosEmpresa: txt("clientes_datos_empresa"),
     guiaTrabajos: txt("clientes_guia_trabajos"),
     saludoVoz: num("clientes_saludo_voz", 0) === 1,
+    alquilerSaleSolo: num("clientes_alquiler_sale_solo", 1) === 1,
   };
 }

@@ -37,3 +37,9 @@ test("parte los textos largos por párrafo", () => {
   assert.ok(partir("x ".repeat(5000), 4000).every((x) => x.length <= 4000));
   assert.deepEqual(partir("corto"), ["corto"]);
 });
+
+test("aWhatsapp: un <br> suelto del modelo es un salto de línea, no texto", () => {
+  assert.equal(aWhatsapp("<br>\n\nDale, mandame la referencia."), "Dale, mandame la referencia.");
+  assert.equal(aWhatsapp("Ahí te paso el presupuesto.\n\n<br>\n\n<BR/>"), "Ahí te paso el presupuesto.");
+  assert.equal(aWhatsapp("Uno<br />Dos"), "Uno\nDos");
+});

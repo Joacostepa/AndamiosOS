@@ -322,14 +322,22 @@ export type ServiciosSofia = {
   hoy: string;
   /** El momento (para las 24 h del retiro). Sin esto, la hora del servidor. */
   ahora?: () => Date;
+  /**
+   * El alquiler simple sale solo, sin la tarjeta (clientes_alquiler_sale_solo, JS 14/12). Sin
+   * esto (los tests de antes), queda esperando el OK como siempre.
+   */
+  alquilerSaleSolo?: boolean;
 };
 
 export const RESULTADOS_RESPUESTA_SEGUIMIENTO = ["lo_esta_viendo", "pidio_tiempo", "eligio_a_otro", "no_sigue"] as const;
 export type ResultadoRespuestaSeguimiento = (typeof RESULTADOS_RESPUESTA_SEGUIMIENTO)[number];
 
-/** Lo que una herramienta le pide al turno, además de su resultado. */
+/**
+ * Lo que una herramienta le pide al turno, además de su resultado. `saleSolo`: el número del
+ * presupuesto de alquiler que el turno manda solo después de la respuesta de Tomás (JS, 14/12).
+ */
 export type Efecto =
-  | { estado: "espera_ok"; motivo: string }
+  | { estado: "espera_ok"; motivo: string; saleSolo?: number }
   | { estado: "derivada"; motivo: string; resumen: string; urgente: boolean; textoFijo: "seguridad" | null; silenciar: boolean };
 
 export type ResultadoHerramienta = { contenido: string; esError?: boolean; efecto?: Efecto };
@@ -846,7 +854,10 @@ const esquemaAlquiler = z.object({
   piezas_fuera_de_catalogo: z.array(texto(60)).max(10).optional()
     .describe("Lo que pide y no es del alquiler simple: puntales, caños, nudos, paso peatonal, escalera, ménsulas."),
   montaje: z.boolean().optional().describe("true si pide que se lo armemos."),
-  anclar: z.boolean().optional().describe("true si dice que hay que anclarlo (a la pared, a una estructura)."),
+  anclar: z.boolean().optional().describe("true sólo si pide que se lo anclemos NOSOTROS (eso es montaje). Si lo ancla él, es acepta_anclaje."),
+  acepta_anclaje: z.boolean().optional().describe("Lo que contestó cuando le dijiste que con más de 3 módulos de alto la torre va anclada a una pared o estructura firme y que el anclaje lo hace él: true si puede, false si no."),
+  suma_a_su_andamio: z.boolean().optional().describe("true si tiene andamio propio y quiere sumarle módulos nuestros (en piezas, los nuestros; en modulos_propios, los suyos)."),
+  modulos_propios: z.number().int().min(0).max(20).optional().describe("Si suma a su andamio: cuántos módulos de alto tiene él armados en esa torre."),
   para_hoy: z.boolean().optional().describe("true si lo necesita sí o sí en el día."),
   direccion: texto(160).optional().describe("Dónde se entrega: calle, altura y localidad si no es Capital. De ahí sale el flete (sólo se entrega en Capital)."),
   retira_en_deposito: z.boolean().optional()
@@ -899,7 +910,7 @@ const FALTA_HORA = { contenido: json({ estado: "faltan_datos", preguntar: ["a qu
  * aceptado ya no es la misma: se borra la respuesta, salvo que venga en la misma llamada.
  */
 function anotarPedido(p: PedidoAlquiler, i: z.infer<typeof esquemaAlquiler>, franja: Franja | null): void {
-  const alturaAntes = JSON.stringify([p.lugar, p.alturaTrabajo, p.trabajoEnTecho, p.alturaTecho, p.piezas?.modulosPorTorre ?? null]);
+  const alturaAntes = JSON.stringify([p.lugar, p.alturaTrabajo, p.trabajoEnTecho, p.alturaTecho, p.piezas?.modulosPorTorre ?? null, p.modulosPropios ?? null]);
   if (i.lugar !== undefined) p.lugar = i.lugar;
   if (i.altura_trabajo_m !== undefined) p.alturaTrabajo = i.altura_trabajo_m;
   if (i.trabajo_en_techo !== undefined) p.trabajoEnTecho = i.trabajo_en_techo;
@@ -924,6 +935,8 @@ function anotarPedido(p: PedidoAlquiler, i: z.infer<typeof esquemaAlquiler>, fra
   if (i.piezas_fuera_de_catalogo?.length) p.piezasFueraDeCatalogo = [...new Set([...p.piezasFueraDeCatalogo, ...i.piezas_fuera_de_catalogo])];
   if (i.montaje !== undefined) p.montaje = i.montaje;
   if (i.anclar !== undefined) p.anclar = i.anclar;
+  if (i.suma_a_su_andamio !== undefined) p.sumaASuAndamio = i.suma_a_su_andamio;
+  if (i.modulos_propios !== undefined) p.modulosPropios = i.modulos_propios;
   if (i.para_hoy !== undefined) p.paraHoy = i.para_hoy;
   if (i.fecha !== undefined) p.fecha = i.fecha;
   if (i.fecha_a_confirmar !== undefined) p.fechaAConfirmar = i.fecha_a_confirmar;
@@ -931,13 +944,15 @@ function anotarPedido(p: PedidoAlquiler, i: z.infer<typeof esquemaAlquiler>, fra
   if (franja) p.franja = franja;
   if (i.dias !== undefined) p.dias = i.dias;
   if (i.retira_en_deposito !== undefined) p.retiraEnDeposito = i.retira_en_deposito;
-  const alturaDespues = JSON.stringify([p.lugar, p.alturaTrabajo, p.trabajoEnTecho, p.alturaTecho, p.piezas?.modulosPorTorre ?? null]);
-  // Otra altura u otras piezas: ni la plataforma aceptada ni la insistencia valen para lo nuevo.
+  const alturaDespues = JSON.stringify([p.lugar, p.alturaTrabajo, p.trabajoEnTecho, p.alturaTecho, p.piezas?.modulosPorTorre ?? null, p.modulosPropios ?? null]);
+  // Otra altura u otras piezas: ni la plataforma aceptada, ni el anclaje, ni la insistencia valen para lo nuevo.
   if (alturaAntes !== alturaDespues) {
     p.aceptaPlataforma = null;
+    p.aceptaAnclaje = null;
     p.insiste = false;
   }
   if (i.acepta_plataforma !== undefined) p.aceptaPlataforma = i.acepta_plataforma;
+  if (i.acepta_anclaje !== undefined) p.aceptaAnclaje = i.acepta_anclaje;
   if (i.insiste_en_lo_que_pidio !== undefined) p.insiste = i.insiste_en_lo_que_pidio;
   // La franja de la modalidad: en el depósito, la mañana es de 10 a 12 (franjaSegunModalidad).
   p.franja = franjaSegunModalidad(p.franja, p.retiraEnDeposito === true);
@@ -950,6 +965,13 @@ const NO_RESPONDE_DIRECCION =
 const QUE_DECIR_ALQUILER =
   "Contale en una o dos líneas lo que le armaste y por qué le sirve (con las mismas alturas de arriba) y decile que el presupuesto lo revisa el equipo y le llega por este mismo chat. No prometas minutos. Las condiciones (abajo) van completas en el presupuesto: no se las expliques ahora, salvo que pregunte algo puntual. Fuera de horario, aclarale cuándo le escribe una persona (está en el aviso). Sin montos ni porcentajes.";
 
+/**
+ * Sale solo (JS, 14/12): el presupuesto lo manda el servidor apenas sale esta respuesta, en dos
+ * mensajes (el precio y las condiciones). Tomás anuncia que se lo pasa; no lo revisa nadie antes.
+ */
+const QUE_DECIR_ALQUILER_SOLO =
+  "Contale en una o dos líneas lo que le armaste y por qué le sirve (con las mismas alturas de arriba) y decile que ahí le pasás el presupuesto: le llega ahora mismo, en este chat, justo después de tu mensaje. No digas que lo revisa el equipo. No digas montos ni porcentajes, y no expliques las condiciones: van completas en el presupuesto.";
+
 /** Provincia y no puede retirar en el depósito (fila 23): un no amable, sin derivar. */
 const QUE_HACER_FUERA_DE_CABA = MENSAJE_PROVINCIA;
 
@@ -958,7 +980,7 @@ function queHacerNoFacil(r: ResultadoAlquiler): string {
   const c = new Set(r.enContra.filter((m) => m.grupo === "trabajo").map((m) => m.codigo));
   if (c.has("gama_alta")) return QUE_HACER_GAMA_ALTA;
   if (c.has("fuera_de_caba") && c.size === 1) return QUE_HACER_FUERA_DE_CABA;
-  if (c.has("montaje") || c.has("anclar")) {
+  if (c.has("montaje") || c.has("anclar") || c.has("muy_alto")) {
     return "No es un alquiler simple: lleva montaje o anclaje. Juntá lo que falte (dirección, altura, para cuándo), mandale el resumen para que lo confirme y usá pedir_tecnico con el motivo trabajo_no_facil.";
   }
   if ([...c].every((x) => x === "palabras" || x === "bandera")) {
@@ -1114,9 +1136,15 @@ async function cotizarAlquiler(i: z.infer<typeof esquemaAlquiler>, { ficha, serv
     },
   });
   a.cotizacion = { numero, at: (servicios.ahora?.() ?? new Date()).toISOString(), ...entrega };
+  // Sale solo (JS, 14/12) si el cliente también es fácil: sin deuda vencida (revisada), sin la
+  // cuenta de los socios y sin nada que tenga que ver una persona. Si no, la tarjeta, como siempre.
+  const saleSolo = servicios.alquilerSaleSolo === true && r.facil;
   return {
-    contenido: json({ estado: "pendiente", presupuesto: `#${numero}`, detalle: paraTomas, que_decir: QUE_DECIR_ALQUILER, condiciones: condicionesAlquilerSimple(r.modalidad) }),
-    efecto: { estado: "espera_ok", motivo: `presupuesto de alquiler #${numero}` },
+    contenido: json({
+      estado: saleSolo ? "sale_ahora" : "pendiente", presupuesto: `#${numero}`, detalle: paraTomas,
+      que_decir: saleSolo ? QUE_DECIR_ALQUILER_SOLO : QUE_DECIR_ALQUILER, condiciones: condicionesAlquilerSimple(r.modalidad),
+    }),
+    efecto: { estado: "espera_ok", motivo: `presupuesto de alquiler #${numero}`, ...(saleSolo ? { saleSolo: numero } : {}) },
   };
 }
 
@@ -1564,13 +1592,13 @@ const HERRAMIENTAS: Def[] = [
   },
   {
     nombre: "cotizar_alquiler_simple",
-    descripcion: "Alquiler simple (andamio sin montaje que arma el cliente: módulos, baranda, tablones, ruedas o tornillones). Anota lo que te dijo (se suma en cada llamada: pasá sólo lo nuevo), busca el flete por la dirección (sólo Capital) o anota que lo retira en el depósito, y arma con las reglas del servidor el andamio que le sirve. Devuelve qué falta preguntar, qué tenés que confirmar con el cliente, «pendiente» (el presupuesto lo aprueba el equipo y lo manda el sistema) o «no es fácil» con qué hacer. Nunca devuelve montos.",
+    descripcion: "Alquiler simple (andamio sin montaje que arma el cliente: módulos, baranda, tablones, ruedas o tornillones). Anota lo que te dijo (se suma en cada llamada: pasá sólo lo nuevo), busca el flete por la dirección (sólo Capital) o anota que lo retira en el depósito, y arma con las reglas del servidor el andamio que le sirve. Devuelve qué falta preguntar, qué tenés que confirmar con el cliente, «sale_ahora» (el sistema le manda el presupuesto apenas sale tu respuesta), «pendiente» (lo aprueba el equipo y lo manda el sistema) o «no es fácil» con qué hacer. Nunca devuelve montos.",
     esquema: esquemaAlquiler,
     ejecutar: cotizarAlquiler as Def["ejecutar"],
   },
   {
     nombre: "preparar_pedido_simple",
-    descripcion: "Deja PENDIENTE un pedido de alquiler de material sin montaje para que una persona ponga el precio: lo que no entra en las reglas de cotizar_alquiler_simple (cuando te dice que lo cotiza un vendedor) o piezas sueltas que no son un andamio armado. El retiro en el depósito lo cotiza cotizar_alquiler_simple. Si el cliente no sabe qué piezas necesita, sabe_piezas en false: lo calcula el equipo.",
+    descripcion: "Deja PENDIENTE un pedido de alquiler de material sin montaje para que una persona ponga el precio: lo que no entra en las reglas de cotizar_alquiler_simple (cuando te dice que lo cotiza un vendedor), una cantidad razonable de piezas sueltas que no son un andamio armado (pocas piezas sueltas no se alquilan: ver el prompt) o una escalera. El retiro en el depósito y los módulos que suma a su propio andamio los cotiza cotizar_alquiler_simple. Si el cliente no sabe qué piezas necesita, sabe_piezas en false: lo calcula el equipo.",
     esquema: esquemaSimple,
     ejecutar: prepararPedidoSimple as Def["ejecutar"],
   },

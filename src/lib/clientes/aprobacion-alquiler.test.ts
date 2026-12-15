@@ -8,7 +8,7 @@ import { cotizarAlquilerSimple, pedidoVacio, type ContextoAlquiler, type Franja,
 import { lineasOrdenAlquilerSimple, PRODUCTO_MINIMO_OPERATIVO, PRODUCTO_RECARGO_FRANJA, type Flete } from "../odoo/alquiler-simple.ts";
 import {
   aplicarCorreccionAlquiler, bloqueosAlquiler, clienteParaRecalculo, CORRECCION_EN_BASE, cotizacionParaOdoo, datosDelPedido, entregaDelPresupuesto, fleteDeHoy,
-  franjaParaOdoo, leerPayloadAlquiler, notaInternaAlquiler, precioConTotal, recalcularAlquiler, textoPlataforma, validarCorreccionAlquiler,
+  franjaParaOdoo, leerPayloadAlquiler, notaInternaAlquiler, precioConTotal, recalcularAlquiler, sumarDias, textoPlataforma, validarCorreccionAlquiler,
   type ContextoRecalculo, type CorreccionAlquiler, type PayloadAlquiler,
 } from "./aprobacion-alquiler.ts";
 import { verificarRecalculo } from "./aprobacion.ts";
@@ -308,9 +308,15 @@ test("corregir los días: cambia la devolución y el mensaje, no el precio de 30
   assert.equal(r.pedido.dias, 10);
   assert.equal(r.total, antes.total, "el precio es siempre el de 30 días");
   assert.ok(r.mensaje?.includes("10 días"), r.mensaje ?? "");
-  // Más de 30 días lo cotiza un vendedor: el motor no lo deja salir.
+  // Más de 30 días (JS, 14/12): suma los días de más y Odoo lleva la renovación desde el día 30.
   const largo = recalc(p, { tipo: "dias", motivo: "Otro: obra larga", dias: 45 });
-  assert.ok(largo.bloqueos.length > 0, "más de 30 días no sale como alquiler simple");
+  assert.deepEqual(largo.bloqueos, []);
+  assert.equal(largo.total, antes.total! + Math.round((antes.precio!.base * 15) / 30));
+  assert.ok(largo.mensaje?.includes("45 días"), largo.mensaje ?? "");
+  const odoo = lineasOrdenAlquilerSimple(largo.cotizacion!);
+  assert.equal(odoo.neto, largo.total);
+  assert.equal(largo.cotizacion?.renovacion?.desde, sumarDias(largo.entrega!.fecha, 30));
+  assert.equal(largo.cotizacion?.fin, sumarDias(largo.entrega!.fecha, 45));
 });
 
 test("corregir cantidades y días juntos (en el lugar)", () => {

@@ -96,15 +96,34 @@ test("§4: la menor cantidad de módulos que llega", () => {
   for (const [altura, n] of casos) assert.equal(cotizar({ alturaTrabajo: altura }).armado?.modulosPorTorre, n, `${altura} m`);
 });
 
-test("§4 y §8: más de ~7,5 m hay que anclar y va a un vendedor", () => {
+test("JS, 14/12: más de ~7,5 m se cotiza anclada por el cliente, que lo confirma; más de 7 módulos, un vendedor", () => {
   const r = cotizar({ alturaTrabajo: 7.6 });
-  assert.equal(r.facil, false);
-  assert.deepEqual(enContra(r), ["anclar"]);
-  assert.match(r.enContra[0].texto, /sin anclar llega hasta ~7,55 m con 3 módulos/);
-  assert.equal(r.armado, null);
-  assert.equal(r.precio, null);
-  assert.deepEqual(enContra(cotizar({ alturaTrabajo: 9 })), ["anclar"]);
-  // Y si el cliente dice que hay que anclar, aunque la altura no lo pida.
+  assert.equal(r.facil, true);
+  assert.deepEqual(enContra(r), []);
+  assert.deepEqual([r.armado?.modulosPorTorre, r.armado?.peldano, r.armado?.anclada, r.armado?.altoTotal], [4, null, true, 4]);
+  assert.deepEqual(r.aConfirmar.map((c) => c.codigo), ["anclaje"]);
+  assert.match(r.aConfirmar[0].texto, /Con 4 módulos de alto, la torre tiene que ir anclada a una pared o a una estructura firme, y el anclaje lo hace él/);
+  assert.equal(r.listo, false, "sin la confirmación no sale");
+  assert.ok(r.precio, "el precio ya está (lo ve la tarjeta)");
+  assert.match(resumenParaTomas(r), /acepta_anclaje/);
+  sinPlata(resumenParaTomas(r));
+  // Lo confirma: sale.
+  const ok = cotizar({ alturaTrabajo: 7.6, aceptaAnclaje: true });
+  assert.equal(ok.listo, true);
+  assert.ok(ok.motivos.some((m) => m.codigo === "altura" && /anclada a la pared \(la ancla el cliente, lo confirmó\)/.test(m.texto)));
+  assert.match(mensajePresupuestoAlquiler(ok, LUNES, MANANA), /Con 4 módulos de alto, la torre tiene que ir anclada a una pared o a una estructura firme\. El anclaje lo hacés vos\./);
+  // No puede anclarla: un vendedor.
+  assert.deepEqual(enContra(cotizar({ alturaTrabajo: 7.6, aceptaAnclaje: false })), ["anclaje_rechazado"]);
+  // Hasta 3 módulos no se pregunta.
+  assert.ok(!cotizar({ alturaTrabajo: 7.5 }).aConfirmar.some((c) => c.codigo === "anclaje"));
+  assert.equal(cotizar({ alturaTrabajo: 7.5 }).armado?.anclada, false);
+  // 7 módulos llegan a ~14,75 m; más alto, un vendedor.
+  assert.equal(cotizar({ alturaTrabajo: 14.7, aceptaAnclaje: true }).armado?.modulosPorTorre, 7);
+  const alto = cotizar({ alturaTrabajo: 14.8 });
+  assert.deepEqual(enContra(alto), ["muy_alto"]);
+  assert.match(alto.enContra[0].texto, /con 7 módulos \(lo más alto del alquiler simple\) llega hasta ~14,75 m/);
+  assert.equal(alto.armado, null);
+  // Si pide que se lo anclemos nosotros, es montaje: un vendedor.
   assert.ok(enContra(cotizar({ alturaTrabajo: 4, anclar: true })).includes("anclar"));
 });
 
@@ -150,11 +169,18 @@ test("§4 y §8: un techo de más de 8 m es trabajar a más de ~7,5 m: hay que a
     assert.deepEqual([r.armado?.modulosPorTorre, r.armado?.alturaPlataforma, r.armado?.noLlega?.hasta], [3, 5.55, techo]);
     assert.deepEqual(r.aConfirmar.map((c) => c.codigo), ["plataforma"]);
   }
-  // Más de 8 m: anclar.
-  assert.deepEqual(enContra(cotizar({ lugar: "adentro", trabajoEnTecho: true, alturaTecho: 8.05 })), ["anclar"]);
-  assert.deepEqual(enContra(cotizar({ lugar: "adentro", trabajoEnTecho: true, alturaTecho: 9 })), ["anclar"]);
-  // Una pared de más de ~7,55 m, con o sin techo: anclar.
-  assert.deepEqual(enContra(cotizar({ lugar: "adentro", alturaTrabajo: 7.6, alturaTecho: 9 })), ["anclar"]);
+  // Más de 8 m (JS, 14/12): 4 módulos o más, anclada y confirmada. Con 8,05 m, el tablón en el
+  // peldaño de 0,40 del cuarto módulo (5,95 m) deja la cabeza adentro y llega.
+  const techo805 = cotizar({ lugar: "adentro", trabajoEnTecho: true, alturaTecho: 8.05 });
+  assert.deepEqual(enContra(techo805), []);
+  assert.deepEqual([techo805.armado?.modulosPorTorre, techo805.armado?.peldano, techo805.armado?.anclada], [4, 0.4, true]);
+  assert.deepEqual(techo805.aConfirmar.map((c) => c.codigo), ["anclaje", "plataforma"]);
+  assert.deepEqual(enContra(cotizar({ lugar: "adentro", trabajoEnTecho: true, alturaTecho: 15.2 })), []);
+  // Más de 15,20 m (lo que deja el séptimo módulo, como 8 m con 3): un vendedor.
+  assert.deepEqual(enContra(cotizar({ lugar: "adentro", trabajoEnTecho: true, alturaTecho: 15.25 })), ["muy_alto"]);
+  // Una pared de más de ~7,55 m con techo de 9: 4 módulos con el tablón en el peldaño (la cabeza entra).
+  const pared = cotizar({ lugar: "adentro", alturaTrabajo: 7.6, alturaTecho: 9 });
+  assert.deepEqual([pared.armado?.modulosPorTorre, pared.armado?.peldano, pared.armado?.anclada], [4, 1.2, true]);
 });
 
 // ── El peldaño (excepción, JS 12/11) ───────────────────────────────────────────────────
@@ -413,15 +439,34 @@ test("§5: si el material y el flete pasan el mínimo, no hay línea de mínimo"
   assert.deepEqual(r.entraSinPagarMas, []);
 });
 
-test("los días (JS, 13/11): sin días falta preguntarlos; más de 30 lo cotiza un vendedor", () => {
+test("los días (JS, 13/11 y 14/12): sin días falta preguntarlos; más de 30 se cotiza con los días de más", () => {
   assert.ok(faltan(cotizar({ alturaTrabajo: 5, dias: null })).includes("dias"));
   assert.equal(cotizar({ alturaTrabajo: 5, dias: null }).listo, false);
   const ok = cotizar({ alturaTrabajo: 5, dias: 30 });
   assert.equal(ok.listo, true);
   assert.equal(ok.dias, 30);
-  const largo = cotizar({ alturaTrabajo: 5, dias: 45 });
-  assert.deepEqual(enContra(largo), ["mas_de_30_dias"]);
-  assert.match(resumenParaTomas(largo), /lo necesita por más de 30 días/);
+  assert.deepEqual([ok.precio?.diasDeMas, ok.precio?.renovacion, ok.precio?.servicio], [0, 0, ok.precio?.base]);
+  assert.ok(!ok.precio?.lineas.some((l) => l.codigo === "renovacion"));
+  // 120 días (#1144, 14/12): el de 30 más 90 días de más, a la renovación por día (base ÷ 30).
+  const largo = cotizar({ alturaTrabajo: 5, dias: 120 });
+  assert.deepEqual(enContra(largo), []);
+  assert.equal(largo.listo, true);
+  const base = largo.precio!.base;
+  assert.equal(largo.precio?.diasDeMas, 90);
+  assert.equal(largo.precio?.renovacion, Math.round((base * 90) / 30));
+  assert.equal(largo.precio?.servicio, base * 4);
+  assert.equal(largo.precio?.total, base * 4);
+  const linea = largo.precio!.lineas.find((l) => l.codigo === "renovacion");
+  assert.equal(linea?.importe, base * 3);
+  assert.match(linea!.descripcion, /^Renovación: 90 días de más \(a \$ [\d.]+ por día\)$/);
+  const m = mensajePresupuestoAlquiler(largo, LUNES, MANANA);
+  assert.ok(m.includes(`El servicio por los 120 días que lo necesitás, con la entrega y el retiro, sale ${pesos(base * 4)} + IVA.`), m);
+  assert.ok(m.includes(`cada día de más es ${pesos(Math.round(base / 30))} + IVA`), "la renovación por día sigue siendo la de 30");
+  sinPlata(resumenParaTomas(largo));
+  // Con la franja de una hora, el recargo va sobre los 30 días (paga una entrega, no el alquiler).
+  const hora = cotizar({ alturaTrabajo: 5, dias: 60, franja: { tipo: "hora", desde: 10 } });
+  assert.equal(hora.precio?.recargoFranja, Math.round((hora.precio!.base * 20) / 100));
+  assert.equal(hora.precio?.total, hora.precio!.base * 2 + hora.precio!.recargoFranja);
 });
 
 test("§7 (JS, 13/11): aunque no llegue al mínimo, no se le ofrece otra torre ni un módulo más", () => {
@@ -521,10 +566,51 @@ test("lo que pide el cliente: si no llega, se cotiza lo que sirve y Tomás lo co
   assert.deepEqual(enContra(cotizar({ lugar: "adentro", trabajoEnTecho: true, alturaTecho: 2.4, piezas: { modulosPorTorre: 1 } })), ["techo_no_deja"]);
 });
 
-test("lo que pide el cliente: más de 3 módulos de alto hay que anclar", () => {
+test("lo que pide el cliente: más de 3 módulos de alto se confirma el anclaje; más de 7, un vendedor", () => {
   const r = cotizar({ alturaTrabajo: 5, piezas: { modulosPorTorre: 4 } });
-  assert.deepEqual(enContra(r), ["anclar"]);
-  assert.equal(r.enContra[0].texto, "Pide 4 módulos de alto: más de 3 hay que anclar");
+  assert.deepEqual(enContra(r), []);
+  assert.equal(r.armado?.modulosPorTorre, 4);
+  assert.deepEqual(r.aConfirmar.map((c) => c.codigo), ["anclaje"]);
+  const alto = cotizar({ alturaTrabajo: 5, piezas: { modulosPorTorre: 8 } });
+  assert.deepEqual(enContra(alto), ["muy_alto"]);
+  assert.equal(alto.enContra[0].texto, "Pide 8 módulos de alto: el alquiler simple llega hasta 7");
+});
+
+test("suma a su andamio (JS, 14/12, #1147): se cotiza lo nuestro, se aclara que no siempre son compatibles y el anclaje cuenta los suyos", () => {
+  // Juan: tiene 3 cuerpos y suma 4 nuestros con ruedas, para pintar hasta 12 m.
+  const juan = { sumaASuAndamio: true, alturaTrabajo: 12, lugar: null, piezas: { modulosPorTorre: 4, apoyo: "ruedas" as const, ancho: "estandar" as const, largo: "largo" as const } };
+  const sinPropios = cotizar(juan);
+  assert.deepEqual(faltan(sinPropios), ["propios"]);
+  assert.match(sinPropios.faltan[0].pregunta, /Cuántos módulos de alto tenés armados vos/);
+  const r = cotizar({ ...juan, modulosPropios: 3 });
+  assert.deepEqual(enContra(r), []);
+  assert.deepEqual(faltan(r), [], "no se pregunta el lugar ni hasta dónde trabaja: la altura la pone su andamio");
+  assert.deepEqual([r.armado?.modulosPorTorre, r.armado?.altoTotal, r.armado?.anclada, r.armado?.sumaASuAndamio, r.armado?.origen], [4, 7, true, true, "cliente"]);
+  assert.ok(!r.aConfirmar.some((c) => c.codigo === "piezas_no_sirven" || c.codigo === "plataforma"), "no se le recalcula la altura");
+  assert.deepEqual(r.aConfirmar.map((c) => c.codigo), ["anclaje"]);
+  assert.match(r.aConfirmar[0].texto, /Con 7 módulos de alto \(contando los suyos\)/);
+  assert.match(resumenParaTomas(r), /no siempre son compatibles con los de otras marcas/);
+  const ok = cotizar({ ...juan, modulosPropios: 3, aceptaAnclaje: true });
+  assert.equal(ok.listo, true);
+  const m = mensajePresupuestoAlquiler(ok, LUNES, MANANA);
+  assert.match(m, /para sumar a tu andamio\. Tené en cuenta que nuestros módulos no siempre son compatibles con andamios de otras marcas: revisá que encastren bien antes de armarlo\./);
+  assert.match(m, /Con 7 módulos de alto \(con los tuyos\), la torre tiene que ir anclada/);
+  assert.doesNotMatch(m, /La plataforma queda a/, "la altura de la plataforma la pone su andamio");
+  // La torre entera cuenta para el tope (revisión del 14/12): 20 suyos + 2 nuestros no sale; 5 + 2 sí.
+  const veinte = cotizar({ ...juan, piezas: { ...juan.piezas, modulosPorTorre: 2 }, modulosPropios: 20, aceptaAnclaje: true });
+  assert.deepEqual(enContra(veinte), ["muy_alto"]);
+  assert.equal(veinte.enContra[0].texto, "Con sus 20 módulos serían 22 de alto: el alquiler simple llega hasta 7");
+  assert.equal(veinte.listo, false);
+  assert.ok(!veinte.aConfirmar.some((c) => c.codigo === "anclaje"));
+  assert.equal(cotizar({ ...juan, piezas: { ...juan.piezas, modulosPorTorre: 2 }, modulosPropios: 5, aceptaAnclaje: true }).listo, true);
+  assert.deepEqual(enContra(cotizar({ ...juan, modulosPropios: 4, aceptaAnclaje: true })), ["muy_alto"], "4 + 4 = 8");
+  // Con 1 propio y 2 nuestros no hace falta anclar.
+  const bajo = cotizar({ ...juan, piezas: { ...juan.piezas, modulosPorTorre: 2 }, modulosPropios: 1 });
+  assert.equal(bajo.armado?.anclada, false);
+  assert.equal(bajo.listo, true);
+  // Sin decir cuántos suma: se le pregunta, con la medida de su andamio.
+  const sinPiezas = cotizar({ sumaASuAndamio: true, modulosPropios: 2, lugar: null, alturaTrabajo: null });
+  assert.deepEqual(faltan(sinPiezas), ["modulos"]);
 });
 
 // ── Lo que falta ───────────────────────────────────────────────────────────────────────
@@ -780,16 +866,16 @@ test("mensajePresupuestoAlquiler: sin precio, o con otra franja que la cotizada,
 const PROVINCIA = { tipo: "provincia" as const, lugar: "Olivos" };
 const DEP_MANANA: Franja = { tipo: "deposito_manana" };
 
-test("provincia (JS, 19/11): si igual lo ve un vendedor (anclar), no se le ofrece el depósito ni se le dice que no", () => {
-  // Dario, Ingeniero Allan: 7-8 m, hay que anclar.
-  const r = cotizar({ alturaTrabajo: 8 }, { flete: PROVINCIA });
-  assert.deepEqual(enContra(r), ["anclar"]);
+test("provincia (JS, 19/11): si igual lo ve un vendedor (muy alto), no se le ofrece el depósito ni se le dice que no", () => {
+  // Desde el 14/12, 7-8 m (Dario) se cotiza anclada; más de 7 módulos sigue yendo a un vendedor.
+  const r = cotizar({ alturaTrabajo: 15 }, { flete: PROVINCIA });
+  assert.deepEqual(enContra(r), ["muy_alto"]);
   assert.ok(!r.aConfirmar.some((c) => c.codigo === "deposito"));
   const t = resumenParaTomas(r);
   assert.match(t, /con armado vamos a provincia\. No le digas que no llegamos ni le ofrezcas el depósito/);
   sinPlata(t);
-  // Ya eligió el depósito y lo ve un vendedor (más de 30 días): no se contradice.
-  const dep = resumenParaTomas(cotizar({ alturaTrabajo: 5, retiraEnDeposito: true, dias: 60 }, { flete: PROVINCIA }));
+  // Ya eligió el depósito y lo ve un vendedor (pide que se lo anclemos): no se contradice.
+  const dep = resumenParaTomas(cotizar({ alturaTrabajo: 5, retiraEnDeposito: true, anclar: true }, { flete: PROVINCIA }));
   assert.doesNotMatch(dep, /ni le ofrezcas el depósito/);
   // Sin armado y con pocos módulos, sigue igual: se le ofrece el depósito.
   assert.deepEqual(cotizar({ alturaTrabajo: 5 }, { flete: PROVINCIA }).aConfirmar.map((c) => c.codigo), ["deposito"]);
@@ -807,9 +893,10 @@ test("insiste en lo que pidió (JS, 19/11): se cotiza aunque no llegue cómodo, 
   assert.equal(r.armado?.origen, "cliente");
   assert.ok(!r.aConfirmar.some((c) => c.codigo === "piezas_no_sirven" || c.codigo === "plataforma"));
   assert.ok(r.armado?.noLlega);
-  // Más de 3 módulos sin anclar, no: insistir no cambia la seguridad.
-  const alto = cotizar({ alturaTrabajo: 9, insiste: true, piezas: { ...pide.piezas, modulosPorTorre: 4 } });
-  assert.ok(enContra(alto).includes("anclar"));
+  // Más de 7 módulos, no; y más de 3, con el anclaje confirmado: insistir no cambia la seguridad.
+  const alto = cotizar({ alturaTrabajo: 9, insiste: true, piezas: { ...pide.piezas, modulosPorTorre: 8 } });
+  assert.ok(enContra(alto).includes("muy_alto"));
+  assert.ok(cotizar({ alturaTrabajo: 9, insiste: true, piezas: { ...pide.piezas, modulosPorTorre: 4 } }).aConfirmar.some((c) => c.codigo === "anclaje"));
 });
 
 test("fila 16: en provincia no hay flete: se le ofrece el depósito", () => {

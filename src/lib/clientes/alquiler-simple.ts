@@ -5,10 +5,14 @@
 //   · el andamio (§2): módulos de 1,80 m de 1,30 (estándar) o 0,90 (angosto), de 2,50 o 1,50
 //     (junior) de largo; baranda arriba, piso completo de tablones y ruedas o tornillones;
 //   · la altura (§4): plataforma + 2 m para trabajar, plataforma + 1,90 m de techo para la
-//     cabeza; hasta 3 módulos sin anclar; la plataforma arriba de un módulo o, como alternativa,
-//     un tablón en un peldaño de cualquier módulo (fila 19), que se cobra igual (fila 14);
+//     cabeza; hasta 3 módulos sin anclar y, desde el 14/12 (JS), hasta 7 de alto en total
+//     (contando los del cliente si suma a su andamio) anclada a la pared por el cliente, que lo confirma; la plataforma arriba de un módulo o, como alternativa, un
+//     tablón en un peldaño de cualquier módulo (fila 19), que se cobra igual (fila 14);
 //   · el precio (§5): un solo total por 30 días con el flete adentro, el mínimo operativo si no
 //     llega, el recargo de la franja de una hora sobre el total (fila 15) y la renovación por día;
+//     más de 30 días (JS, 14/12) se cotiza: el de 30 más los días de más, a la renovación por día;
+//   · sumar a su andamio (JS, 14/12): el cliente tiene andamio y le suma módulos nuestros; se
+//     cotiza lo nuestro y se le aclara que no siempre son compatibles con los de otras marcas;
 //   · la entrega (§6): nunca el mismo día, ni domingos ni feriados, sábados de 8 a 12; sólo en
 //     CABA (fila 16). O lo retira el cliente en el depósito (fila 17): sin flete, con el mínimo,
 //     de lunes a viernes de 10 a 12 o de 13 a 16;
@@ -117,6 +121,15 @@ export function parametrosAlquilerDesdeFilas(filas: FilaParametro[]): Parametros
  * Ya no está el margen de 50 cm de la cabeza al techo (`cabezaAlTecho`, del 12/11 a la mañana):
  * mandaba a un vendedor los cielorrasos en que la cabeza entraba pero la plataforma quedaba más
  * abajo. JS decidió que se cotizan y se le aclara al cliente (fila 19).
+ *
+ * - `maxModulosAnclado`: JS, 14/12: «que los cotice» (las torres de más de 3 módulos, que hay que
+ *   anclar), con el ejemplo de #1147 (3 módulos del cliente + 4 nuestros = 7 de alto). Se cotizan
+ *   anclándolas el cliente a una pared o estructura firme, y el cliente lo confirma antes del
+ *   presupuesto (aConfirmar «anclaje»). El tope es la torre ENTERA, con los módulos del cliente
+ *   si suma a su andamio: 7 de alto (la plataforma a 12,75 m, trabaja hasta ~14,75). DECISIÓN de
+ *   Claude, para que la vea JS: el 7 sale de ese ejemplo; más alto lo ve un vendedor. El techo
+ *   más alto se corre igual que con 3: el último módulo deja 2,45 m arriba de la plataforma (con
+ *   3, la plataforma a 5,55 y el techo hasta 8).
  */
 export const MEDIDAS = {
   base: 0.15,
@@ -125,6 +138,7 @@ export const MEDIDAS = {
   cabeza: 1.9,
   peldanos: [0.4, 0.8, 1.2],
   maxModulosSinAnclar: 3,
+  maxModulosAnclado: 7,
   hastaElTecho: 0.1,
   techoMaxSinAnclar: 8,
   /** Ancho de un tablón: la plataforma en un peldaño es de uno solo (§4). */
@@ -152,6 +166,9 @@ const HASTA_EL_TECHO = cm(MEDIDAS.hastaElTecho);
 const TECHO_MAX = cm(MEDIDAS.techoMaxSinAnclar);
 const PELDANOS = MEDIDAS.peldanos.map(cm);
 const MAX_SIN_ANCLAR = MEDIDAS.maxModulosSinAnclar;
+const MAX_ALTO = MEDIDAS.maxModulosAnclado;
+/** El techo más alto con MAX_ALTO módulos: lo mismo que deja `techoMaxSinAnclar` con 3 (2,45 m). */
+const TECHO_MAX_ANCLADO = TECHO_MAX + MODULO * (MAX_ALTO - MAX_SIN_ANCLAR);
 
 /** «3,95», «0,80», «5»: como en la propuesta. */
 export function metros(m: number): string {
@@ -169,9 +186,10 @@ export type CodigoPieza =
 
 /**
  * Las líneas de la orden: las piezas, el flete (el método de envío del barrio), el mínimo
- * operativo (la diferencia hasta el mínimo) y el recargo de la franja de una hora.
+ * operativo (la diferencia hasta el mínimo), el recargo de la franja de una hora y los días de
+ * más de 30 (la renovación, JS 14/12).
  */
-export type CodigoLinea = CodigoPieza | "flete" | "minimo_operativo" | "recargo_franja";
+export type CodigoLinea = CodigoPieza | "flete" | "minimo_operativo" | "recargo_franja" | "renovacion";
 
 /** La línea de la renovación en Odoo: «RENOVACIÓN ALQUILER SIMPLE (SIN MONTAJE)» (§5). */
 export const CODIGO_RENOVACION = "renovacion" as const;
@@ -301,8 +319,23 @@ export type PedidoAlquiler = {
   /** Lo que pide y no está en la §2 (puntales, caños, nudos, paso peatonal, escalera, ménsulas). */
   piezasFueraDeCatalogo: string[];
   montaje: boolean;
-  /** Dijo que hay que anclar el andamio. */
+  /** Pide que se lo anclemos nosotros (es montaje). Si lo ancla él, es `aceptaAnclaje`. */
   anclar: boolean;
+  /**
+   * JS, 14/12: con más de 3 módulos de alto (contando los suyos, si suma a su andamio) la torre
+   * va anclada a una pared o estructura firme, y el anclaje lo hace el cliente. true: confirmó que
+   * puede · false: no puede (lo ve un vendedor) · null/undefined: todavía no se le preguntó. La
+   * herramienta la borra si cambia la altura o lo que pidió.
+   */
+  aceptaAnclaje?: boolean | null;
+  /**
+   * JS, 14/12 (#1147, Juan: tiene 3 cuerpos y suma 4 nuestros): el cliente tiene andamio propio y
+   * le suma módulos nuestros. Se cotiza lo que pide (sin calcular la altura: la pone su andamio) y
+   * se le aclara que no siempre son compatibles con los de otras marcas.
+   */
+  sumaASuAndamio?: boolean;
+  /** Cuántos módulos de alto tiene él en esa torre (para saber si va anclada). */
+  modulosPropios?: number | null;
   /** Lo necesita sí o sí en el día. */
   paraHoy: boolean;
   /** La fecha de entrega pedida (YYYY-MM-DD). */
@@ -311,7 +344,8 @@ export type PedidoAlquiler = {
   /**
    * Por cuántos días lo necesita el cliente (JS, 13/11): el presupuesto dice esos días (nunca «30
    * días» ni «el mínimo») con el valor del servicio de 30 días, y en Odoo la devolución es la
-   * entrega + estos días. Pasados, cada día de más se cobra por día. Más de 30: lo cotiza un vendedor.
+   * entrega + estos días. Pasados, cada día de más se cobra por día. Más de 30 (JS, 14/12): el
+   * servicio de 30 más los días de más a la renovación por día (antes iba a un vendedor).
    */
   dias: number | null;
   /**
@@ -347,6 +381,7 @@ export function pedidoVacio(): PedidoAlquiler {
     lugar: null, alturaTrabajo: null, trabajoEnTecho: false, alturaTecho: null, espacioDeSobra: false, anchoLibre: null, largoLibre: null,
     largoACubrir: null, torres: null, piso: null, piezas: null, piezasFueraDeCatalogo: [], montaje: false, anclar: false, paraHoy: false,
     fecha: null, franja: null, dias: null, aceptaPlataforma: null, retiraEnDeposito: null, insiste: false,
+    aceptaAnclaje: null, sumaASuAndamio: false, modulosPropios: null,
   };
 }
 
@@ -543,7 +578,7 @@ type Nivel = { modulos: number; plataforma: number; peldano: number | null };
  * techo menos `hastaElTecho`: si la plataforma no llega a eso, se cotiza igual y se confirma.
  */
 type Objetivo = { llegar: number; techo: number | null; enTecho: boolean };
-type MotivoAltura = "anclar" | "techo_no_deja" | "no_llega" | "no_entra";
+type MotivoAltura = "muy_alto" | "techo_no_deja" | "no_llega" | "no_entra";
 /** `llega`: la plataforma + 2 m alcanza el objetivo. Si no, se cotiza igual y se confirma (fila 19). */
 type SolucionAltura = { ok: true; nivel: Nivel; llega: boolean } | { ok: false; motivo: MotivoAltura; nivel?: Nivel };
 
@@ -560,7 +595,8 @@ const masAlto = (niveles: Nivel[]): Nivel | null => niveles.reduce<Nivel | null>
 /**
  * La plataforma (JS, 12/11, fila 19: «en los peldaños se puede apoyar tablón como alternativa»).
  * Los niveles posibles son arriba de cada módulo y, como alternativa, un tablón en cualquier
- * peldaño de cualquier módulo, siempre con la base de 0,15 y hasta 3 módulos.
+ * peldaño de cualquier módulo, siempre con la base de 0,15 y hasta 7 módulos (más de 3, anclada:
+ * eso lo decide cotizarAlquilerSimple con lo que elige esta función, que prueba de menos a más).
  *
  *   · Trabajo en el techo: la plataforma más alta que deja entrar la cabeza (plataforma + 1,90 ≤
  *     techo). Si la más alta de arriba de un módulo ya llega al techo, va esa («si sirve igual»:
@@ -572,8 +608,8 @@ const masAlto = (niveles: Nivel[]): Nivel | null => niveles.reduce<Nivel | null>
  *     entrar la cabeza y `llega` en false: se cotiza y Tomás se lo aclara para que lo confirme
  *     (aConfirmar «plataforma»). Ya no va a un vendedor por el margen de 50 cm.
  *   · A un vendedor sólo va lo que no tiene ninguna plataforma posible (la cabeza no entra en
- *     ninguna: «techo_no_deja») o hay que anclar: trabajar a más de ~7,55 m, o un techo de más de
- *     `techoMaxSinAnclar` (8 m).
+ *     ninguna: «techo_no_deja») o es más alto que 7 módulos («muy_alto»): trabajar a más de
+ *     ~14,75 m, o un techo de más de 15,20 m. Hasta el 14/12 el corte era anclar: ~7,55 m o 8 m.
  *
  * Con `fijo` (lo que pidió el cliente) se prueba sólo esa cantidad de módulos. Si con eso no
  * llega y lo recomendado sí, o lo recomendado es una plataforma arriba más alta, es «no_llega»
@@ -581,9 +617,13 @@ const masAlto = (niveles: Nivel[]): Nivel | null => niveles.reduce<Nivel | null>
  * respeta lo que pidió: no se cambia el piso completo por un tablón que tampoco llega.
  */
 function resolverAltura(o: Objetivo, fijo: number | null): SolucionAltura {
-  if (fijo !== null && fijo > MAX_SIN_ANCLAR) return { ok: false, motivo: "anclar" };
-  if (o.enTecho ? o.techo !== null && o.techo > TECHO_MAX : o.llegar > arriba(MAX_SIN_ANCLAR).plataforma + ALCANCE) return { ok: false, motivo: "anclar" };
-  const cantidades = fijo !== null ? [fijo] : Array.from({ length: MAX_SIN_ANCLAR }, (_, i) => i + 1);
+  if (fijo !== null && fijo > MAX_ALTO) return { ok: false, motivo: "muy_alto" };
+  if (o.enTecho ? o.techo !== null && o.techo > TECHO_MAX_ANCLADO : o.llegar > arriba(MAX_ALTO).plataforma + ALCANCE) return { ok: false, motivo: "muy_alto" };
+  // Dentro de lo que se arma sin anclar (un techo de hasta 8 m, o trabajar hasta ~7,55 m), hasta 3
+  // módulos, como antes del 14/12: no se cambia una plataforma completa que se confirma por una
+  // torre anclada con un tablón en un peldaño. Más arriba, hasta 6, anclada.
+  const sinAnclar = o.enTecho ? o.techo === null || o.techo <= TECHO_MAX : o.llegar <= arriba(MAX_SIN_ANCLAR).plataforma + ALCANCE;
+  const cantidades = fijo !== null ? [fijo] : Array.from({ length: sinAnclar ? MAX_SIN_ANCLAR : MAX_ALTO }, (_, i) => i + 1);
   const niveles = cantidades.flatMap(nivelesDe);
   const conCabeza = niveles.filter((nv) => entra(nv, o));
   const alto = masAlto(conCabeza);
@@ -620,8 +660,10 @@ export function textoPeldano(peldano: number, modulos: number): string {
 // ── El resultado ───────────────────────────────────────────────────────────────────────
 
 export type CodigoMotivoAlquiler =
-  | "para_hoy" | "altura" | "anclar" | "techo_no_deja" | "plataforma_rechazada" | "espacio" | "espacio_ancho" | "espacio_largo"
-  | "flete" | "sin_flete" | "deposito" | "fuera_de_caba" | "piezas_fuera" | "montaje" | "tope_modulos" | "mas_de_30_dias"
+  | "para_hoy" | "altura" | "anclar" | "muy_alto" | "anclaje_rechazado" | "techo_no_deja" | "plataforma_rechazada" | "espacio" | "espacio_ancho" | "espacio_largo"
+  | "flete" | "sin_flete" | "deposito" | "fuera_de_caba" | "piezas_fuera" | "montaje" | "tope_modulos"
+  /** Ya no sale (JS, 14/12: más de 30 días se cotiza); queda por las cotizaciones guardadas antes. */
+  | "mas_de_30_dias"
   | "palabras" | "bandera" | "gama_alta" | "deuda" | "cuenta_socio";
 
 /**
@@ -630,16 +672,17 @@ export type CodigoMotivoAlquiler =
  */
 export type MotivoAlquiler = { codigo: CodigoMotivoAlquiler; ok: boolean; texto: string; grupo: "trabajo" | "cliente" };
 
-export type CodigoFaltante = "lugar" | "altura" | "techo" | "ancho" | "largo" | "piso" | "direccion" | "fecha" | "franja" | "dias";
+export type CodigoFaltante = "lugar" | "altura" | "techo" | "ancho" | "largo" | "piso" | "direccion" | "fecha" | "franja" | "dias" | "modulos" | "propios";
 /** Un dato que falta, con la pregunta para Tomás (sin montos). */
 export type DatoFaltante = { codigo: CodigoFaltante; pregunta: string };
 
 /**
  * plataforma: un tablón en un peldaño, o una plataforma que no llega cómodo al techo (fila 19) ·
  * deposito: la obra está en provincia y no se entrega: ¿lo retira en el depósito? (fila 16) ·
- * piezas_no_sirven: lo que pidió no le sirve · fecha: la fecha no se puede.
+ * piezas_no_sirven: lo que pidió no le sirve · fecha: la fecha no se puede · anclaje: más de 3
+ * módulos de alto va anclada y la ancla él (JS, 14/12).
  */
-export type CodigoConfirmacion = "plataforma" | "deposito" | "piezas_no_sirven" | "fecha";
+export type CodigoConfirmacion = "plataforma" | "deposito" | "piezas_no_sirven" | "fecha" | "anclaje";
 /** Algo que Tomás tiene que confirmar con el cliente antes de la tarjeta (sin montos). */
 export type Confirmacion = { codigo: CodigoConfirmacion; texto: string };
 
@@ -669,6 +712,15 @@ export type Armado = {
    */
   noLlega: { hasta: number; enTecho: boolean } | null;
   tablonesPorTorre: number;
+  /**
+   * JS, 14/12: más de 3 módulos de alto (con los suyos, si suma a su andamio): va anclada a una
+   * pared o estructura firme y la ancla el cliente. Opcional: las cotizaciones de antes no lo tienen.
+   */
+  anclada?: boolean;
+  /** Los módulos de alto de la torre, con los del cliente si suma a su andamio. */
+  altoTotal?: number;
+  /** Suma estos módulos a su andamio (JS, 14/12): no siempre son compatibles. */
+  sumaASuAndamio?: boolean;
   /** La baranda se cobra siempre; si el cliente no la quiere, no se lleva (fila 8). */
   barandaSeLleva: boolean;
   /** Para la orden, ya sumadas todas las torres. */
@@ -689,9 +741,17 @@ export type PrecioAlquiler = {
   minimoOperativo: number;
   /** El servicio de 30 días con la entrega y el retiro (o retirando en el depósito): material + flete + mínimo. */
   base: number;
+  /**
+   * JS, 14/12: los días que pide de más de 30, a la renovación por día (montoRenovacion de
+   * `base`). 0 hasta 30 días. Opcionales: las cotizaciones de antes no los tienen (0).
+   */
+  diasDeMas?: number;
+  renovacion?: number;
+  /** El servicio por los días que pidió: base + renovación. Sin el recargo (opcional: base). */
+  servicio?: number;
   /** El recargo de la franja de una hora, sobre `base` (fila 15). 0 si no hay. */
   recargoFranja: number;
-  /** Lo que paga: base + recargo. */
+  /** Lo que paga: base + renovación + recargo. */
   total: number;
   /** El porcentaje con el que se calculó el recargo (de Parámetros), para el texto. */
   recargoFranjaPct: number;
@@ -758,6 +818,16 @@ const TEXTO_BANDERA: Partial<Record<BanderaIA, string>> = {
   persona: "La IA marcó: pide hablar con una persona",
 };
 
+/**
+ * Las palabras de alerta del alquiler en estos textos (sin repetir), en palabras para el equipo.
+ * Para lo que escribió el cliente mientras Tomás contestaba: con algo de esto, el presupuesto no
+ * sale solo (JS, 14/12; revisión del mismo día).
+ */
+export function alertasDelAlquiler(textos: string[]): string[] {
+  const alertas = textos.flatMap(escanearPalabras).filter((a) => ALERTAS_ALQUILER.includes(a.codigo));
+  return [...new Set(alertas.map((a) => `${a.texto} («${a.palabra}»)`))];
+}
+
 /** Las palabras de alerta, la gama alta, la deuda y la cuenta de los socios, para la tarjeta. */
 export function motivosDelCliente(c: ClienteAlquiler): MotivoAlquiler[] {
   const motivos: MotivoAlquiler[] = [];
@@ -795,6 +865,13 @@ const PREGUNTA: Record<CodigoFaltante, string> = {
   fecha: "¿Para cuándo lo necesitan?",
   franja: "¿Te queda mejor de 8 a 12 o de 13 a 16?",
   dias: "¿Por cuántos días lo necesitan?",
+  modulos: "¿Cuántos módulos nuestros le querés sumar a tu andamio, y con ruedas o tornillones?",
+  propios: "¿Cuántos módulos de alto tenés armados vos en esa torre?",
+};
+/** Si suma a su andamio, el ancho y el largo son los de su andamio, no el espacio libre. */
+const PREGUNTA_SUMA: Partial<Record<CodigoFaltante, string>> = {
+  ancho: "¿Tu andamio es de 1,30 o de 0,90 de ancho?",
+  largo: "¿Y es de 2,50 o de 1,50 de largo?",
 };
 /** En el depósito no hace falta la dirección y las franjas son otras (fila 17). */
 const PREGUNTA_DEPOSITO: Partial<Record<CodigoFaltante, string>> = {
@@ -815,9 +892,13 @@ export function cotizarAlquilerSimple(pedido: PedidoAlquiler, ctx: ContextoAlqui
   // Lo retira en el depósito (fila 17). Los pedidos guardados antes no tienen el campo: envío.
   const deposito = pedido.retiraEnDeposito === true;
   const modalidad: Modalidad = deposito ? "deposito" : "envio";
+  // Suma módulos nuestros a su andamio (JS, 14/12): la medida la pone su andamio.
+  const suma = pedido.sumaASuAndamio === true;
   const trabajo = (codigo: CodigoMotivoAlquiler, ok: boolean, texto: string) => motivos.push({ codigo, ok, texto, grupo: "trabajo" });
   const falta = (codigo: CodigoFaltante) => {
-    if (!faltan.some((f) => f.codigo === codigo)) faltan.push({ codigo, pregunta: (deposito ? PREGUNTA_DEPOSITO[codigo] : undefined) ?? PREGUNTA[codigo] });
+    if (!faltan.some((f) => f.codigo === codigo)) {
+      faltan.push({ codigo, pregunta: (deposito ? PREGUNTA_DEPOSITO[codigo] : undefined) ?? (suma ? PREGUNTA_SUMA[codigo] : undefined) ?? PREGUNTA[codigo] });
+    }
   };
 
   // Lo que pidió el cliente, si es válido (una cantidad de módulos entera y positiva).
@@ -838,21 +919,31 @@ export function cotizarAlquilerSimple(pedido: PedidoAlquiler, ctx: ContextoAlqui
   const trabajoAlto = positivo(pedido.alturaTrabajo) ? cm(pedido.alturaTrabajo) : null;
   // Si tiene que llegar hasta el techo (o a 10 cm), es trabajar en el techo.
   const enTecho = pedido.trabajoEnTecho || (techo !== null && trabajoAlto !== null && trabajoAlto >= techo - HASTA_EL_TECHO);
-  if (pedido.lugar === null && techo === null && !enTecho) falta("lugar");
-  if ((pedido.lugar === "adentro" || enTecho) && techo === null) falta("techo");
+  // Si suma a su andamio, la altura la pone su andamio: no se pregunta el lugar, el techo ni hasta
+  // dónde trabaja; sí cuántos suma y cuántos tiene él.
+  const propios = suma && typeof pedido.modulosPropios === "number" && Number.isInteger(pedido.modulosPropios) && pedido.modulosPropios >= 0 ? pedido.modulosPropios : null;
+  if (suma) {
+    if (!pedidas) falta("modulos");
+    if (propios === null) falta("propios");
+  } else {
+    if (pedido.lugar === null && techo === null && !enTecho) falta("lugar");
+    if ((pedido.lugar === "adentro" || enTecho) && techo === null) falta("techo");
+  }
   // Si ya sabe qué piezas quiere (Eric, 18/11), la altura no se le pide: se arma lo que pidió,
-  // revisando sólo que la cabeza entre (con el techo, si es adentro) y que no haya que anclar.
+  // revisando sólo que la cabeza entre (con el techo, si es adentro) y que no pase de 6 módulos.
   const soloPiezas = pedidas !== null && !enTecho && trabajoAlto === null;
-  if (!enTecho && trabajoAlto === null && !pedidas) falta("altura");
+  if (!suma && !enTecho && trabajoAlto === null && !pedidas) falta("altura");
 
   let altura: SolucionAltura | null = null;
   let recomendada: SolucionAltura | null = null;
   const objetivo: Objetivo | null =
+    // Suma a su andamio: lo que pidió, tal cual (la cabeza y la altura las pone su andamio).
+    suma ? (pedidas ? { llegar: arriba(Math.min(pedidas.modulosPorTorre, MAX_ALTO)).plataforma + ALCANCE, techo: null, enTecho: false } : null)
     // En el techo: que la plataforma + 2 m quede a 10 cm del techo o menos (si no, se confirma).
-    enTecho && techo !== null ? { llegar: techo - HASTA_EL_TECHO, techo, enTecho: true }
+    : enTecho && techo !== null ? { llegar: techo - HASTA_EL_TECHO, techo, enTecho: true }
     : !enTecho && trabajoAlto !== null && !(pedido.lugar === "adentro" && techo === null) ? { llegar: trabajoAlto, techo, enTecho: false }
     : soloPiezas && pedido.lugar !== null && !(pedido.lugar === "adentro" && techo === null)
-      ? { llegar: arriba(Math.min(pedidas.modulosPorTorre, MAX_SIN_ANCLAR)).plataforma + ALCANCE, techo, enTecho: false }
+      ? { llegar: arriba(Math.min(pedidas.modulosPorTorre, MAX_ALTO)).plataforma + ALCANCE, techo, enTecho: false }
     : null;
   if (objetivo) {
     recomendada = resolverAltura(objetivo, null);
@@ -869,10 +960,10 @@ export function cotizarAlquilerSimple(pedido: PedidoAlquiler, ctx: ContextoAlqui
     // Insiste (JS, 19/11): lo que pidió, aunque no llegue cómodo (también si lo recomendado tampoco
     // sirve). Lo que no llega ya se lo dijo: no se le vuelve a preguntar; el peldaño, sí.
     altura = { ok: true, nivel: altura.nivel, llega: false };
-  } else if (pedidas && altura && !altura.ok && altura.motivo !== "anclar" && recomendada && !recomendada.ok) {
-    // Ni lo que pidió ni lo recomendado: manda el motivo de las reglas (anclar o el techo).
+  } else if (pedidas && altura && !altura.ok && altura.motivo !== "muy_alto" && recomendada && !recomendada.ok) {
+    // Ni lo que pidió ni lo recomendado: manda el motivo de las reglas (muy alto o el techo).
     altura = recomendada;
-  } else if (pedidas && altura && !altura.ok && altura.motivo !== "anclar" && recomendada?.ok) {
+  } else if (pedidas && altura && !altura.ok && altura.motivo !== "muy_alto" && recomendada?.ok) {
     const n = pedidas.modulosPorTorre;
     const r = recomendada.nivel;
     const nv = altura.nivel ?? arriba(n);
@@ -887,12 +978,12 @@ export function cotizarAlquilerSimple(pedido: PedidoAlquiler, ctx: ContextoAlqui
     origen = "recomendado";
   }
 
-  if (pedido.anclar) trabajo("anclar", false, "Dice que hay que anclar el andamio");
+  if (pedido.anclar) trabajo("anclar", false, "Pide que se lo anclemos nosotros (es montaje)");
   if (altura && !altura.ok) {
-    if (altura.motivo === "anclar") {
-      trabajo("anclar", false, pedidas && pedidas.modulosPorTorre > MAX_SIN_ANCLAR
-        ? `Pide ${pedidas.modulosPorTorre} módulos de alto: más de ${MAX_SIN_ANCLAR} hay que anclar`
-        : `Tiene que llegar ${aObjetivo}: sin anclar llega hasta ~${metros((arriba(MAX_SIN_ANCLAR).plataforma + ALCANCE) / 100)} m con ${MAX_SIN_ANCLAR} módulos`);
+    if (altura.motivo === "muy_alto") {
+      trabajo("muy_alto", false, pedidas && pedidas.modulosPorTorre > MAX_ALTO
+        ? `Pide ${pedidas.modulosPorTorre} módulos de alto: el alquiler simple llega hasta ${MAX_ALTO}`
+        : `Tiene que llegar ${aObjetivo}: con ${MAX_ALTO} módulos (lo más alto del alquiler simple) llega hasta ~${metros((arriba(MAX_ALTO).plataforma + ALCANCE) / 100)} m`);
     } else {
       // Ninguna plataforma posible: la cabeza no entra en ninguna (un techo de menos de 2,45 m).
       // Si entra en alguna pero ninguna llega, no es esto: se cotiza la más alta y se confirma.
@@ -900,15 +991,37 @@ export function cotizarAlquilerSimple(pedido: PedidoAlquiler, ctx: ContextoAlqui
     }
   }
   const nivel = altura?.ok ? altura.nivel : null;
+  // Más de 3 módulos de alto, contando los suyos si suma a su andamio (JS, 14/12): va anclada a
+  // una pared o estructura firme y la ancla él. Se le confirma antes del presupuesto.
+  const altoTotal = nivel ? nivel.modulos + (propios ?? 0) : null;
+  const anclada = altoTotal !== null && altoTotal > MAX_SIN_ANCLAR;
+  // El tope es la torre entera, con los suyos (revisión del 14/12: 20 suyos + 2 nuestros salía solo).
+  const demasiadoAlta = suma && altoTotal !== null && altoTotal > MAX_ALTO;
+  if (demasiadoAlta) {
+    trabajo("muy_alto", false, `Con sus ${propios} módulos serían ${altoTotal} de alto: el alquiler simple llega hasta ${MAX_ALTO}`);
+  }
   // Lo que no alcanza cómodo: el techo, o la altura de trabajo (fila 19 y revisión del 12/11).
   const noLlega: Armado["noLlega"] = altura?.ok && !altura.llega && objetivo
     ? { hasta: (objetivo.enTecho ? (techo as number) : objetivo.llegar) / 100, enTecho: objetivo.enTecho }
     : null;
   if (nivel) {
-    if (pedido.aceptaPlataforma === false && (nivel.peldano !== null || noLlega)) {
+    if (demasiadoAlta) {
+      // Ya va a un vendedor (arriba): ni la altura ni el anclaje.
+    } else if (pedido.aceptaPlataforma === false && (nivel.peldano !== null || noLlega)) {
       trabajo("plataforma_rechazada", false, `No le sirve la plataforma que se puede armar (a ${metros(nivel.plataforma / 100)} m, ${nivelTxt(nivel)})`);
+    } else if (anclada && pedido.aceptaAnclaje === false) {
+      trabajo("anclaje_rechazado", false, `No puede anclar la torre (${altoTotal} módulos de alto${suma ? ", con los suyos" : ""}): hay que anclarla desde 4`);
     } else if (!pedido.anclar) {
-      trabajo("altura", true, `Llega a ~${metros((nivel.plataforma + ALCANCE) / 100)} m con ${modulosTxt(nivel.modulos)}${nivel.peldano !== null ? ` (plataforma en ${textoPeldano(nivel.peldano / 100, nivel.modulos)})` : ""}, sin anclar`);
+      const conAnclaje = anclada ? `, anclada a la pared (la ancla el cliente${pedido.aceptaAnclaje === true ? ", lo confirmó" : ""})` : ", sin anclar";
+      trabajo("altura", true, suma
+        ? `Suma ${modulosTxt(nivel.modulos)} a ${propios === null ? "su andamio" : `sus ${modulosTxt(propios)}`}${conAnclaje}`
+        : `Llega a ~${metros((nivel.plataforma + ALCANCE) / 100)} m con ${modulosTxt(nivel.modulos)}${nivel.peldano !== null ? ` (plataforma en ${textoPeldano(nivel.peldano / 100, nivel.modulos)})` : ""}${conAnclaje}`);
+    }
+    if (anclada && !demasiadoAlta && pedido.aceptaAnclaje !== true && pedido.aceptaAnclaje !== false && !pedido.anclar) {
+      aConfirmar.push({
+        codigo: "anclaje",
+        texto: `Con ${altoTotal} módulos de alto${suma ? " (contando los suyos)" : ""}, la torre tiene que ir anclada a una pared o a una estructura firme, y el anclaje lo hace él. Aclaráselo y preguntale si la puede anclar (acepta_anclaje).`,
+      });
     }
     // El peldaño (un tablón) o una plataforma que no llega cómodo: se confirma (fila 19).
     if ((nivel.peldano !== null || noLlega) && pedido.aceptaPlataforma === null && !(pedido.insiste && origen === "cliente" && nivel.peldano === null)) {
@@ -990,6 +1103,9 @@ export function cotizarAlquilerSimple(pedido: PedidoAlquiler, ctx: ContextoAlqui
       cabezaHasta: (nivel.plataforma + CABEZA) / 100,
       noLlega,
       tablonesPorTorre,
+      anclada,
+      altoTotal: altoTotal ?? modulosPorTorre,
+      sumaASuAndamio: suma,
       barandaSeLleva,
       piezas: [
         { codigo: codigoModulo(ancho, largo), cantidad: modulosPorTorre * torres },
@@ -1044,13 +1160,10 @@ export function cotizarAlquilerSimple(pedido: PedidoAlquiler, ctx: ContextoAlqui
   // La franja se pregunta cuando ya hay día (JS, 24/11: a Marcelo le preguntó la franja antes que la fecha).
   if (!franja && !paraHoy && pedido.fecha) falta("franja");
 
-  // ── Los días (JS, 13/11): se respeta lo que pide el cliente; más de 30, un vendedor ──
+  // ── Los días (JS, 13/11): se respeta lo que pide el cliente. Más de 30 (JS, 14/12): se cotiza,
+  // el servicio de 30 más los días de más a la renovación por día (calcularPrecio). ──
   const dias = typeof pedido.dias === "number" && pedido.dias > 0 ? Math.round(pedido.dias) : null;
-  if (!dias) {
-    if (!paraHoy) falta("dias");
-  } else if (dias > DIAS_PRECIO) {
-    trabajo("mas_de_30_dias", false, `Lo necesita por ${dias} días (más de ${DIAS_PRECIO}): lo cotiza un vendedor`);
-  }
+  if (!dias && !paraHoy) falta("dias");
 
   // ── El cliente ──
   if (ctx.cliente) motivos.push(...motivosDelCliente(ctx.cliente));
@@ -1074,8 +1187,8 @@ export function cotizarAlquilerSimple(pedido: PedidoAlquiler, ctx: ContextoAlqui
 
   // ── El precio ──
   const precio = !armado ? null
-    : deposito ? calcularPrecio(armado, null, franja, p)
-    : flete?.tipo === "lista" ? calcularPrecio(armado, flete, franja, p)
+    : deposito ? calcularPrecio(armado, null, franja, p, dias)
+    : flete?.tipo === "lista" ? calcularPrecio(armado, flete, franja, p, dias)
     : null;
   // JS, 13/11: no se le ofrece otra torre ni un módulo más para llegar al mínimo. Queda vacío (el
   // tipo sigue, por las cotizaciones guardadas antes); sugerenciasMinimo ya no se usa.
@@ -1117,8 +1230,12 @@ export function cotizarAlquilerSimple(pedido: PedidoAlquiler, ctx: ContextoAlqui
  *
  * `flete` null: retira en el depósito (fila 17). No hay línea de flete, pero el mínimo operativo
  * se cobra igual (todo material + mínimo) y no hay recargo de franja (no aplica en el depósito).
+ *
+ * `dias` (JS, 14/12): con más de 30, los días de más van en una línea propia, la renovación
+ * (montoRenovacion de la base, como se cobra hoy una renovación: S02761, S02872). El recargo de
+ * la franja no se multiplica: paga una entrega, no el alquiler.
  */
-export function calcularPrecio(armado: Armado, flete: { barrio: string; monto: number } | null, franja: Franja | null, p: ParametrosAlquiler): PrecioAlquiler {
+export function calcularPrecio(armado: Armado, flete: { barrio: string; monto: number } | null, franja: Franja | null, p: ParametrosAlquiler, dias: number | null = null): PrecioAlquiler {
   const unitario = (c: CodigoPieza) => (c === "ruedas_juego" ? p.ruedasJuego : c === "tornillones_juego" ? p.tornillonesJuego : p.precioPieza);
   const lineas: LineaAlquiler[] = armado.piezas
     .filter((x) => x.cantidad > 0)
@@ -1129,12 +1246,38 @@ export function calcularPrecio(armado: Armado, flete: { barrio: string; monto: n
   const minimoOperativo = Math.max(0, p.minimoOperativo - material - montoFlete);
   if (minimoOperativo > 0) lineas.push({ codigo: "minimo_operativo", descripcion: "Mínimo operativo", cantidad: 1, precioUnitario: minimoOperativo, importe: minimoOperativo });
   const base = material + montoFlete + minimoOperativo;
+  const { diasDeMas, renovacion } = diasDeMasDe(base, dias);
+  if (renovacion > 0) lineas.push(lineaDiasDeMas(base, diasDeMas, renovacion));
   const recargoFranja = flete && franja?.tipo === "hora" ? Math.round((base * p.recargoFranjaPct) / 100) : 0;
   if (recargoFranja > 0) {
     lineas.push({ codigo: "recargo_franja", descripcion: `Recargo por franja de una hora (${textoFranja(franja as Franja)}, ${p.recargoFranjaPct} %)`, cantidad: 1, precioUnitario: recargoFranja, importe: recargoFranja });
   }
-  return { lineas, material, flete: montoFlete, minimoOperativo, base, recargoFranja, recargoFranjaPct: recargoFranja > 0 ? p.recargoFranjaPct : 0, total: base + recargoFranja, porDia: Math.round(base / 30) };
+  const servicio = base + renovacion;
+  return {
+    lineas, material, flete: montoFlete, minimoOperativo, base, diasDeMas, renovacion, servicio, recargoFranja,
+    recargoFranjaPct: recargoFranja > 0 ? p.recargoFranjaPct : 0, total: servicio + recargoFranja, porDia: Math.round(base / 30),
+  };
 }
+
+/** Los días de más de 30 y su monto (la renovación por día de `base`). 0 y 0 hasta 30 días. */
+export function diasDeMasDe(base: number, dias: number | null | undefined): { diasDeMas: number; renovacion: number } {
+  const diasDeMas = typeof dias === "number" && Number.isFinite(dias) && dias > DIAS_PRECIO ? Math.round(dias) - DIAS_PRECIO : 0;
+  return { diasDeMas, renovacion: diasDeMas > 0 ? montoRenovacion(base, diasDeMas) : 0 };
+}
+
+/** La línea de los días de más («Renovación: 90 días de más, a $ 16.667 por día»). */
+export function lineaDiasDeMas(base: number, diasDeMas: number, renovacion: number): LineaAlquiler {
+  return {
+    codigo: "renovacion",
+    descripcion: `Renovación: ${diasDeMas} ${diasDeMas === 1 ? "día" : "días"} de más (a ${pesos(Math.round(base / 30))} por día)`,
+    cantidad: 1,
+    precioUnitario: renovacion,
+    importe: renovacion,
+  };
+}
+
+/** El servicio por los días que pidió (base + días de más). Las cotizaciones de antes no lo tienen: base. */
+export const servicioDe = (pr: PrecioAlquiler): number => pr.servicio ?? pr.base;
 
 /**
  * La renovación (más de 30 días, o vencido sin aviso): el servicio con el flete ÷ 30 por día
@@ -1149,7 +1292,9 @@ export function montoRenovacion(base: number, dias: number): number {
 /** Por qué no es fácil, en palabras que Tomás puede usar. Sólo los del grupo «trabajo». */
 const POR_QUE_NO: Partial<Record<CodigoMotivoAlquiler, string>> = {
   para_hoy: "lo necesita para hoy y la entrega es desde el día siguiente",
-  anclar: "hay que anclar el andamio",
+  anclar: "pide que se lo anclemos nosotros (eso es montaje)",
+  muy_alto: `es más alto que ${MEDIDAS.maxModulosAnclado} módulos (lo más alto que se alquila sin montaje)`,
+  anclaje_rechazado: "con esa altura va anclada a la pared y no la puede anclar",
   techo_no_deja: "con ese techo, ninguna plataforma deja trabajar con la cabeza adentro y llegar a donde tiene que trabajar, ni con un tablón en un peldaño",
   plataforma_rechazada: "no le sirve la plataforma que se puede armar",
   espacio_ancho: "el espacio es más angosto que el andamio angosto",
@@ -1210,6 +1355,12 @@ export function resumenParaTomas(r: ResultadoAlquiler): string {
       l.push(`La plataforma va como alternativa en ${textoPeldano(a.peldano, a.modulosPorTorre)} de la escalera del bastidor, a ${metros(a.alturaPlataforma)} m del piso. Es de un solo tablón de 30 cm (aclaráselo), la cabeza llega a ${metros(a.cabezaHasta)} m y trabaja cómodo hasta ~${metros(a.llegaHasta)} m.${alTecho} El servicio es el mismo que con la plataforma arriba. Si no le sirve, pasa a un vendedor.`);
     }
     l.push("La baranda va siempre incluida: si no la quiere, no se lleva, pero el servicio es el mismo. No la negocies.");
+    if (a.sumaASuAndamio) {
+      l.push("Los suma a su andamio: aclarale que nuestros módulos no siempre son compatibles con los de otras marcas, que revise que encastren bien antes de armar. El presupuesto también lo dice.");
+    }
+    if (a.anclada) {
+      l.push(`Con ${a.altoTotal ?? a.modulosPorTorre} módulos de alto va anclada a una pared o a una estructura firme, y el anclaje lo hace él. El presupuesto también lo dice.`);
+    }
     for (const x of a.ajustes) l.push(x);
   }
   if (r.flete?.tipo === "provincia" && r.modalidad !== "deposito" && enContra.length && !enContra.some((m) => m.codigo === "fuera_de_caba")) {
@@ -1220,14 +1371,16 @@ export function resumenParaTomas(r: ResultadoAlquiler): string {
   }
   for (const c of r.aConfirmar) {
     // La plataforma ya está explicada arriba, con el armado: acá sólo lo que tiene que hacer.
-    l.push(c.codigo === "plataforma" && a ? "Preguntale si le sirve esa plataforma y anotá lo que conteste (acepta_plataforma)." : c.texto);
+    l.push(c.codigo === "plataforma" && a ? "Preguntale si le sirve esa plataforma y anotá lo que conteste (acepta_plataforma)."
+      : c.codigo === "anclaje" && a ? "Preguntale si la puede anclar a una pared o estructura firme (el anclaje lo hace él) y anotá lo que conteste (acepta_anclaje). Si no puede, lo ve un vendedor."
+      : c.texto);
   }
 
   // JS, 13/11: del mínimo del servicio no se le habla al cliente ni se le ofrecen torres o módulos de más.
   if (r.franja?.tipo === "hora") {
     l.push(`Pidió una franja de una hora (${textoFranja(r.franja)}): tiene un recargo por los costos operativos. Cuánto es lo dice el presupuesto, vos no lo digas.`);
   }
-  if (r.listo) l.push("Está todo: el presupuesto lo aprueba el equipo y le llega por este chat. Sin montos.");
+  if (r.listo) l.push("Está todo para el presupuesto. Sin montos.");
   return l.join("\n");
 }
 
@@ -1295,13 +1448,20 @@ export function mensajePresupuestoAlquiler(r: ResultadoAlquiler, fecha: string, 
   const llega = a.peldano === null
     ? `La plataforma queda a ${metros(a.alturaPlataforma)} m y llegás a trabajar cómodo hasta unos ${metros(a.llegaHasta)} m.${alTecho}`
     : `La plataforma va en un peldaño de la escalera, a ${metros(a.alturaPlataforma)} m: es de un solo tablón, de 30 cm, y llegás a trabajar cómodo hasta unos ${metros(a.llegaHasta)} m.${alTecho}`;
-  l.push(`Te paso el presupuesto: ${describirArmadoCliente(a)}. ${llega}`);
+  // Suma a su andamio (JS, 14/12): la altura la pone su andamio; lo que importa es que encastren.
+  l.push(a.sumaASuAndamio
+    ? `Te paso el presupuesto: ${describirArmadoCliente(a)}, para sumar a tu andamio. Tené en cuenta que nuestros módulos no siempre son compatibles con andamios de otras marcas: revisá que encastren bien antes de armarlo.`
+    : `Te paso el presupuesto: ${describirArmadoCliente(a)}. ${llega}`);
+  if (a.anclada) {
+    l.push(`Con ${a.altoTotal ?? a.modulosPorTorre} módulos de alto${a.sumaASuAndamio ? " (con los tuyos)" : ""}, la torre tiene que ir anclada a una pared o a una estructura firme. El anclaje lo hacés vos.`);
+  }
   // JS, 13/11: los días que pidió el cliente, con el valor del servicio de 30 días; nunca «30
-  // días» ni «el mínimo», ni lo que le entraría sin pagar más.
+  // días» ni «el mínimo», ni lo que le entraría sin pagar más. Más de 30 (JS, 14/12): el de 30
+  // más los días de más, en un solo número.
   const porLosDias = !r.dias ? "completo" : r.dias === 1 ? "por el día que lo necesitás" : `por los ${r.dias} días que lo necesitás`;
   l.push(deposito
-    ? `El servicio ${porLosDias}, retirándolo vos en nuestro depósito de ${DEPOSITO.direccion}, sale ${pesos(pr.base)} + IVA.`
-    : `El servicio ${porLosDias}, con la entrega y el retiro, sale ${pesos(pr.base)} + IVA.`);
+    ? `El servicio ${porLosDias}, retirándolo vos en nuestro depósito de ${DEPOSITO.direccion}, sale ${pesos(servicioDe(pr))} + IVA.`
+    : `El servicio ${porLosDias}, con la entrega y el retiro, sale ${pesos(servicioDe(pr))} + IVA.`);
   if (pr.recargoFranja > 0) {
     l.push(`Como pediste la entrega ${textoFranja(franja)}, se suma un recargo del ${String(pr.recargoFranjaPct).replace(".", ",")} % por los costos operativos de la franja de una hora (${pesos(pr.recargoFranja)} + IVA). En total, ${pesos(pr.total)} + IVA.`);
   }

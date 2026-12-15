@@ -545,9 +545,14 @@ export type CotizacionParaOdoo = {
   recargoFranjaPct: number;
   /** AAAA-MM-DD: el día de la entrega. */
   entrega: string;
-  /** AAAA-MM-DD: el fin del período (la entrega + 30 días, §5). */
+  /** AAAA-MM-DD: el fin del período (la entrega + los días que pidió). */
   fin: string;
   franja: Franja;
+  /**
+   * Más de 30 días (JS, 14/12): los días de más, como una renovación (lineaRenovacion) desde
+   * `desde` (la entrega + 30) hasta `fin`. Las piezas van por los primeros 30 días.
+   */
+  renovacion?: { monto: number; desde: string } | null;
 };
 
 export type LineaOdooAlquiler = {
@@ -654,7 +659,13 @@ export function lineasOrdenAlquilerSimple(
   const deposito = c.flete === null;
   if (deposito && c.recargoFranja > 0) throw new Error("En el depósito no hay recargo de franja.");
 
-  const periodo = `del ${fechaHoraAr(c.entrega, c.franja.desde)} al ${fechaHoraAr(c.fin, c.franja.desde)}`;
+  const renovacion = c.renovacion && c.renovacion.monto > 0 ? c.renovacion : null;
+  if (renovacion && (!FECHA.test(renovacion.desde) || renovacion.desde <= c.entrega || renovacion.desde >= c.fin)) {
+    throw new Error("La renovación tiene que empezar después de la entrega y antes del fin.");
+  }
+  // Con días de más, las piezas van por los primeros 30 y la renovación por el resto (S02761).
+  const finPiezas = renovacion ? renovacion.desde : c.fin;
+  const periodo = `del ${fechaHoraAr(c.entrega, c.franja.desde)} al ${fechaHoraAr(finPiezas, c.franja.desde)}`;
   const avisos: string[] = [];
   const hay = (codigo: CodigoPieza) => c.piezas.some((p) => p.codigo === codigo);
 
@@ -711,6 +722,9 @@ export function lineasOrdenAlquilerSimple(
       esFlete: false,
       secuencia: secuencia++,
     });
+  }
+  if (renovacion) {
+    lineas.push(lineaRenovacion({ monto: renovacion.monto, inicio: renovacion.desde, finNuevo: c.fin, hora: c.franja.desde, secuencia: secuencia++ }));
   }
   const horarioEntrega = horarioEntregaOdoo(c.franja);
   if (c.recargoFranja > 0) {

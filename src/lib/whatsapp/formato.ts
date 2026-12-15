@@ -30,7 +30,9 @@ function linea(l: string): string {
 export function aWhatsapp(md: string): string {
   const salida: string[] = [];
   let enCodigo = false;
-  for (const l of md.replace(/\r\n/g, "\n").split("\n")) {
+  // Un «<br>» suelto del modelo es un salto de línea (a dos clientes de Tomás les llegó tal cual,
+  // 01 y 02/12; en la simulación del 14/12 volvió a salir).
+  for (const l of md.replace(/\r\n/g, "\n").replace(/<br\s*\/?>/gi, "\n").split("\n")) {
     if (/^\s*```/.test(l)) {
       enCodigo = !enCodigo;
       salida.push(l.trim());

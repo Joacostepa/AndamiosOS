@@ -40,6 +40,7 @@ const TEXTO_MOTIVO: Record<MotivoPerdida, string> = { precio: "el precio", tiemp
 /** Los motivos de pérdida de Odoo que usa motivoPerdidaOdoo (crm.lost.reason). */
 const NOMBRE_MOTIVO_ODOO: Record<number, string> = { 8: "Timing – llegamos tarde", 11: "Ganó la competencia", 12: "El precio no cerró", 13: "Obra no se ejecutó / postergada", 14: "Resolvió sin andamios / cambió alcance" };
 import { mandarNotaDeVoz, mandarTexto } from "./envio";
+import { mandarAlquilerSolo } from "./aprobar";
 import { audioSaludo } from "./voz";
 import { anotarEvento, BUCKET } from "./webhook";
 import { nombresDe, ultimoEntrante } from "./bandeja";
@@ -264,7 +265,7 @@ export function repoSofia(db: SupabaseClient, cliente?: Anthropic): RepoSofia {
     async guardarFicha(id, ficha) {
       await db.from("cli_conversaciones").update({ ficha, updated_at: ahora() }).eq("id", id);
     },
-    async cambiarEstado(id, estado, motivo, desde) {
+    async cambiarEstado(id, estado, motivo, desde, o) {
       const { data, error } = await db
         .from("cli_conversaciones")
         .update({ estado, motivo: motivo.slice(0, 200), updated_at: ahora() })
@@ -273,7 +274,7 @@ export function repoSofia(db: SupabaseClient, cliente?: Anthropic): RepoSofia {
         .select("id");
       if (error) falla("No se pudo cambiar el estado de la charla", error);
       const cambio = !!data?.length;
-      if (cambio) await avisarPush(db, { tipo: "necesita", conversacionId: id, texto: `${estado === "espera_ok" ? "Espera tu OK" : "Tomás la pasó a una persona"}: ${motivo}` });
+      if (cambio && !o?.sinAviso) await avisarPush(db, { tipo: "necesita", conversacionId: id, texto: `${estado === "espera_ok" ? "Espera tu OK" : "Tomás la pasó a una persona"}: ${motivo}` });
       return cambio;
     },
     async sumarCosto(id, usd) {
@@ -288,12 +289,13 @@ export function repoSofia(db: SupabaseClient, cliente?: Anthropic): RepoSofia {
     async pendientes(id) {
       const { data } = await db
         .from("cli_aprobaciones")
-        .select("numero, tipo, carril, estado")
+        .select("numero, tipo, carril, estado, decidido_por")
         .eq("conversacion_id", id)
         .in("tipo", ["precio", "tecnico"])
         .order("created_at");
-      return ((data ?? []) as { numero: number; carril: string | null; estado: string }[]).map(
-        (p) => `${NOMBRE_PENDIENTE[p.carril ?? ""] ?? "pedido"} #${p.numero}: ${ESTADO_PENDIENTE[p.estado] ?? p.estado}`,
+      return ((data ?? []) as { numero: number; carril: string | null; estado: string; decidido_por: string | null }[]).map(
+        // Aprobado sin persona: el alquiler que salió solo (JS, 14/12). No lo aprobó «el equipo».
+        (p) => `${NOMBRE_PENDIENTE[p.carril ?? ""] ?? "pedido"} #${p.numero}: ${p.estado === "aprobada" && !p.decidido_por ? "se envió" : ESTADO_PENDIENTE[p.estado] ?? p.estado}`,
       );
     },
     async registrarBloqueo(id, texto, motivo, hallazgos) {
@@ -340,6 +342,8 @@ export function repoSofia(db: SupabaseClient, cliente?: Anthropic): RepoSofia {
       const wamid = numero ? await ultimoEntrante(db, id) : null;
       if (wamid && numero) await marcarLeido(wamid, numero, true).catch(() => {});
     },
+    // El alquiler simple que sale solo (JS, 14/12): los mismos pasos que «Aprobar», sin persona.
+    mandarAlquilerSolo: (id, numero) => mandarAlquilerSolo(db, id, numero),
   };
 }
 

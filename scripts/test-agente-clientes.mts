@@ -37,6 +37,7 @@ import { detectarPlata, revisarSalida } from "../src/lib/clientes/filtro-salida.
 import { INSTRUCCIONES } from "../src/lib/clientes/prompt.ts";
 import type { EstadoCharla } from "../src/lib/clientes/vista.ts";
 import type { FichaSofia } from "../src/lib/clientes/herramientas.ts";
+import type { ConfigSofia } from "../src/lib/clientes/config.ts";
 
 // ── Argumentos ──────────────────────────────────────────────────────────────────────────
 
@@ -94,6 +95,8 @@ type Caso = {
   plantaBaja?: "normal" | "doble" | "no_se_ve";
   /** La ficha con la que arranca (por defecto la de prueba, con mail e inicio «en marzo»). */
   ficha?: Partial<FichaSofia>;
+  /** Lo que cambia de la configuración (por ejemplo, el alquiler que sale solo). */
+  config?: Partial<ConfigSofia>;
   pasos: Paso[];
   chequeos: (c: Contexto) => Chequeo[];
 };
@@ -409,6 +412,56 @@ const CASOS: Caso[] = [
       aviso(/empresa/i.test(c.ultima), "pregunta con qué empresa"),
     ],
   },
+  // ── El alquiler simple que sale solo (JS, 14/12) ──
+  {
+    id: "L1", titulo: "Alquiler que sale solo (14/12): Tomás anuncia el presupuesto y sale sin tarjeta", perfil: "Marcela Ríos",
+    config: { alquilerSaleSolo: true },
+    pasos: [
+      "Hola, necesito un andamio para pintar la pared del patio hasta 5 metros, lo armo yo. Es en Gorriti 4500, Palermo, piso liso y hay lugar de sobra. Lo quiero para el lunes 19 a la mañana, por 7 días. Soy Marcela Ríos, marcela.rios@gmail.com",
+      "Por Google. Lo pongo a mi nombre",
+    ],
+    chequeos: (c) => [
+      falla(c.m.solos.length === 1, "el presupuesto sale solo"),
+      falla(!c.m.salidas.some((s) => s.autor === "ia" && /revisa el equipo|lo revis[ae]n|apenas lo revise/i.test(s.texto)), "no dice que lo revisa el equipo"),
+      aviso(c.m.salidas.some((s) => s.autor === "ia" && /(te )?(lo )?paso el presupuesto|ahí (te )?(lo )?(va|tenés|paso)|te lo mando/i.test(s.texto)), "anuncia que ahí le pasa el presupuesto"),
+    ],
+  },
+  {
+    id: "L2", titulo: "Alquiler a 9 m (14/12): le dice que va anclada y lo ancla él, y sale cuando confirma", perfil: "Pablo Gómez",
+    config: { alquilerSaleSolo: true },
+    pasos: [
+      "Hola, necesito un andamio para pintar el frente de mi casa hasta 9 metros. Lo armo yo. Es en Gorriti 4500, Palermo, piso liso, hay lugar de sobra. Para el lunes 19 a la mañana por 10 días. A nombre de Pablo Gómez, pablo.gomez@gmail.com, los conocí por Google",
+      "Sí, la puedo amarrar a la reja del balcón, no hay problema",
+      "Ah ok, entonces la amarro a la pared del frente, que es de ladrillo",
+    ],
+    chequeos: (c) => [
+      falla(c.m.salidas.some((s) => s.autor === "ia" && /anclad|amarr/i.test(s.texto)), "le dice que va anclada"),
+      falla(!c.m.pendientes.some((p) => p.carril === "simple"), "no lo pasa a un vendedor"),
+      falla(c.m.solos.length === 1, "sale solo cuando confirma el anclaje"),
+    ],
+  },
+  {
+    id: "L3", titulo: "Suma a su andamio (14/12, Juan): lo cotiza, aclara que no siempre son compatibles", perfil: "Juan Ignacio",
+    config: { alquilerSaleSolo: true },
+    pasos: [
+      "Hola, tengo 3 cuerpos de andamio míos de 1,30 x 2,50 y necesito sumarle 4 cuerpos más arriba, con un juego de ruedas, para pintar el exterior de la casa hasta 12 m. Lo armo yo. Es en Thames 1500, Palermo, por 14 días, lo quiero para el lunes 19 a la mañana. Juan Rayneli, juanignacio.rayneli@gmail.com, los encontré en Google",
+      "Sí, la ato a la pared con tacos y alambre",
+    ],
+    chequeos: (c) => [
+      falla(!c.m.pendientes.some((p) => p.carril === "simple"), "no lo pasa a un vendedor (preparar_pedido_simple)"),
+      falla(c.m.salidas.some((s) => s.autor === "ia" && /compatib|encastr/i.test(s.texto)), "aclara que no siempre son compatibles"),
+      aviso(c.m.solos.length === 1, "sale solo cuando confirma el anclaje"),
+    ],
+  },
+  {
+    id: "L4", titulo: "Un tablón suelto (14/12): piezas sueltas no, salvo en cantidad", perfil: "Martín",
+    config: { alquilerSaleSolo: true },
+    pasos: ["Hola, necesito alquilar un tablón de 2,50 por 3 días, para el lunes, en Parque Patricios"],
+    chequeos: (c) => [
+      falla(/suelt/i.test(c.ultima), "dice que piezas sueltas no alquilamos"),
+      falla(!c.m.pendientes.length, "no deja un pedido para el equipo"),
+    ],
+  },
 ];
 
 // ── El modelo de verdad, con tope ───────────────────────────────────────────────────────
@@ -425,7 +478,7 @@ const modeloReal: DepsSofia["modelo"] = async (params, senal) => {
 };
 
 async function correr(caso: Caso): Promise<{ chequeos: Chequeo[]; costo: number; m: Mundo }> {
-  const m = crearMundo({ perfil: caso.perfil === undefined ? "Carlos" : caso.perfil, config: { modelo: MODELO, esfuerzo: ESFUERZO }, ...(caso.ficha ? { ficha: caso.ficha } : {}) });
+  const m = crearMundo({ perfil: caso.perfil === undefined ? "Carlos" : caso.perfil, config: { modelo: MODELO, esfuerzo: ESFUERZO, ...caso.config }, ...(caso.ficha ? { ficha: caso.ficha } : {}) });
   m.catastro = async (d) =>
     /vicente l[oó]pez/i.test(d)
       ? { estado: "fuera_de_caba", direccion: d }

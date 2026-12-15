@@ -829,6 +829,79 @@ test("alquiler simple: Tomás junta los datos, el servidor arma el andamio y que
   assert.equal(detectarPlata(aviso).bloquea, false);
 });
 
+// ── El alquiler que sale solo (JS, 14/12: «que no haga falta aprobación») ─────────────────
+
+const PIDE_ALQUILER = "Hola, necesito un andamio para pintar una pared del patio hasta 5 metros. Lo armo yo. Es en Gorriti 4500, Palermo, piso liso y hay lugar de sobra. Lo quiero para mañana a la mañana, por 7 días. Soy Marcela Ríos.";
+const ARMA_ALQUILER = respuestaHerramientas(
+  ["anotar_ficha", { nombre: "Marcela Ríos", tarea: "pintar una pared del patio", tipo_cliente: "particular", sin_mail: true }],
+  ["cotizar_alquiler_simple", { lugar: "afuera", altura_trabajo_m: 5, espacio_de_sobra: true, piso: "liso", direccion: "Gorriti 4500 2", fecha: "2026-10-16", franja: "manana", dias: 7 }],
+);
+
+test("alquiler que sale solo: después de la respuesta de Tomás sale el presupuesto, sin tarjeta, y la charla sigue con Tomás", async () => {
+  const m = crearMundo({ config: { alquilerSaleSolo: true } });
+  m.escribe(PIDE_ALQUILER);
+  const dijo = "Te armé una torre de 2 módulos con baranda: trabajás cómoda hasta unos 5,75 m. Ahí te paso el presupuesto.";
+  await atenderCharla(m.deps(guion(ARMA_ALQUILER, respuestaTexto(dijo))), m.charla.id);
+  const p = m.pendientes[0];
+  assert.equal(p.carril, "alquiler");
+  assert.deepEqual(m.solos, [p.numero]);
+  // Primero Tomás, después el presupuesto (lo manda el sistema).
+  const i = m.salidas.findIndex((x) => x.texto === dijo);
+  assert.ok(i >= 0);
+  assert.deepEqual(m.salidas.slice(i + 1).map((x) => x.autor), ["sistema", "sistema"]);
+  assert.equal(m.charla.estado, "bot");
+  assert.deepEqual(m.avisosPush, [], "no avisa «Espera tu OK» de algo que sale solo");
+  // Tomás supo que sale ahora (y sin plata).
+  const res = resultadosDeHerramientas(m).find((t) => t.includes("sale_ahora"));
+  assert.ok(res, "la herramienta le dice que sale ahora");
+  assert.match(res!, /ahí le pasás el presupuesto/);
+  assert.equal(detectarPlata(res!).bloquea, false);
+});
+
+test("alquiler que sale solo: con deuda vencida (o sin poder revisarla) queda la tarjeta, como siempre", async () => {
+  for (const deuda of [true, null]) {
+    const m = crearMundo({ config: { alquilerSaleSolo: true } });
+    m.deudaVencida = deuda;
+    m.escribe(PIDE_ALQUILER);
+    await atenderCharla(m.deps(guion(ARMA_ALQUILER, respuestaTexto("El presupuesto lo revisa el equipo y te llega por acá."))), m.charla.id);
+    assert.deepEqual(m.solos, [], `deuda ${deuda}`);
+    assert.equal(m.charla.estado, "espera_ok");
+    assert.equal(m.avisosPush.length, 1, "la tarjeta avisa como siempre");
+    assert.ok(resultadosDeHerramientas(m).some((t) => t.includes('"estado":"pendiente"')), "Tomás no sabe por qué: le llega «pendiente»");
+  }
+});
+
+test("alquiler que sale solo: si no se puede mandar, queda la tarjeta con el motivo; si el filtro frena a Tomás, no sale", async () => {
+  const m = crearMundo({ config: { alquilerSaleSolo: true } });
+  m.soloFalla = "Odoo no contestó";
+  m.escribe(PIDE_ALQUILER);
+  await atenderCharla(m.deps(guion(ARMA_ALQUILER, respuestaTexto("Ahí te paso el presupuesto."))), m.charla.id);
+  assert.equal(m.charla.estado, "espera_ok");
+  assert.ok(m.eventos.some((e) => /no salió solo \(Odoo no contestó\): queda la tarjeta/.test(e)), m.eventos.join("\n"));
+  assert.equal(m.avisosPush.length, 1, "como no salió, avisa «Espera tu OK» una vez");
+  assert.match(m.avisosPush[0], /^presupuesto de alquiler #\d+$/);
+
+  // Mientras Tomás contestaba, el cliente pidió un descuento: no sale solo (lo ve una persona).
+  const d = crearMundo({ config: { alquilerSaleSolo: true } });
+  d.escribe(PIDE_ALQUILER);
+  const base = guion(ARMA_ALQUILER, respuestaTexto("Ahí te paso el presupuesto."));
+  let llamadas = 0;
+  await atenderCharla(d.deps(async (params, senal) => {
+    if (++llamadas === 2) d.escribe("Che, me hacés un descuento si pago en efectivo?");
+    return base(params, senal);
+  }), d.charla.id);
+  assert.deepEqual(d.solos, []);
+  assert.ok(d.eventos.some((e) => /no salió solo \(mientras Tomás contestaba, el cliente escribió algo que tiene que ver una persona: .*descuento/.test(e)), d.eventos.join("\n"));
+  assert.equal(d.charla.estado, "espera_ok");
+
+  // Lo que escribió Tomás no pasó el filtro: no sale el presupuesto detrás de un mensaje que no salió.
+  const b = crearMundo({ config: { alquilerSaleSolo: true } });
+  b.escribe(PIDE_ALQUILER);
+  await atenderCharla(b.deps(guion(ARMA_ALQUILER, respuestaTexto("Te sale $ 500.000 + IVA, ahí te lo paso."))), b.charla.id);
+  assert.equal(b.bloqueos.length, 1);
+  assert.deepEqual(b.solos, []);
+});
+
 test("documentos: si acepta en este turno, se revisan las fotos de la tanda y las que mandó desde el presupuesto", async () => {
   const m = crearMundo({
     ficha: {

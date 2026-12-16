@@ -1,12 +1,43 @@
-# Handoff — Gestoría de permisos de andamio (actualizado 2026-12-14)
+# Handoff — Gestoría de permisos de andamio (actualizado 2026-12-16)
 
 Para retomar en una sesión nueva. El diseño completo y todo lo aprendido está en
 `docs/permisos/modulo.md`; esto es el estado, **lo que falta para que el circuito
 quede 100 % automático** y el orden para seguir.
 
 Para arrancar: "Leé docs/permisos/handoff.md y docs/permisos/modulo.md y
-seguimos con lo que falta". **Empezar por § "14/12 a la noche — hecho", § "14/12 — en la Mac mini", § "14/12 — mudar el robot", § "14/12", § "10/11", § "03/11", § "02/11", § "22/10", § "20/10", § "17/10", § "15/10 a la noche", § "15/10", § "14/10", § "Rediseño implementado", después § "09/10 a la noche", § "09/10", § "06/10", § "02/10" y § "Estado al 26/09", seguir con
+seguimos con lo que falta". **Empezar por § "16/12 — TAD exige el certificado firmado", § "14/12 a la noche — hecho", § "14/12 — en la Mac mini", § "14/12 — mudar el robot", § "14/12", § "10/11", § "03/11", § "02/11", § "22/10", § "20/10", § "17/10", § "15/10 a la noche", § "15/10", § "14/10", § "Rediseño implementado", después § "09/10 a la noche", § "09/10", § "06/10", § "02/10" y § "Estado al 26/09", seguir con
 § "17/09 — primera encomienda cerrada sola", § "Noche 16/09" y § "Estado 16/09 19:00".**
+
+---
+
+## 16/12 — TAD exige el certificado de la encomienda firmado (las 6 presentadas)
+
+Los 6 certificados llegaron solos el 15/12 entre 12:41 y 12:56 y las 6 presentaciones de las 19:00
+frenaron en el casillero 4: "El Archivo no se encuentra firmado, por lo tanto no es compatible con
+este Tipo de Documento". El certificado del CPAU viene con firma digital (Autoridad Certificante de
+Firma Digital) y el robot la aplanaba, como a todo PDF firmado menos el aviso de obra. Aplanado entró
+el 27/11 (tarea 138): TAD empezó a exigir la firma en algún momento entre esa fecha y el 15/12, sin
+cambiar la versión que muestra (BACK 2.1.6-RC, FRONT 2.1.7-HOTFIX).
+
+- **`0727d9d`:** `FIRMA_QUE_QUEDA` en `robot/tad-presentar.mjs` = aviso de obra + `encomienda_cpau`:
+  esos dos se suben con su firma; el resto se sigue aplanando. Ojo si algún día el casillero de la
+  encomienda lleva más de un archivo: unirlos en un PDF borra la firma.
+- Robot reinstalado. Con OK de JS se presentaron **de mañana** (fuera del horario de 19 a 7) con
+  «Empezar de cero» + «Presentar ya», primero Las Heras sola y después las otras 5. Las 6 entraron
+  sin un reintento, 08:08–08:44:
+
+| Ficha | Expediente |
+| --- | --- |
+| Las Heras 2044 (S03111) | EX-2026-56166303 |
+| Libertador 4880 (S03161) | EX-2026-56166937 |
+| Frías 228 (S03041) | EX-2026-56168125 |
+| Av. Congreso 2530 a 2534 (S03186) | EX-2026-56169129 |
+| Pasco 450 (S03159) | EX-2026-56170143 |
+| Billinghurst 286 (S03214) | EX-2026-56171225 |
+
+- **Quedaron en TAD 6 borradores** del 15/12 (13975955, 13976008, 13976037, 13976059, 13976107,
+  13976482), con 3 IF sueltos cada uno (nota, seguro, informe). Descartados en la app: están en
+  «Para limpiar en TAD».
 
 ---
 

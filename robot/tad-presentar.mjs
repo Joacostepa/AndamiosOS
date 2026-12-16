@@ -205,6 +205,9 @@ export async function comprimirSiPesa(archivo) {
   return { antes, despues: mejor.tamano, usado: true, calidad: mejor.calidad };
 }
 
+/** Documentos que se suben con su firma digital (ver prepararAdjuntos). */
+const FIRMA_QUE_QUEDA = new Set(["aviso_obra", "encomienda_cpau"]);
+
 /** Baja del bucket los archivos de cada casillero. Uno va tal cual; varios se unen en un PDF. */
 async function prepararAdjuntos(db, payload, tareaId, log = () => {}) {
   const dir = path.join(TMP, String(tareaId));
@@ -224,8 +227,12 @@ async function prepararAdjuntos(db, payload, tareaId, log = () => {}) {
         writeFileSync(tmp, bytes);
         if (await sinProteccion(tmp)) bytes = new Uint8Array(readFileSync(tmp));
         // Con firma digital se aplana ANTES de subir: el rechazo de TAD deja el borrador sin cargar sus
-        // documentos al volver a abrirlo (12989045, 15/09). El aviso de obra no: TAD lo acepta firmado.
-        if (f.clave !== "aviso_obra" && /\/ByteRange\b/.test(Buffer.from(bytes).toString("latin1"))) {
+        // documentos al volver a abrirlo (12989045, 15/09). Dos van firmados tal cual:
+        //   - el aviso de obra: TAD lo acepta firmado;
+        //   - el certificado de la encomienda del CPAU: TAD lo EXIGE firmado. Aplanado entró el 27/11
+        //     y el 15/12 TAD rechazó los 6 con "El Archivo no se encuentra firmado, por lo tanto no
+        //     es compatible con este Tipo de Documento" (el certificado del CPAU trae una firma).
+        if (!FIRMA_QUE_QUEDA.has(f.clave) && /\/ByteRange\b/.test(Buffer.from(bytes).toString("latin1"))) {
           bytes = new Uint8Array(readFileSync(await sinFirmaDigital(tmp)));
         }
       }

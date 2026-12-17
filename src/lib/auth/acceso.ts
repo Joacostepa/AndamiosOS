@@ -43,6 +43,8 @@ type DefModulo = {
    * (retiros, dividendos, política): ver docs/direccion/diseno.md §10.1.
    */
   exigeExplicito?: boolean;
+  /** Una línea debajo del nombre en la pantalla de usuarios: qué es, cuando el nombre no alcanza. */
+  ayuda?: string;
 };
 
 // El orden es el del menú, y es el que usa la pantalla de usuarios para agrupar.
@@ -62,8 +64,16 @@ const DEFINICION = [
     soloLectura: true,
     exigeExplicito: true,
   },
-  { id: "clientes", titulo: "Clientes", grupo: "Comercial", rutas: ["/clientes"] },
-  { id: "asistente-comercial", titulo: "Asistente comercial", grupo: "Comercial", rutas: ["/comercial/asistente"] },
+  // Comercial, en el orden y con los nombres del menú desde el rediseño (JS, 10/12 y 17/12).
+  // La bandeja del número de WhatsApp de clientes (docs/sofia/crm-propuesta.md §7 y §12):
+  // "ver" = lee las charlas; "editar" = contesta, toma y cierra.
+  {
+    id: "clientes-whatsapp",
+    titulo: "Bandeja",
+    grupo: "Comercial",
+    rutas: ["/comercial/clientes"],
+    ayuda: "Las charlas del WhatsApp de clientes con Tomás. Ver: las lee; editar: contesta, toma y archiva.",
+  },
   // El cotizador rápido (docs/asistente-comercial/cotizador-rapido.md): «Presupuestos» en el menú
   // desde el rediseño de Comercial (etapa 5, decisión 10), con la lista única de presupuestos. Lo
   // abre también todo el que atiende la bandeja (JS, 10/12, decisión 11): «Cotizar con estos
@@ -76,12 +86,23 @@ const DEFINICION = [
     grupo: "Comercial",
     rutas: ["/comercial/presupuestos", "/comercial/asistente/cotizar"],
     heredaDe: ["asistente-comercial", "clientes-whatsapp"],
+    ayuda: "El cotizador y la lista de presupuestos. También lo abre quien tiene la Bandeja o el Asistente, con el mismo nivel.",
   },
-  // La bandeja del número de WhatsApp de clientes (docs/sofia/crm-propuesta.md §7 y §12,
-  // decisión 16: al principio entra sólo JS). "ver" = lee las charlas; "editar" = contesta,
-  // toma y cierra.
-  { id: "clientes-whatsapp", titulo: "WhatsApp de clientes", grupo: "Comercial", rutas: ["/comercial/clientes"] },
-  { id: "parametros-cotizacion", titulo: "Parámetros de cotización", grupo: "Comercial", rutas: ["/comercial/parametros"] },
+  { id: "clientes", titulo: "Clientes", grupo: "Comercial", rutas: ["/clientes"], ayuda: "La lista de clientes de Odoo, sólo para consultar." },
+  {
+    id: "parametros-cotizacion",
+    titulo: "Parámetros",
+    grupo: "Comercial",
+    rutas: ["/comercial/parametros"],
+    ayuda: "Precios y reglas del cotizador y de Tomás.",
+  },
+  {
+    id: "asistente-comercial",
+    titulo: "Asistente",
+    grupo: "Comercial",
+    rutas: ["/comercial/asistente"],
+    ayuda: "El chat del asistente comercial: arma presupuestos y consulta Odoo.",
+  },
   { id: "obras", titulo: "Obras", grupo: "Operaciones", rutas: ["/obras"] },
   { id: "ordenes-trabajo", titulo: "Órdenes de trabajo", grupo: "Operaciones", rutas: ["/ordenes-trabajo"] },
   { id: "habilitaciones", titulo: "Habilitaciones", grupo: "Operaciones", rutas: ["/habilitaciones"] },

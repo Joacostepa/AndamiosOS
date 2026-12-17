@@ -258,9 +258,11 @@ export function EditorUsuario({ open, onOpenChange, usuario, yoId, onClaveTempor
                         <div key={m.id} className="flex items-center justify-between gap-3 px-3 py-2">
                           <span className="text-sm">
                             {m.titulo}
-                            {m.exigeExplicito && (
+                            {m.exigeExplicito ? (
                               <span className="block text-xs text-muted-foreground">{leyendaExplicito(m.id)}</span>
-                            )}
+                            ) : m.ayuda ? (
+                              <span className="block text-xs text-muted-foreground">{m.ayuda}</span>
+                            ) : null}
                           </span>
                           <SelectorNivel
                             valor={permisos[m.id] ?? null}

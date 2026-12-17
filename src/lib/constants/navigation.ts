@@ -40,12 +40,12 @@ export const navigation: NavGroup[] = [
     label: "Operaciones",
     items: [
       { title: "Obras", href: "/obras", icon: Building2 },
-      { title: "Ordenes de Trabajo", href: "/ordenes-trabajo", icon: ListOrdered },
+      { title: "Órdenes de trabajo", href: "/ordenes-trabajo", icon: ListOrdered },
       { title: "Habilitaciones", href: "/habilitaciones", icon: ShieldCheck },
       { title: "Informes de obra", href: "/informes-obra", icon: FileBarChart },
-      { title: "Mapa de Obras", href: "/mapa-obras", icon: MapPin },
+      { title: "Mapa de obras", href: "/mapa-obras", icon: MapPin },
       {
-        title: "Planificacion", href: "/planificacion", icon: Calendar,
+        title: "Planificación", href: "/planificacion", icon: Calendar,
         subItems: [
           { title: "Tablero", href: "/planificacion" },
           { title: "Hoja del día", href: "/planificacion/hoja" },
@@ -57,23 +57,23 @@ export const navigation: NavGroup[] = [
     // Trámites que ABA hace ante organismos por cuenta del cliente. Grupo propio y no
     // dentro de Operaciones: es un servicio que se cobra y tiene su propio circuito, y es
     // donde van a sumarse las próximas gestorías.
-    label: "Gestorias",
+    label: "Gestorías",
     items: [
       { title: "Permisos de andamio", href: "/permisos-via-publica", icon: Landmark },
     ],
   },
   {
-    label: "Oficina Tecnica",
+    label: "Oficina técnica",
     items: [
-      { title: "Computos", href: "/oficina-tecnica/computos", icon: Calculator },
+      { title: "Cómputos", href: "/oficina-tecnica/computos", icon: Calculator },
       { title: "Modelador", href: "/oficina-tecnica/modelador", icon: Boxes },
     ],
   },
   {
-    label: "Deposito y Logistica",
+    label: "Depósito y logística",
     items: [
       { title: "Stock", href: "/deposito/stock", icon: Package },
-      { title: "Catalogo de Piezas", href: "/deposito/catalogo", icon: Wrench },
+      { title: "Catálogo de piezas", href: "/deposito/catalogo", icon: Wrench },
       { title: "Movimientos", href: "/deposito/movimientos", icon: ClipboardList },
       { title: "Remitos", href: "/logistica/remitos", icon: FileText },
       { title: "Pañol", href: "/deposito/panol", icon: Hammer },
@@ -82,18 +82,18 @@ export const navigation: NavGroup[] = [
   {
     label: "Campo",
     items: [
-      { title: "Partes de Obra", href: "/partes", icon: HardHat },
-      { title: "Solicitudes Extra", href: "/solicitudes-extra", icon: PackagePlus },
+      { title: "Partes de obra", href: "/partes", icon: HardHat },
+      { title: "Solicitudes extra", href: "/solicitudes-extra", icon: PackagePlus },
       { title: "Incidentes", href: "/incidentes", icon: AlertTriangle },
       { title: "Inspecciones", href: "/inspecciones", icon: Search },
     ],
   },
   {
-    label: "Personal y Flota",
+    label: "Personal y flota",
     items: [
       { title: "Legajos", href: "/personal", icon: UserCheck },
       { title: "Fichadas", href: "/fichadas", icon: Fingerprint },
-      { title: "Vehiculos", href: "/vehiculos", icon: Car },
+      { title: "Vehículos", href: "/vehiculos", icon: Car },
       { title: "Organigrama", href: "/organigrama/lienzo", icon: Network },
       { title: "Postulantes", href: "/rrhh/postulantes", icon: UserPlus },
     ],
@@ -112,7 +112,7 @@ export const navigation: NavGroup[] = [
       },
       { title: "Alertas", href: "/alertas", icon: Bell },
       {
-        title: "Configuracion", href: "/configuracion", icon: Settings,
+        title: "Configuración", href: "/configuracion", icon: Settings,
         subItems: [
           { title: "Cuadrillas", href: "/configuracion/cuadrillas" },
           { title: "Agentes IA", href: "/configuracion/agentes-ia" },

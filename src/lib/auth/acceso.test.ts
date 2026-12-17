@@ -87,7 +87,7 @@ test("WhatsApp de clientes: página y APIs del módulo clientes-whatsapp, aparte
   assert.equal(motivoDeRechazoApi(atiende, "/api/comercial/clientes/conversaciones/x/responder", "POST"), null);
   assert.equal(motivoDeRechazoApi(mira, "/api/comercial/clientes/conversaciones", "GET"), null);
   assert.match(motivoDeRechazoApi(mira, "/api/comercial/clientes/conversaciones/x/responder", "POST") ?? "", /sólo lectura/);
-  assert.match(motivoDeRechazoApi(otro, "/api/comercial/clientes/conversaciones", "GET") ?? "", /No tenés acceso a WhatsApp de clientes/);
+  assert.match(motivoDeRechazoApi(otro, "/api/comercial/clientes/conversaciones", "GET") ?? "", /No tenés acceso a Bandeja/);
   assert.equal(puedeAbrir(persona("admin"), "/comercial/clientes"), true);
 });
 

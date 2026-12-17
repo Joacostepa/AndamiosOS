@@ -76,17 +76,19 @@ const DEFINICION = [
   },
   // El cotizador rápido (docs/asistente-comercial/cotizador-rapido.md): «Presupuestos» en el menú
   // desde el rediseño de Comercial (etapa 5, decisión 10), con la lista única de presupuestos. Lo
-  // abre también todo el que atiende la bandeja (JS, 10/12, decisión 11): «Cotizar con estos
-  // datos» lleva acá. /comercial/asistente/cotizar es la dirección vieja (redirige a
-  // Presupuestos) y sigue siendo de este módulo: gana la ruta más larga. El chat del asistente
-  // sigue siendo sólo de quien tiene el asistente.
+  // abre también quien tiene el asistente. Hasta el 17/12 lo abría también todo el que atiende la
+  // bandeja (decisión 11 del 10/12); JS lo cambió al darles la bandeja a Sandra y Rocío: «sólo la
+  // bandeja». Sin Presupuestos, la charla no muestra «Cotizar con estos datos».
+  // /comercial/asistente/cotizar es la dirección vieja (redirige a Presupuestos) y sigue siendo de
+  // este módulo: gana la ruta más larga. El chat del asistente sigue siendo sólo de quien tiene el
+  // asistente.
   {
     id: "cotizador",
     titulo: "Presupuestos",
     grupo: "Comercial",
     rutas: ["/comercial/presupuestos", "/comercial/asistente/cotizar"],
-    heredaDe: ["asistente-comercial", "clientes-whatsapp"],
-    ayuda: "El cotizador y la lista de presupuestos. También lo abre quien tiene la Bandeja o el Asistente, con el mismo nivel.",
+    heredaDe: ["asistente-comercial"],
+    ayuda: "El cotizador y la lista de presupuestos (y «Cotizar con estos datos» en la Bandeja). También lo abre quien tiene el Asistente.",
   },
   { id: "clientes", titulo: "Clientes", grupo: "Comercial", rutas: ["/clientes"], ayuda: "La lista de clientes de Odoo, sólo para consultar." },
   {

@@ -133,6 +133,8 @@ export type CharlaListada = {
    * número, tipo, el monto que propuso el motor y cuántas esperan. null si no hay.
    */
   tarjeta?: TarjetaEnLista | null;
+  /** Busca trabajo (la entrevista de RRHH › Postulantes) y no pidió un trabajo: no va en «Con Tomás» (JS, 17/12). */
+  postulante?: boolean;
   /** El trabajo que anotó Tomás (de la ficha): «alquiler_simple» lleva su pastilla y su filtro (decisión 4). */
   trabajo?: "bandeja" | "alquiler_simple" | "fachada" | "otro" | null;
   /** La última propuesta (S0) que salió por la charla, si se sabe: la etapa «Propuesta enviada» de «Todo». */

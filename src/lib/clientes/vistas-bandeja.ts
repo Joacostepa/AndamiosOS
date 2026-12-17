@@ -204,7 +204,8 @@ export function armarConTomas<T extends CharlaListada>(charlas: readonly T[], o:
   const ahora = o.ahora ?? Date.now();
   const seg = o.enSeguimiento ?? new Set<string>();
   return charlas
-    .filter((c) => c.estado === "bot" && !seg.has(c.id) && !necesita(c, ahora, seg) && esDe(c, o.quien, o.yo, o.personas))
+    // Los postulantes no son ventas: su entrevista está en RRHH › Postulantes (JS, 17/12).
+    .filter((c) => c.estado === "bot" && !c.postulante && !seg.has(c.id) && !necesita(c, ahora, seg) && esDe(c, o.quien, o.yo, o.personas))
     .sort((a, b) => t(b.ultimoMensajeAt ?? b.createdAt) - t(a.ultimoMensajeAt ?? a.createdAt));
 }
 

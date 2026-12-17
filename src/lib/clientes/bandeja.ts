@@ -25,7 +25,7 @@ const ITEMS_EN_DETALLE = 400;
 // Los dos últimos salen de la ficha (sin columna nueva): gama alta y qué trabajo va a hacer el
 // cliente. Un solo literal: así el cliente de Supabase entiende el select.
 const COLUMNAS_CHARLA =
-  "id, telefono, nombre_perfil, estado, motivo, asistente_id, ultimo_mensaje_at, ultimo_entrante_at, ultimo_resumen, sin_leer, opt_out, created_at, segmento:ficha->>segmento, tarea:ficha->>tarea, pareja_tecnico, pareja_asistente, inicio:ficha->inicio, origen, ficha_contacto:ficha->>contacto, ficha_nombre:ficha->>nombre, trabajo:ficha->>trabajo, cerrada_at";
+  "id, telefono, nombre_perfil, estado, motivo, asistente_id, ultimo_mensaje_at, ultimo_entrante_at, ultimo_resumen, sin_leer, opt_out, created_at, segmento:ficha->>segmento, tarea:ficha->>tarea, pareja_tecnico, pareja_asistente, inicio:ficha->inicio, origen, ficha_contacto:ficha->>contacto, ficha_nombre:ficha->>nombre, trabajo:ficha->>trabajo, postulante:ficha->postulante->puestos, cerrada_at";
 
 type FilaCharla = {
   id: string;
@@ -49,6 +49,8 @@ type FilaCharla = {
   ficha_contacto: string | null;
   ficha_nombre: string | null;
   trabajo: string | null;
+  /** Los puestos de la ficha de postulante (JS, 17/12): si existe, busca trabajo. */
+  postulante: unknown;
   cerrada_at: string | null;
 };
 
@@ -98,6 +100,8 @@ function aCharla(f: FilaCharla, nombres: Map<string, string>): CharlaListada {
     inicio: leerInicio(f.inicio),
     canal: f.origen === "mail" || f.origen === "web" ? f.origen : null,
     trabajo: TRABAJOS.has(f.trabajo ?? "") ? (f.trabajo as CharlaListada["trabajo"]) : null,
+    // Busca trabajo y no pidió un trabajo: no es una charla de ventas (JS, 17/12).
+    postulante: f.postulante != null && !TRABAJOS.has(f.trabajo ?? ""),
     cerradaAt: f.cerrada_at ?? null,
   };
 }

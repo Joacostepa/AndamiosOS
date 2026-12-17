@@ -96,13 +96,15 @@ test("armarNecesitan: la que espera hace más primero, las atrasadas arriba de t
   assert.deepEqual(armarNecesitan([mia], { quien: `p:${TAMARA.id}`, yo: YO, personas: [TAMARA], ahora: AHORA }).esperandoCliente, [], "mirando a Tamara no salen las mías");
 });
 
-test("Con Tomás: sólo lo que atiende solo, sin seguimientos ni tarjetas, lo más nuevo primero", () => {
+test("Con Tomás: sólo lo que atiende solo, sin seguimientos, tarjetas ni postulantes, lo más nuevo primero", () => {
   const vieja = charla({ estado: "bot", ultimoMensajeAt: hace(5) });
   const nueva = charla({ estado: "bot", ultimoMensajeAt: hace(1) });
   const seguimiento = charla({ estado: "bot" });
   const tarjeta = charla({ estado: "bot", okDesde: hace(1) });
   const persona = charla({ estado: "derivada" });
-  assert.deepEqual(armarConTomas([vieja, nueva, seguimiento, tarjeta, persona], { quien: "equipo", yo: YO, enSeguimiento: new Set([seguimiento.id]), ahora: AHORA }), [nueva, vieja]);
+  // Busca trabajo: su entrevista está en RRHH › Postulantes (JS, 17/12).
+  const postulante = charla({ estado: "bot", ultimoMensajeAt: hace(1), postulante: true });
+  assert.deepEqual(armarConTomas([vieja, nueva, seguimiento, tarjeta, persona, postulante], { quien: "equipo", yo: YO, enSeguimiento: new Set([seguimiento.id]), ahora: AHORA }), [nueva, vieja]);
 });
 
 test("Todo: la etapa de cada charla, el alquiler simple como filtro y los números", () => {

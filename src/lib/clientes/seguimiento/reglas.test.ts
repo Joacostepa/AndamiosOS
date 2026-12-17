@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   bloqueosParaMandarYa,
   bloqueos, esAcuse, queHacerAlMandar, primerSeguimiento, DIAS_PRIMER_SEGUIMIENTO, DIAS_NUESTRO_RECIENTE, esDiaDeOficina, ultimoDelCliente, fechaParaPosponer, intentoDeHoy, obraDelTitulo, propuestaDelTitulo, proximoContacto,
-  seguimientosSinRespuesta, textoSeguimiento, validarPregunta, type ItemSeguimiento, type LeadAlMandar, motivoPerdidaOdoo,
+  seguimientosSinRespuesta, textoSeguimiento, validarPregunta, type ItemSeguimiento, type LeadAlMandar, motivoPerdidaOdoo, esAlquilerSimple,
 } from "./reglas.ts";
 
 const ahora = new Date("2026-12-08T13:00:00Z"); // martes 10 h de Buenos Aires
@@ -204,4 +204,18 @@ test("«Mandar ya» saca sólo los frenos de tiempo (JS, 15/12)", () => {
     bloqueosParaMandarYa(["dio_de_baja", "le_debemos_respuesta", "pendiente_nuestro", "sin_respuesta_tras_despedida", "charla_con_persona", "respondio_hace_poco"]),
     ["dio_de_baja", "le_debemos_respuesta", "pendiente_nuestro", "sin_respuesta_tras_despedida", "charla_con_persona"],
   );
+});
+
+test("esAlquilerSimple: una obra con «simple» en el título no es un alquiler simple (S03309, 17/12)", () => {
+  const s03309 = "Propuesta S03309 — Analia Moschino — Rodó 4190 — Una estructura tubular simple de 20 m de largo…";
+  assert.equal(esAlquilerSimple(s03309, [4], "Obra "), false);
+  assert.equal(esAlquilerSimple(s03309, [], "Obra "), false);
+  // Sin la orden a mano, el título y la etiqueta siguen mandando.
+  assert.equal(esAlquilerSimple("Propuesta S03302 — Andres Aguirre — Juncal 2130 — Alquiler simple", [4], "Simple"), true);
+  assert.equal(esAlquilerSimple("JUAN - SIMPLE", [], null), true);
+  assert.equal(esAlquilerSimple("Propuesta S1 — Pedro — Lima 1", [4], "Alquiler Sin Montaje"), true);
+  assert.equal(esAlquilerSimple("Propuesta S1 — Pedro — Lima 1", [], "Obra "), false);
+  // «Sociedad simple» es el tipo de sociedad.
+  assert.equal(esAlquilerSimple("Rilco sociedad simple - San Martin", [], null), false);
+  assert.equal(esAlquilerSimple("Rilco sociedad simple - SIMPLE", [], null), true);
 });

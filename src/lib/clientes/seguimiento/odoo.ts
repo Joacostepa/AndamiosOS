@@ -12,7 +12,7 @@
 
 import { pareceNombreDePersona } from "../plantilla-propuesta";
 import { executeKw } from "@/lib/odoo/client";
-import { ETAPA, queHacerAlMandar, type LeadAlMandar, type QueHacerAlMandar } from "./reglas";
+import { ETAPA, esAlquilerSimple, queHacerAlMandar, type LeadAlMandar, type QueHacerAlMandar } from "./reglas";
 
 const LECTURA = { timeoutMs: 20_000 };
 const ESCRITURA = { timeoutMs: 45_000 };
@@ -295,8 +295,6 @@ export async function cerrarPerdida(leadId: number, nota: string): Promise<void>
 }
 const MOTIVO_NO_CONTESTO = 9;
 
-const TAG_SIMPLE = 4;
-
 type LeadEtapa = { id: number; name: string; active: boolean; type: string; stage_id: [number, string] | false; tag_ids: number[]; x_aba_seg_estado: string | false; x_aba_seg_proximo_contacto: string | false };
 
 async function leerLeadEtapa(leadId: number): Promise<LeadEtapa | null> {
@@ -307,14 +305,14 @@ async function leerLeadEtapa(leadId: number): Promise<LeadEtapa | null> {
   return l ?? null;
 }
 
-function paraDecidir(l: LeadEtapa): LeadAlMandar {
+function paraDecidir(l: LeadEtapa, contratoOrden: string | null): LeadAlMandar {
   return {
     active: l.active,
     type: l.type,
     stageId: l.stage_id ? l.stage_id[0] : null,
     segEstado: l.x_aba_seg_estado,
     proximo: l.x_aba_seg_proximo_contacto,
-    simple: l.tag_ids.includes(TAG_SIMPLE) || /simple/i.test(l.name),
+    simple: esAlquilerSimple(l.name, l.tag_ids, contratoOrden),
   };
 }
 
@@ -343,10 +341,12 @@ export type AlMandar = { leadId: number | null; hecho: QueHacerAlMandar["accion"
  * DIAS_PRIMER_SEGUIMIENTO). Deja una nota en la oportunidad. No toca ganadas ni perdidas.
  */
 export async function alMandarLaPropuesta(ordenId: number, ordenNombre: string, primer: string): Promise<AlMandar> {
-  const [o] = await executeKw<{ opportunity_id: [number, string] | false }[]>("sale.order", "read", [[ordenId]], { fields: ["opportunity_id"] }, LECTURA);
+  const [o] = await executeKw<{ opportunity_id: [number, string] | false; x_studio_tipo_de_contrato: string | false }[]>(
+    "sale.order", "read", [[ordenId]], { fields: ["opportunity_id", "x_studio_tipo_de_contrato"] }, LECTURA,
+  );
   const leadId = o?.opportunity_id ? o.opportunity_id[0] : null;
   const lead = leadId ? await leerLeadEtapa(leadId) : null;
-  const que = queHacerAlMandar(lead ? paraDecidir(lead) : null, primer);
+  const que = queHacerAlMandar(lead ? paraDecidir(lead, o?.x_studio_tipo_de_contrato || null) : null, primer);
   if (que.accion === "nada" || !leadId) return { leadId, hecho: "nada", proximo: null, motivo: que.accion === "nada" ? que.motivo : null };
 
   const proximo: string | null = que.proximo;

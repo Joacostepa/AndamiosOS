@@ -294,6 +294,21 @@ export type QueHacerAlMandar =
  * · ahí mismo sin seguimiento (nunca arrancó o se cerró) → se arranca, como lo haría Odoo;
  * · ganada, perdida o archivada → no se toca.
  */
+/** La etiqueta SIMPLE de Odoo (crm.tag 4). */
+export const TAG_SIMPLE = 4;
+
+/**
+ * Alquiler simple: la etiqueta SIMPLE o «simple» en el título, salvo que la orden que se manda sea
+ * de obra (17/12: S03309, «una estructura tubular simple…», quedó sin seguimiento; Odoo hace lo
+ * mismo desde ese día en las automatizaciones 24 y 37) o que sea «sociedad simple».
+ */
+export function esAlquilerSimple(nombre: string, tagIds: number[], contratoOrden: string | null): boolean {
+  if (contratoOrden?.trim() === "Obra") return false;
+  const n = nombre.toLowerCase();
+  const porTitulo = (n.match(/simple/g)?.length ?? 0) > (n.match(/sociedad simple/g)?.length ?? 0);
+  return tagIds.includes(TAG_SIMPLE) || porTitulo;
+}
+
 export function queHacerAlMandar(l: LeadAlMandar | null, primer: string): QueHacerAlMandar {
   if (!l) return { accion: "nada", motivo: "la orden no tiene oportunidad en el CRM" };
   if (!l.active) return { accion: "nada", motivo: "la oportunidad está perdida o archivada" };

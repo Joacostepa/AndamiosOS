@@ -1037,8 +1037,9 @@ test("anotar_postulante: junta de a poco, dice qué falta y avisa a RRHH una sol
   });
   const r1 = JSON.parse((await ejecutarHerramientaSofia("anotar_postulante", { puestos: ["oficial"], nombre: "Hugo Benítez" }, ctx)).contenido);
   assert.equal(r1.estado, "faltan_datos");
-  assert.match(r1.falta[0], /experiencia/);
-  assert.ok(r1.falta.some((x: string) => /IERIC/.test(x)));
+  assert.match(r1.preguntar_ahora[0], /experiencia/);
+  assert.match(r1.preguntar_ahora[1], /IERIC/);
+  assert.ok(!/le digas|anotaste|una sola vez/i.test(JSON.stringify(r1)));
   assert.equal(ctx.ficha.tarea, "Busca trabajo · Oficial de andamios");
   assert.equal(ctx.ficha.nombre, "Hugo Benítez");
 
@@ -1081,7 +1082,7 @@ test("anotar_postulante: lo que no quiso contestar no se vuelve a preguntar; los
   const r = JSON.parse((await ejecutarHerramientaSofia("anotar_postulante", { puestos: ["deposito"], no_quiso_contestar: ["referencias", "cv"] }, ctx)).contenido);
   assert.deepEqual(ctx.ficha.postulante?.puestos, ["deposito"]);
   assert.equal(ctx.ficha.postulante?.nombre, "Ramón Acosta");
-  assert.ok(!r.falta.some((x: string) => /registro|referencias|CV|nombre/.test(x)));
+  assert.ok(![...r.preguntar_ahora, ...r.despues].some((x: string) => /registro|referencias|CV|nombre/.test(x)));
 });
 
 test("anotar_postulante: no pisa la tarea de un pedido de la misma charla", async () => {
@@ -1096,4 +1097,10 @@ test("anotar_postulante: el esquema es cerrado (ni DNI ni edad)", async () => {
   assert.equal(r.esError, true);
   const r2 = await ejecutarHerramientaSofia("anotar_postulante", { edad: 40 }, ctx);
   assert.equal(r2.esError, true);
+});
+
+test("anotar_postulante: «Layher» en lo que contó no lo deja como gama alta (17/12)", async () => {
+  const ctx = contexto({ segmento: "gama_alta" });
+  await ejecutarHerramientaSofia("anotar_postulante", { puestos: ["oficial"], experiencia: "armé Layher multidireccional" }, ctx);
+  assert.equal(ctx.ficha.segmento, null);
 });

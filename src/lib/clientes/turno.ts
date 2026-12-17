@@ -632,7 +632,8 @@ async function unaTanda(
     if (t?.trim() && (e.tipo === "text" || e.tipo === "audio" || e.tipo === "image" || e.tipo === "document" || e.tipo === "email")) {
       ficha.mensajesCliente.push(t.trim());
       // Gama alta (PALABRAS_GAMA_ALTA): lo marca el código, no el modelo. Se guarda con la ficha.
-      if (palabraGamaAlta(t)) ficha.segmento = "gama_alta";
+      // Un postulante que armó Layher o multidireccional no es un cliente grande (17/12).
+      if (palabraGamaAlta(t) && !(ficha.postulante && !ficha.trabajo)) ficha.segmento = "gama_alta";
     }
   }
   const notasEquipo = nuevos.map(notaDelEquipo).filter((x): x is string => !!x);

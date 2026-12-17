@@ -154,7 +154,7 @@ export function motivoBloqueo(r: ResultadoFiltro): string | null {
 //   · negar que es una IA (decisión 17 de JS): «no soy un bot», «soy una persona». Si el modelo
 //     lo escribe igual, no sale. «No soy una persona» (la verdad) sí pasa.
 
-export type CodigoSalida = CodigoPlata | "contacto" | "niega_ia" | "asistente_digital";
+export type CodigoSalida = CodigoPlata | "contacto" | "niega_ia" | "asistente_digital" | "notas_internas";
 
 export type HallazgoSalida = { codigo: CodigoSalida; motivo: string; fragmento: string };
 
@@ -222,6 +222,37 @@ export function revisarSalida(texto: string): RevisionSalida {
   // JS (09/12): «que en ningún momento diga soy el asistente digital de ABA».
   const ad = /asistente (?:digital|virtual)/i.exec(texto);
   if (ad) hallazgos.push({ codigo: "asistente_digital", motivo: "dice «asistente digital»", fragmento: ad[0] });
+  const ni = notasInternas(texto);
+  if (ni) hallazgos.push({ codigo: "notas_internas", motivo: "escribió sus notas internas", fragmento: ni });
   const bloquea = hallazgos.length > 0;
   return { bloquea, hallazgos, motivo: bloquea ? `texto bloqueado: ${hallazgos.map((h) => h.motivo).join(", ")}` : null };
+}
+
+/**
+ * Tomás escribió lo que pensaba en vez del mensaje (17/12, un postulante: «Le pedí más detalles
+ * sobre su experiencia y contestó «…». Ya lo guardé así en su ficha de postulante. Ahora le
+ * pregunto…»). Sólo señales que nunca van en un mensaje al cliente: hablar de él en tercera
+ * persona citándolo, su ficha, el dato pendiente o las instrucciones de las herramientas. De los
+ * 1829 mensajes de Tomás hasta el 17/12, sólo frenaba ése.
+ */
+// Con «u» y \p{L}: \b no sirve después de una tilde («así», «contestó»).
+const FIN = String.raw`(?![\p{L}\d])`;
+const NOTAS_INTERNAS = [
+  /(?:contestó|respondió|escribió|me dijo|dijo) «/iu,
+  new RegExp(String.raw`\bya (?:lo|la) (?:guardé|anoté) así${FIN}`, "iu"),
+  new RegExp(String.raw`\bsu ficha de (?:postulante|cliente)${FIN}`, "iu"),
+  new RegExp(String.raw`\bla ficha del? (?:postulante|cliente)${FIN}`, "iu"),
+  new RegExp(String.raw`\bdato pendiente${FIN}`, "iu"),
+  new RegExp(String.raw`\bno le digas${FIN}`, "iu"),
+  new RegExp(String.raw`\bel (?:cliente|postulante) (?:dijo|contestó|respondió|escribió|pidió|quiere|no)${FIN}`, "iu"),
+  new RegExp(String.raw`\b(?:al|del) postulante${FIN}`, "iu"),
+  new RegExp(String.raw`\ble faltan? a esa respuesta${FIN}`, "iu"),
+];
+
+function notasInternas(texto: string): string | null {
+  for (const re of NOTAS_INTERNAS) {
+    const m = re.exec(texto);
+    if (m) return m[0];
+  }
+  return null;
 }

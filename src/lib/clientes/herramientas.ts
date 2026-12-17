@@ -1587,7 +1587,11 @@ async function anotarPostulante(i: z.infer<typeof esquemaPostulante>, { ficha, s
   ficha.postulante = p;
   // En la bandeja se ve como «Busca trabajo · Oficial de andamios», no como un pedido. Si la charla
   // ya tenía un pedido, no se pisa (revisión 17/12).
-  if (!ficha.tarea || ficha.tarea.startsWith("Busca trabajo")) ficha.tarea = tareaPostulante(p);
+  if (!ficha.tarea || ficha.tarea.startsWith("Busca trabajo")) {
+    ficha.tarea = tareaPostulante(p);
+    // «Layher» o «multidireccional» en lo que contó no lo hacen un cliente de gama alta (17/12).
+    if (!ficha.trabajo) ficha.segmento = null;
+  }
   if (!ficha.nombre && p.nombre) ficha.nombre = p.nombre;
 
   const faltan = faltantesPostulante(p);
@@ -1605,21 +1609,17 @@ async function anotarPostulante(i: z.infer<typeof esquemaPostulante>, { ficha, s
     }
   }
 
+  // Sólo datos, sin instrucciones que el modelo pueda repetir (17/12: le mandó al postulante «Ya lo
+  // guardé así en su ficha… Ahora le pregunto, una sola vez…»). El cómo está en el prompt.
   if (p.completoAt) {
     return {
       contenido: json({
         estado: "listo",
-        que_decir: "Quedó todo para el responsable de personal. Cerrá en un mensaje corto: agradecele, recordale que ahora no hay búsquedas abiertas pero que sus datos quedan guardados, y que si se abre algo para su puesto lo contactan por acá. Sin prometer entrevistas, fechas ni sueldos. No le digas que lo anotaste.",
+        cierre: "agradecerle; ahora no hay búsquedas abiertas, pero sus datos quedan para el responsable de personal; si se abre algo para su puesto, lo contactan por acá",
       }),
     };
   }
-  return {
-    contenido: json({
-      estado: "faltan_datos",
-      falta: faltan,
-      que_hacer: "Preguntá lo que falta en este orden, de a una o dos cosas por mensaje, sin repetir lo que ya contestó. No le digas que lo anotaste.",
-    }),
-  };
+  return { contenido: json({ estado: "faltan_datos", preguntar_ahora: faltan.slice(0, 2), despues: faltan.slice(2) }) };
 }
 
 // ── agendar_seguimiento (JS, 08/12) ─────────────────────────────────────────────────────

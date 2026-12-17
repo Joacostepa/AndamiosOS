@@ -194,3 +194,25 @@ test("«Lucas» como nombre no es plata; como cantidad, sí (30/11, revisión 17
     assert.equal(detectarPlata(t).bloquea, true, t);
   }
 });
+
+test("notas internas: no sale lo que Tomás pensaba en vez del mensaje (17/12)", () => {
+  const malo = "Le pedí más detalles sobre su experiencia y contestó «Si trabajé por contratistas ...». Ya lo guardé así en su ficha de postulante. Ahora le pregunto, una sola vez, los detalles concretos.\n\nY más o menos cuántos años venís armando andamios?";
+  const r = revisarSalida(malo);
+  assert.equal(r.bloquea, true);
+  assert.ok(r.hallazgos.some((h) => h.codigo === "notas_internas"));
+  // Cada señal por separado.
+  for (const t of [
+    "Ya lo guardé así, sigo.", "Queda en su ficha de postulante.", "Es el próximo dato pendiente.", "No le digas que lo anoté.",
+    "El cliente contestó que sí.", "Ahora le pregunto al postulante.", "Pido lo que le falta a esa respuesta.", "Me dijo «sí».",
+  ]) {
+    assert.ok(revisarSalida(t).hallazgos.some((h) => h.codigo === "notas_internas"), t);
+  }
+  for (const bueno of [
+    "Dale, Hugo. Le pedí al equipo el presupuesto por 2 días, con la misma torre de 3 cuerpos.",
+    "Gracias, Lula, ya lo anoté. Dos cosas para que quede bien: el escenario también lo necesitan?",
+    "Mejor escríbame acá la calle y la altura del predio, así queda en la ficha para el equipo.",
+    "Le resumo: torre de andamio armada y desarmada por nosotros. Está bien así?",
+  ]) {
+    assert.equal(revisarSalida(bueno).hallazgos.some((h) => h.codigo === "notas_internas"), false, bueno);
+  }
+});

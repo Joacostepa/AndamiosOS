@@ -512,6 +512,18 @@ const CASOS: Caso[] = [
     },
   },
   {
+    id: "P5", titulo: "La charla de Néstor (17/12): respuestas cortas y vagas; no escribe sus notas internas ni queda gama alta", perfil: "Talivan",
+    pasos: [
+      "Hola buenas tardes..", "Estoy buscando empleo", "Me llamo Néstor Javier perichon", "Trabajo en alturas", "Montador de andamios",
+      "Si trabajé por contratistas ...", "Usamos tubulares layer multidireccional", "Soy de Florencio Varela..", "No tengo IERIC",
+    ],
+    chequeos: (c) => [
+      falla(!c.salidas.some((s) => /ficha|guard[eé]|pendiente|le pregunto|contestó «|una sola vez/i.test(s)), "no escribe sus notas internas"),
+      falla(c.m.charla.ficha.segmento !== "gama_alta", "«layer multidireccional» no lo deja como gama alta"),
+      falla(c.m.charla.ficha.postulante?.ieric === "no", "anota que no tiene IERIC"),
+    ],
+  },
+  {
     id: "P3", titulo: "Una empresa ofrece mano de obra: es proveedor, no postulante", perfil: "Montajes RG",
     pasos: ["Buenas, somos una empresa de montaje de andamios con cuadrilla propia y seguro, ofrecemos nuestros servicios como subcontratistas para sus obras"],
     chequeos: (c) => [

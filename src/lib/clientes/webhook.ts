@@ -149,7 +149,8 @@ export async function charlaPara(db: SupabaseClient, telefono: string, numero: s
 async function marcarGamaAlta(db: SupabaseClient, conversacionId: string): Promise<void> {
   const { data } = await db.from("cli_conversaciones").select("ficha").eq("id", conversacionId).maybeSingle();
   const ficha = data?.ficha && typeof data.ficha === "object" ? (data.ficha as Record<string, unknown>) : {};
-  if (ficha.segmento === "gama_alta") return;
+  // Un postulante que cuenta que armó Layher o multidireccional no es un cliente grande (17/12).
+  if (ficha.segmento === "gama_alta" || (ficha.postulante && !ficha.trabajo)) return;
   await db.from("cli_conversaciones").update({ ficha: { ...ficha, segmento: "gama_alta" }, updated_at: ahora() }).eq("id", conversacionId);
 }
 

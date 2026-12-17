@@ -77,7 +77,9 @@ export function FranjaPresupuesto({ charlaId, puedeEditar }: { charlaId: string;
   switch (f.tipo) {
     case "sin_permiso":
       return puedeEditar ? <Fila tono="gris" texto="Pedile a JS el cotizador para cotizar desde la charla." /> : null;
-    case "sin_cotizar":
+    case "postulante":
+      return <Fila tono="gris" texto="Busca trabajo: Tomás le hace la entrevista y queda en RRHH › Postulantes. No hay nada que cotizar." />;
+        case "sin_cotizar":
       return f.faltan.length ? (
         <Fila tono="ambar" texto={<span className="inline-flex items-center gap-1"><AlertTriangle className="size-3.5" /> Faltan {lista(f.faltan)}</span>} acciones={cotizar("Cotizar igual")} />
       ) : (

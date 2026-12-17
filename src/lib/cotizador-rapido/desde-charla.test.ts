@@ -296,3 +296,10 @@ test("la última propuesta de la charla, de los textos del hilo", () => {
     { texto: "No salió la propuesta S09240 que se mandó desde el cotizador: sin ventana", nombre: null, momento: "2026-12-07T10:00:01Z" },
   ]), "S09201");
 });
+
+test("la franja de un postulante (17/12): no hay nada que cotizar; si después pide un trabajo, vuelve lo de siempre", () => {
+  const base = { puedeCotizar: true, yo: "u-yo", presupuestos: [] as PresupuestoDeCharla[], tarjeta: null, ultimaPropuesta: null };
+  const postulante = { puestos: ["oficial" as const], nombre: null, experiencia: null, ieric: null, localidad: null, trabajaActualmente: null, disponibilidad: null, registro: null, soldadura: null, referencias: null, cv: null, notas: null, completoAt: null };
+  assert.deepEqual(franjaDeCharla({ ...base, ficha: ficha({ postulante, trabajo: null }) }), { tipo: "postulante" });
+  assert.equal(franjaDeCharla({ ...base, ficha: ficha({ postulante, trabajo: "bandeja" }) }).tipo, "sin_cotizar");
+});

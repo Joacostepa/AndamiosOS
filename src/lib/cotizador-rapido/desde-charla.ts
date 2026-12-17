@@ -488,7 +488,9 @@ export type Franja =
   | { tipo: "presupuesto"; presupuesto: PresupuestoDeCharla; propio: boolean }
   | { tipo: "tarjeta"; tarjeta: TarjetaDeCharla }
   | { tipo: "seguimiento"; venta: string }
-  | { tipo: "sin_cotizar"; faltan: string[] };
+  | { tipo: "sin_cotizar"; faltan: string[] }
+  /** Busca trabajo (17/12): no hay nada que cotizar; la entrevista queda en RRHH › Postulantes. */
+  | { tipo: "postulante" };
 
 /** Lo que falta en la ficha para cotizar («Faltan medida y CUIT · Cotizar igual»). */
 export function faltanParaCotizar(f: FichaSofia): string[] {
@@ -519,6 +521,7 @@ export function franjaDeCharla(p: {
   if (p.tarjeta) return { tipo: "tarjeta", tarjeta: p.tarjeta };
   if (!p.puedeCotizar) return { tipo: "sin_permiso" };
   if (p.ultimaPropuesta) return { tipo: "seguimiento", venta: p.ultimaPropuesta };
+  if (p.ficha.postulante && !p.ficha.trabajo) return { tipo: "postulante" };
   return { tipo: "sin_cotizar", faltan: faltanParaCotizar(p.ficha) };
 }
 

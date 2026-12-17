@@ -157,7 +157,7 @@ test("las frases fijas nuevas del prompt pasan el filtro de salida", () => {
 });
 
 test("el bloque del alquiler simple: §3, §6 y §7, sin montos ni porcentajes, adentro del bloque fijo", () => {
-  assert.equal(VERSION_PROMPT, "tomas-2026-12-17-postulantes");
+  assert.equal(VERSION_PROMPT, "tomas-2026-12-17-sin-notas-internas");
   assert.ok(INSTRUCCIONES.includes(ALQUILER_SIMPLE), "va en el bloque con caché, igual para todas las charlas");
   for (const regla of [
     // JS, 14/12: sale solo, anclaje del cliente, suma a su andamio, piezas sueltas y más de 30 días.

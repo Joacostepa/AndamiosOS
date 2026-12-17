@@ -113,7 +113,7 @@ async function guardar(ctx: ContextoEjecucion, a: Accion, p: PayloadGuardar, pas
       try {
         const op = await vincularOportunidad({
           ordenId: orden.id, ordenNombre: orden.nombre, partnerId, cliente: p.clienteNombre, direccionObra: p.orden.direccionObra,
-          referencia: p.orden.referencia, neto: p.subtotalMotor, vendedorUserId: p.orden.vendedorUserId, tecnicoEmployeeId: p.orden.tecnicoEmployeeId,
+          referencia: p.orden.referencia, simple: p.orden.contrato.trim() !== "Obra", neto: p.subtotalMotor, vendedorUserId: p.orden.vendedorUserId, tecnicoEmployeeId: p.orden.tecnicoEmployeeId,
           descripcion: p.orden.alcanceTecnico, fechaNecesidad: p.oportunidad?.fechaNecesidad ?? null, duracion: p.oportunidad?.duracion ?? null,
         });
         pasos.oportunidadId = op.id;

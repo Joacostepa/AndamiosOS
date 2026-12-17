@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { camposOportunidad, duracionDeDias, esFecha } from "./oportunidad.ts";
+import { camposOportunidad, duracionDeDias, esFecha, tituloOportunidad } from "./oportunidad.ts";
 
 describe("duracionDeDias", () => {
   it("lleva los días a la opción de Odoo", () => {
@@ -48,5 +48,27 @@ describe("camposOportunidad", () => {
 
   it("descarta valores que Odoo no acepta", () => {
     assert.deepEqual(camposOportunidad({ fechaNecesidad: "la semana que viene", duracion: "dos meses", direccionObra: "  " }), {});
+  });
+});
+
+describe("tituloOportunidad", () => {
+  const base = { ordenNombre: "S03309", cliente: "Analia Moschino", direccionObra: "Rodó 4190" };
+
+  it("en una obra saca «simple», así Odoo no la etiqueta SIMPLE y arranca el seguimiento", () => {
+    const t = tituloOportunidad({ ...base, referencia: "Una estructura tubular simple de 20 m de largo por aproximadamente…", simple: false });
+    assert.equal(t, "Propuesta S03309 — Analia Moschino — Rodó 4190 — Una estructura tubular de 20 m de largo por aproximadamente…");
+    assert.doesNotMatch(t, /simple/i);
+    assert.equal(tituloOportunidad({ ...base, referencia: "Torres SIMPLES, x2", simple: false }), "Propuesta S03309 — Analia Moschino — Rodó 4190 — Torres, x2");
+  });
+
+  it("en un alquiler simple lo deja", () => {
+    assert.equal(
+      tituloOportunidad({ ...base, referencia: "Alquiler simple", simple: true }),
+      "Propuesta S03309 — Analia Moschino — Rodó 4190 — Alquiler simple",
+    );
+  });
+
+  it("sin referencia ni dirección, sólo lo que hay", () => {
+    assert.equal(tituloOportunidad({ ordenNombre: "S1", cliente: "Juan", direccionObra: null, referencia: null, simple: false }), "Propuesta S1 — Juan");
   });
 });

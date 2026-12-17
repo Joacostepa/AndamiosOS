@@ -1306,7 +1306,7 @@ async function guardarAlquilerEnOdoo(
   if (!pasos.oportunidadId) {
     try {
       const op = await vincularOportunidad({
-        ordenId: o.id, ordenNombre: o.nombre, partnerId, cliente: nombre, direccionObra: envio.direccion, referencia: "Alquiler simple",
+        ordenId: o.id, ordenNombre: o.nombre, partnerId, cliente: nombre, direccionObra: envio.direccion, referencia: "Alquiler simple", simple: true,
         neto: envio.total, vendedorUserId: VENDEDORA_ALQUILER_SIMPLE.userId, tecnicoEmployeeId: ids.tecnico?.id ?? null,
         // Lo que se alquila, el día de la entrega y por cuántos días (JS, 09/12).
         descripcion: `Alquiler simple, sin montaje: ${envio.cotizacion.piezas.map((x) => `${x.cantidad} × ${DESCRIPCION_PIEZA[x.codigo] ?? x.codigo}`).join(", ")}.`,

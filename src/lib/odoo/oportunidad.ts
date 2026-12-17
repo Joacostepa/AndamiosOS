@@ -72,3 +72,23 @@ export function camposOportunidad(d: DatosOportunidad, actual?: Record<string, u
   }
   return out;
 }
+
+/**
+ * El título de la oportunidad: «Propuesta S0… — cliente — dirección — referencia». Odoo le pone
+ * la etiqueta SIMPLE a toda oportunidad con «simple» en el título (automatización 37, «Etiquetar
+ * SIMPLE por titulo») y con esa etiqueta no arranca el seguimiento (automatización 24) ni lo
+ * hace Tomás (seguimiento/odoo.ts). S03309 (16/12) era una obra cuya referencia decía «una
+ * estructura tubular simple…» y quedó sin seguimiento: si la orden no es un alquiler simple, la
+ * palabra se saca del título.
+ */
+export function tituloOportunidad(p: {
+  ordenNombre: string;
+  cliente: string | null;
+  direccionObra: string | null;
+  referencia: string | null;
+  simple: boolean;
+}): string {
+  const titulo = [`Propuesta ${p.ordenNombre}`, p.cliente, p.direccionObra, p.referencia].filter(Boolean).join(" — ");
+  if (p.simple) return titulo;
+  return titulo.replace(/ *\bsimples?\b */gi, " ").replace(/ +([,.;:…])/g, "$1").replace(/ {2,}/g, " ").trim();
+}

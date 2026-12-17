@@ -20,7 +20,7 @@
 // id de la acción, que cambia en cada intento: por eso también se busca por la marca vieja.
 
 import { executeKw, type OpcionesRpc } from "@/lib/odoo/client";
-import { CAMPOS_OPORTUNIDAD, camposOportunidad, type DatosOportunidad } from "@/lib/odoo/oportunidad";
+import { CAMPOS_OPORTUNIDAD, camposOportunidad, tituloOportunidad, type DatosOportunidad } from "@/lib/odoo/oportunidad";
 
 const ESCRITURA: OpcionesRpc = { timeoutMs: 45_000 };
 const LECTURA: OpcionesRpc = { timeoutMs: 20_000 };
@@ -258,6 +258,8 @@ export async function vincularOportunidad(p: {
   cliente: string;
   direccionObra: string | null;
   referencia: string | null;
+  /** Alquiler simple: lleva «simple» en el título. Si no, se saca (tituloOportunidad). */
+  simple: boolean;
   neto: number;
   vendedorUserId: number | null;
   tecnicoEmployeeId: number | null;
@@ -289,7 +291,7 @@ export async function vincularOportunidad(p: {
     return { id: o.opportunity_id[0], creada: false, asociada: false, ...(aviso ? { aviso } : {}) };
   }
 
-  const titulo = [`Propuesta ${p.ordenNombre}`, p.cliente, p.direccionObra, p.referencia].filter(Boolean).join(" — ");
+  const titulo = tituloOportunidad(p);
   const candidatas = await executeKw<{ id: number }[]>(
     "crm.lead", "search_read",
     [[["type", "=", "opportunity"], ["partner_id", "child_of", p.partnerId], ["order_ids", "=", false], ["stage_id.is_won", "=", false], ["active", "=", true]]],

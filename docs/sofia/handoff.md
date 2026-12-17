@@ -1,10 +1,17 @@
 # Handoff: CRM con Tomás (antes Sofía), el agente de WhatsApp para clientes
 
-**Actualizado el 15/12/2026.** **Desde el 17/10 el agente se llama Tomás** (JS eligió una voz de hombre para el saludo con audio). La carpeta, los nombres internos del código (`atenderConSofia`, `FichaSofia`…) y la historia de abajo siguen diciendo Sofía.
+**Actualizado el 17/12/2026.** **Desde el 17/10 el agente se llama Tomás** (JS eligió una voz de hombre para el saludo con audio). La carpeta, los nombres internos del código (`atenderConSofia`, `FichaSofia`…) y la historia de abajo siguen diciendo Sofía.
 
  El estado de abajo es el vigente. La historia del 12/10 está más abajo, en «Historia: la charla del 12/10».
 
 Para retomar, decí: «Leé docs/sofia/handoff.md y seguimos con el CRM de WhatsApp».
+
+**17/12 (tarde): permisos de Comercial y quién entra a la Bandeja.**
+- **La pantalla de usuarios** (`6eb8e67`): Comercial con los nombres y el orden del menú (Bandeja · Presupuestos · Clientes · Parámetros · Asistente) y una línea de `ayuda` debajo de cada módulo (campo nuevo en `DefModulo`, acceso.ts). El mensaje de rechazo dice ahora «No tenés acceso a Bandeja.». El menú lleva tildes y minúsculas como la pantalla de permisos (navigation.ts).
+- **La Bandeja sola ya no abre Presupuestos** (`5f84396`): JS cambió la decisión 11 del rediseño al darles la Bandeja a Sandra y Rocío («sólo la bandeja»). `cotizador.heredaDe` = sólo `asistente-comercial`. Sin Presupuestos, la franja de la charla dice «Pedile a JS el cotizador para cotizar desde la charla».
+- **Accesos dados el 17/12 (por SQL, con el OK de JS):** Sandra y Rocío, `clientes-whatsapp: editar` (nada más de Comercial; Tamara no). Juan Agustín y Ezequiel, `postulantes: editar`. Fuera de JS (admin), nadie más tiene Bandeja, Presupuestos, Clientes ni Asistente (Juan Pablo, Bandeja en «ver»); Jorge y Gabriel (perfil Oficina) no tienen nada de Comercial.
+- JS les pasó por Slack un instructivo a Sandra y Rocío (Bandeja) y otro a Juan Agustín (Postulantes).
+- **Abierto, a decidir por JS:** con la Bandeja en «editar» se pueden aprobar las tarjetas «Espera tu OK» (manda el presupuesto con precio y escribe en Odoo) y usar «Mandar ya» / «No es así» de los seguimientos (escriben en Odoo); el instructivo les dice que no las aprueben. Si JS quiere, esos botones pasan a pedir Presupuestos. También: si le da Comercial a Jorge y Gabriel, y si el perfil «Comercial» (plantilla del alta) suma la Bandeja.
 
 **17/12 (tarde): las charlas de postulantes salen de «Con Tomás» (JS).** `CharlaListada.postulante` (bandeja.ts lee `ficha->postulante->puestos`; vale si hay ficha de postulante y no anotó un trabajo) y `armarConTomas` las saltea. Siguen en «Todo» y en la búsqueda; si una se deriva (por ejemplo, un empleado que escribe por su recibo), va a «Te necesitan» como cualquiera.
 

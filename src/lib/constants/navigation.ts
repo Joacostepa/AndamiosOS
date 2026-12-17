@@ -2,7 +2,7 @@ import {
   Building2, Users, Wrench, Package, UserCheck, Bell,
   Settings, FileText, ClipboardList, Calculator, Calendar, HardHat,
   PackagePlus, AlertTriangle, Search, Car, Hammer,
-  MapPin, Fingerprint, Bot, Inbox, ListOrdered, ShieldCheck, FileBarChart, Landmark, SlidersHorizontal, Network, Boxes, Gauge, LifeBuoy,
+  MapPin, Fingerprint, UserPlus, Bot, Inbox, ListOrdered, ShieldCheck, FileBarChart, Landmark, SlidersHorizontal, Network, Boxes, Gauge, LifeBuoy,
   type LucideIcon,
 } from "lucide-react";
 
@@ -95,6 +95,7 @@ export const navigation: NavGroup[] = [
       { title: "Fichadas", href: "/fichadas", icon: Fingerprint },
       { title: "Vehiculos", href: "/vehiculos", icon: Car },
       { title: "Organigrama", href: "/organigrama/lienzo", icon: Network },
+      { title: "Postulantes", href: "/rrhh/postulantes", icon: UserPlus },
     ],
   },
   {

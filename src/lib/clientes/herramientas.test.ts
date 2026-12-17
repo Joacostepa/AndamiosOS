@@ -25,12 +25,12 @@ const MARCELA: Partial<FichaSofia> = {
   enCaba: true, lote: lotePrueba("Los Aromos 1234"), tipoCliente: "particular",
 };
 
-test("son exactamente las 7 de §13, las 4 del alquiler simple, el seguimiento, la imagen de referencia y la foto de la fachada, en orden", () => {
+test("son exactamente las 7 de §13, las 4 del alquiler simple, el seguimiento, el postulante, la imagen de referencia y la foto de la fachada, en orden", () => {
   assert.deepEqual(NOMBRES_HERRAMIENTAS, [
     "anotar_ficha", "validar_cuit", "verificar_direccion", "preparar_cotizacion_facil", "cotizar_alquiler_simple", "preparar_pedido_simple", "pedir_tecnico",
-    "cliente_acepta_alquiler", "revisar_documentos", "pedir_retiro", "agendar_seguimiento", "derivar_a_persona", "mostrar_referencia", "mostrar_fachada",
+    "cliente_acepta_alquiler", "revisar_documentos", "pedir_retiro", "agendar_seguimiento", "anotar_postulante", "derivar_a_persona", "mostrar_referencia", "mostrar_fachada",
   ]);
-  assert.equal(definicionesSofia().length, 14);
+  assert.equal(definicionesSofia().length, 15);
 });
 
 test("ninguna herramienta tiene un campo para identificar a otro cliente", () => {
@@ -1026,4 +1026,74 @@ test("no es ese edificio y la dirección estaba mal: pide la buena; con otra par
   await ejecutarHerramientaSofia("anotar_ficha", { direccion: "Los Aromos 1300, CABA" }, c);
   await ejecutarHerramientaSofia("verificar_direccion", { direccion: "Los Aromos 1300, CABA" }, c);
   assert.equal(c.ficha.fachada, null);
+});
+
+// ── anotar_postulante (JS, 17/12) ────────────────────────────────────────────────────────
+
+test("anotar_postulante: junta de a poco, dice qué falta y avisa a RRHH una sola vez, al terminar", async () => {
+  const guardados: { puestos: string[]; recien: boolean; completo: boolean }[] = [];
+  const ctx = contexto({}, {
+    guardarPostulante: async (d, recien) => { guardados.push({ puestos: [...d.puestos], recien, completo: !!d.completoAt }); },
+  });
+  const r1 = JSON.parse((await ejecutarHerramientaSofia("anotar_postulante", { puestos: ["oficial"], nombre: "Hugo Benítez" }, ctx)).contenido);
+  assert.equal(r1.estado, "faltan_datos");
+  assert.match(r1.falta[0], /experiencia/);
+  assert.ok(r1.falta.some((x: string) => /IERIC/.test(x)));
+  assert.equal(ctx.ficha.tarea, "Busca trabajo · Oficial de andamios");
+  assert.equal(ctx.ficha.nombre, "Hugo Benítez");
+
+  const r2 = JSON.parse((await ejecutarHerramientaSofia("anotar_postulante", {
+    experiencia: "6 años en una empresa de andamios, multidireccional y fachadas", ieric: "si", localidad: "Quilmes",
+    trabaja_actualmente: false, disponibilidad: "ya", referencias: "sí, dos", cv: "no_tiene",
+  }, ctx)).contenido);
+  assert.equal(r2.estado, "listo");
+  assert.ok(ctx.ficha.postulante?.completoAt);
+  // Un dato después de terminar: se guarda, pero el aviso no se repite.
+  await ejecutarHerramientaSofia("anotar_postulante", { notas: "lo recomendó un capataz" }, ctx);
+  assert.deepEqual(guardados.map((g) => g.recien), [false, true, false]);
+  assert.equal(ctx.ficha.postulante?.notas, "lo recomendó un capataz");
+});
+
+test("anotar_postulante: si no quiere seguir, termina con lo que hay; si la base falla, el aviso se reintenta en la próxima", async () => {
+  let falla = true;
+  const avisos: boolean[] = [];
+  const ctx = contexto({}, {
+    guardarPostulante: async (_d, avisar) => {
+      if (falla) throw new Error("base caída");
+      avisos.push(avisar);
+    },
+  });
+  const r1 = JSON.parse((await ejecutarHerramientaSofia("anotar_postulante", { puestos: ["chofer"], termino: true }, ctx)).contenido);
+  // Para el postulante terminó igual (no se le sigue preguntando); el aviso queda pendiente.
+  assert.equal(r1.estado, "listo");
+  assert.ok(ctx.ficha.postulante?.completoAt);
+  assert.equal(ctx.ficha.postulante?.avisadoAt ?? null, null);
+  falla = false;
+  await ejecutarHerramientaSofia("anotar_postulante", { registro: "profesional, camiones de 6 m" }, ctx);
+  await ejecutarHerramientaSofia("anotar_postulante", { notas: "manda el CV a la tarde" }, ctx);
+  assert.deepEqual(avisos, [true, false]);
+  assert.ok(ctx.ficha.postulante?.avisadoAt);
+});
+
+test("anotar_postulante: lo que no quiso contestar no se vuelve a preguntar; los puestos se corrigen; usa el nombre que ya dio", async () => {
+  const ctx = contexto({ contacto: "Ramón Acosta" });
+  await ejecutarHerramientaSofia("anotar_postulante", { puestos: ["chofer", "deposito"] }, ctx);
+  const r = JSON.parse((await ejecutarHerramientaSofia("anotar_postulante", { puestos: ["deposito"], no_quiso_contestar: ["referencias", "cv"] }, ctx)).contenido);
+  assert.deepEqual(ctx.ficha.postulante?.puestos, ["deposito"]);
+  assert.equal(ctx.ficha.postulante?.nombre, "Ramón Acosta");
+  assert.ok(!r.falta.some((x: string) => /registro|referencias|CV|nombre/.test(x)));
+});
+
+test("anotar_postulante: no pisa la tarea de un pedido de la misma charla", async () => {
+  const ctx = contexto({ tarea: "pintar la fachada" });
+  await ejecutarHerramientaSofia("anotar_postulante", { puestos: ["oficial"] }, ctx);
+  assert.equal(ctx.ficha.tarea, "pintar la fachada");
+});
+
+test("anotar_postulante: el esquema es cerrado (ni DNI ni edad)", async () => {
+  const ctx = contexto();
+  const r = await ejecutarHerramientaSofia("anotar_postulante", { dni: "30111222" }, ctx);
+  assert.equal(r.esError, true);
+  const r2 = await ejecutarHerramientaSofia("anotar_postulante", { edad: 40 }, ctx);
+  assert.equal(r2.esError, true);
 });

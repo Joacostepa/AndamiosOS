@@ -110,8 +110,21 @@ function numerosDeMonto(normalizado: string): string | null {
   return null;
 }
 
+/**
+ * «Lucas» como nombre (Lucas Zurieta, 30/11: se le frenó un mensaje por el saludo). Sale del texto
+ * antes de buscar plata sólo si va con mayúscula y como vocativo: después de un saludo, al
+ * principio o tras una coma, y seguido de un signo o del final («Buen día Lucas!», «Gracias Lucas,»,
+ * «Perfecto, Lucas.»). «quinientas Lucas», «son Lucas» o «Lucas 140» siguen frenando (revisión 17/12).
+ */
+const LUCAS_NOMBRE =
+  /(^|[,;:¡!¿?.]\s*|\b(?:[Hh]ola|[Bb]uen d[ií]a|[Bb]uenas(?: tardes| noches)?|[Gg]racias|[Dd]ale|[Pp]erfecto|[Gg]enial|[Ll]isto|[Bb]ueno|[Cc]he|[Gg]usto)\s+)(Lucas|Luca)(?=\s*(?:[,;:.!?]|$))/g;
+
+export function sinNombreLucas(texto: string): string {
+  return texto.replace(LUCAS_NOMBRE, "$1");
+}
+
 export function detectarPlata(texto: string): ResultadoFiltro {
-  const n = normalizar(texto);
+  const n = normalizar(sinNombreLucas(texto));
   const hallazgos: HallazgoPlata[] = [];
   for (const r of REGLAS) {
     const f = primeraCoincidencia(n, r.terminos);

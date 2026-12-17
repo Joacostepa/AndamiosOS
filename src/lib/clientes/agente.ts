@@ -47,6 +47,7 @@ import { mailsEsperandoCelular, vincularMailACharla } from "./mail/correr";
 import { mailDeEsteWhatsapp } from "./mail/vincular";
 import { nombresDe, ultimoEntrante } from "./bandeja";
 import { avisarPush } from "./push";
+import { avisarPostulanteNuevo, guardarPostulanteDeCharla } from "@/lib/rrhh/postulantes-db";
 import type { EstadoCharla } from "./vista";
 
 export { iaClientesActiva } from "./interruptor";
@@ -538,6 +539,14 @@ export function serviciosSofia(db: SupabaseClient, charla: CharlaSofia): Servici
         { ...base, clave: `${clave}:comercial`, destinatarioRol: "comercial" },
         ...(o.logistica ? [{ ...base, clave: `${clave}:operativo`, destinatarioRol: "operativo" as const, espejoSlack: false }] : []),
       ]).catch((e) => console.error("[sofia] aviso al equipo", e));
+    },
+    async guardarPostulante(datos, recienTermino) {
+      // Busca trabajo (JS, 17/12): a RRHH › Postulantes; al terminar, el aviso a Juan Agustín.
+      const id = await guardarPostulanteDeCharla(db, { conversacionId: charla.id, telefono: charla.telefono, datos });
+      if (recienTermino) {
+        await avisarPostulanteNuevo(db, { postulanteId: id, datos, telefono: charla.telefono });
+        await anotarEvento(db, charla.id, "Tomás terminó la entrevista: el postulante quedó en RRHH › Postulantes.").catch((e) => console.error("[tomas] evento postulante", e));
+      }
     },
     async agendarSeguimiento(p) {
       // El último seguimiento que le llegó en esta charla (de los últimos 30 días).

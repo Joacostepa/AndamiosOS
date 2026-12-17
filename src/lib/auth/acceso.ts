@@ -134,6 +134,9 @@ const DEFINICION = [
   { id: "fichadas", titulo: "Fichadas", grupo: "Personal y flota", rutas: ["/fichadas"] },
   { id: "vehiculos", titulo: "Vehículos", grupo: "Personal y flota", rutas: ["/vehiculos"] },
   { id: "organigrama", titulo: "Organigrama", grupo: "Personal y flota", rutas: ["/organigrama"] },
+  // RRHH › Postulantes (JS, 17/12): la mini entrevista que hace Tomás a quien escribe buscando
+  // trabajo (src/lib/rrhh/postulantes.ts). Datos personales: sólo quien lo tiene tildado (y admin).
+  { id: "postulantes", titulo: "Postulantes", grupo: "Personal y flota", rutas: ["/rrhh/postulantes"] },
   { id: "configuracion", titulo: "Configuración", grupo: "Sistema", rutas: ["/configuracion"] },
   // La bandeja de Sistemas (docs/sistemas/propuesta.md): los reportes de errores, correcciones
   // y mejoras que manda cualquiera. Explícito como Socios: las capturas pueden mostrar sueldos
@@ -184,6 +187,7 @@ const RUTAS_DE_ADMIN = ["/configuracion/usuarios"];
  * por qué), en vez de quedar abierto para todos sin que nadie lo note.
  */
 const APIS: Record<string, readonly ModuloId[]> = {
+  "/api/rrhh/postulantes": ["postulantes"],
   "/api/planificacion": ["planificacion"],
   "/api/planificacion/partes": ["planificacion", "partes"],
   "/api/planificacion/empleados": ["planificacion", "partes"],

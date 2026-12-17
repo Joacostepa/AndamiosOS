@@ -38,6 +38,7 @@ import {
 } from "./alquiler-simple.ts";
 import type { Flete } from "../odoo/alquiler-simple.ts";
 import { documentosVacios, estadoDocumentos, leerDocumentos, textoDocumentosParaTomas, type DocumentosAlquiler } from "./documentos.ts";
+import { faltantesPostulante, leerPostulante, LISTA_PUESTOS, postulanteVacio, PREGUNTAS, tareaPostulante, type DatosPostulante } from "../rrhh/postulantes.ts";
 
 // ── La ficha de la charla ───────────────────────────────────────────────────────────────
 
@@ -104,6 +105,11 @@ export type FichaSofia = FichaCliente & {
    * Lo que está acá no se vuelve a pedir.
    */
   reclamados?: DatoReclamado[];
+  /**
+   * Busca trabajo (JS, 17/12): la mini entrevista de primer filtro (anotar_postulante). Se guarda
+   * también en rrhh_postulantes, para RRHH › Postulantes.
+   */
+  postulante?: DatosPostulante | null;
 };
 
 export type DatoReclamado = "mail" | "altura" | "inicio";
@@ -202,6 +208,7 @@ export function leerFicha(guardada: unknown, telefono: string | null): FichaSofi
   f.inicio = leerInicio(f.inicio);
   const dur = f.duracion as { cuando?: unknown; dias?: unknown } | null | undefined;
   f.duracion = dur && typeof dur.cuando === "string" ? { cuando: dur.cuando, dias: typeof dur.dias === "number" ? dur.dias : null } : null;
+  f.postulante = leerPostulante(f.postulante);
   return f;
 }
 
@@ -318,6 +325,12 @@ export type ServiciosSofia = {
    * quién o por qué, sólo suma eso (`actualizada`). Sin seguimiento en la charla, ok: false.
    */
   agendarSeguimiento?(p: { resultado: ResultadoRespuestaSeguimiento; fecha: string | null; loQueDijo: string; competidor?: string | null; motivo?: MotivoPerdida | null }): Promise<{ ok: true; propuestas: string[]; actualizada?: boolean } | { ok: false; motivo: string }>;
+  /**
+   * Busca trabajo (JS, 17/12): guarda lo que juntó Tomás en rrhh_postulantes y, si `recienTermino`,
+   * le avisa a RRHH (la campanita de quien tiene Postulantes). Puede tirar. Sin esto (los tests de
+   * antes), queda sólo en la ficha.
+   */
+  guardarPostulante?(datos: DatosPostulante, recienTermino: boolean): Promise<void>;
   /** YYYY-MM-DD, hora de Buenos Aires. */
   hoy: string;
   /** El momento (para las 24 h del retiro). Sin esto, la hora del servidor. */
@@ -1531,6 +1544,84 @@ async function mostrarFachada(_i: z.infer<typeof esquemaFachada>, { ficha, servi
 
 // ── La lista ───────────────────────────────────────────────────────────────────────────
 
+// ── anotar_postulante (JS, 17/12) ───────────────────────────────────────────────────────
+
+const textoCorto = (max: number) => z.string().trim().min(1).max(max);
+
+const esquemaPostulante = z.object({
+  nombre: textoCorto(120).optional().describe("Nombre y apellido, como lo dijo."),
+  puestos: z.array(z.enum(LISTA_PUESTOS)).min(1).max(4).optional().describe(
+    "Todos los puestos para los que se postula (reemplaza lo anterior: si corrige, pasá la lista nueva entera). ayudante: carga, descarga y tareas básicas; medio_oficial y oficial: de andamios; capataz; chofer: de vehículos de carga; herrero: herrero o soldador; deposito; otro: otro oficio (decilo en notas).",
+  ),
+  experiencia: textoCorto(1200).optional().describe("En qué empresas trabajó, cuánto tiempo y qué hacía (si armó andamios, de qué tipo: tubular, multidireccional, fachadas, bandejas, en altura). Si ya había contado algo, pasá todo junto."),
+  ieric: z.enum(["si", "no", "vencida"]).optional().describe("La tarjeta IERIC: si (vigente), no (no tiene) o vencida."),
+  localidad: textoCorto(120).optional().describe("En qué localidad o partido vive (no la dirección)."),
+  trabaja_actualmente: z.boolean().optional(),
+  disponibilidad: textoCorto(160).optional().describe("Desde cuándo podría arrancar, como lo dijo («ya», «en 15 días», «a partir de enero»)."),
+  registro: textoCorto(200).optional().describe("Choferes: qué registro tiene y con qué vehículos de carga manejó."),
+  soldadura: textoCorto(200).optional().describe("Herreros y soldadores: qué tipo de soldadura hace."),
+  referencias: textoCorto(300).optional().describe("Si tiene referencias de trabajos anteriores y cuántas («sí, dos», «no»)."),
+  cv: z.enum(["mando", "no_tiene"]).optional().describe("mando: ya mandó el CV (foto o PDF); no_tiene: no tiene o no lo quiere mandar."),
+  notas: textoCorto(300).optional().describe("Algo más que sirva a RRHH (lo recomendó alguien, otro oficio, si sólo puede ciertos días). Se suma a lo anterior."),
+  no_quiso_contestar: z.array(z.enum(PREGUNTAS)).max(10).optional().describe("Lo que no quiso o no supo contestar: no se lo vuelvas a preguntar."),
+  termino: z.boolean().optional().describe("true si no quiere contestar más o la charla no da para seguir preguntando: se guarda lo que haya."),
+}).strict();
+
+async function anotarPostulante(i: z.infer<typeof esquemaPostulante>, { ficha, servicios }: ContextoHerramienta): Promise<ResultadoHerramienta> {
+  const p = ficha.postulante ?? postulanteVacio();
+  if (i.nombre !== undefined) p.nombre = i.nombre;
+  // El nombre que ya dio (el sistema le pide el nombre a quien no tiene uno en el perfil).
+  if (!p.nombre && ficha.contacto) p.nombre = ficha.contacto;
+  if (i.puestos?.length) p.puestos = [...new Set(i.puestos)];
+  if (i.experiencia !== undefined) p.experiencia = i.experiencia;
+  if (i.ieric !== undefined) p.ieric = i.ieric;
+  if (i.localidad !== undefined) p.localidad = i.localidad;
+  if (i.trabaja_actualmente !== undefined) p.trabajaActualmente = i.trabaja_actualmente;
+  if (i.disponibilidad !== undefined) p.disponibilidad = i.disponibilidad;
+  if (i.registro !== undefined) p.registro = i.registro;
+  if (i.soldadura !== undefined) p.soldadura = i.soldadura;
+  if (i.referencias !== undefined) p.referencias = i.referencias;
+  if (i.cv !== undefined) p.cv = i.cv;
+  if (i.no_quiso_contestar?.length) p.salteadas = [...new Set([...(p.salteadas ?? []), ...i.no_quiso_contestar])];
+  if (i.notas !== undefined && !p.notas?.includes(i.notas)) p.notas = p.notas ? `${p.notas} · ${i.notas}` : i.notas;
+  ficha.postulante = p;
+  // En la bandeja se ve como «Busca trabajo · Oficial de andamios», no como un pedido. Si la charla
+  // ya tenía un pedido, no se pisa (revisión 17/12).
+  if (!ficha.tarea || ficha.tarea.startsWith("Busca trabajo")) ficha.tarea = tareaPostulante(p);
+  if (!ficha.nombre && p.nombre) ficha.nombre = p.nombre;
+
+  const faltan = faltantesPostulante(p);
+  const ahora = (servicios.ahora?.() ?? new Date()).toISOString();
+  if (!p.completoAt && (faltan.length === 0 || i.termino === true)) p.completoAt = ahora;
+  // El aviso a RRHH sale una vez, cuando la fila terminada quedó guardada. Si guardar falla, queda
+  // en la ficha y se reintenta (todo, aviso incluido) en el próximo anotar_postulante.
+  const avisar = !!p.completoAt && !p.avisadoAt;
+  if (servicios.guardarPostulante) {
+    try {
+      await servicios.guardarPostulante(p, avisar);
+      if (avisar) p.avisadoAt = ahora;
+    } catch (e) {
+      console.error("[tomas] guardar postulante", e);
+    }
+  }
+
+  if (p.completoAt) {
+    return {
+      contenido: json({
+        estado: "listo",
+        que_decir: "Quedó todo para el responsable de personal. Cerrá en un mensaje corto: agradecele, recordale que ahora no hay búsquedas abiertas pero que sus datos quedan guardados, y que si se abre algo para su puesto lo contactan por acá. Sin prometer entrevistas, fechas ni sueldos. No le digas que lo anotaste.",
+      }),
+    };
+  }
+  return {
+    contenido: json({
+      estado: "faltan_datos",
+      falta: faltan,
+      que_hacer: "Preguntá lo que falta en este orden, de a una o dos cosas por mensaje, sin repetir lo que ya contestó. No le digas que lo anotaste.",
+    }),
+  };
+}
+
 // ── agendar_seguimiento (JS, 08/12) ─────────────────────────────────────────────────────
 
 const esquemaAgendar = z.object({
@@ -1642,6 +1733,12 @@ const HERRAMIENTAS: Def[] = [
     descripcion: "Sólo cuando el cliente contesta el seguimiento de una propuesta que ya le mandamos: registra en Odoo lo que dijo y cuándo volver a escribirle (ver «Seguimiento de propuestas»), o que eligió a otro o no sigue (la marca perdida). Si eligió a otro y después cuenta con qué empresa o por qué, usala otra vez con eligio_a_otro, competidor y motivo. Si quiere avanzar o pregunta por montos o condiciones, no la uses: derivá.",
     esquema: esquemaAgendar,
     ejecutar: agendarSeguimiento as Def["ejecutar"],
+  },
+  {
+    nombre: "anotar_postulante",
+    descripcion: "Sólo si escribe buscando trabajo o para dejar un CV (ver «Si busca trabajo»): anota en su ficha de postulante lo que contestó (pasá sólo lo nuevo) y lo guarda para RRHH. Devuelve qué falta preguntar, o «listo» cuando ya está todo (o con termino en true, si no quiere seguir). Nunca lo uses con un cliente.",
+    esquema: esquemaPostulante,
+    ejecutar: anotarPostulante as Def["ejecutar"],
   },
   {
     nombre: "derivar_a_persona",

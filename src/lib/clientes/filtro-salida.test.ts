@@ -182,3 +182,15 @@ test("salida: nunca «asistente digital» (JS, 09/12)", () => {
     assert.ok(r.hallazgos.some((h) => h.codigo === "asistente_digital"));
   }
 });
+
+test("«Lucas» como nombre no es plata; como cantidad, sí (30/11, revisión 17/12)", () => {
+  for (const t of ["Buen día Lucas! Acá Tomás de Andamios Buenos Aires.", "Gracias Lucas, te paso con el equipo", "Perfecto, Lucas. Te lo paso", "Hola Lucas"]) {
+    assert.equal(detectarPlata(t).bloquea, false, t);
+  }
+  for (const t of [
+    "son 140 lucas", "te sale cien lucas", "unas lucas más", "son 140lucas", "cuarenta lukas el metro", "quinientas lucas", "son quince lucas el metro",
+    "te sale una luca por día", "media luca", "lucas 140", "son lucas", "son quinientas Lucas.", "Lucas 140", "Hola lukitas, contame",
+  ]) {
+    assert.equal(detectarPlata(t).bloquea, true, t);
+  }
+});

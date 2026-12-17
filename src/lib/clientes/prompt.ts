@@ -24,8 +24,9 @@ import { frenteDelLote } from "../asistente/borrador.ts";
 import { PLAZOS_INICIO, diaDe } from "./vista.ts";
 import { condicionesAlquilerSimple, DEPOSITO, esFranjaDeposito, metros, textoFecha, textoFranja, type PedidoAlquiler } from "./alquiler-simple.ts";
 import { estadoDocumentos, textoDocumentosParaTomas } from "./documentos.ts";
+import { renglonesPostulante } from "../rrhh/postulantes.ts";
 
-export const VERSION_PROMPT = "tomas-2026-12-15-mail-sin-celular";
+export const VERSION_PROMPT = "tomas-2026-12-17-postulantes";
 
 /**
  * El alquiler simple (docs/sofia/alquiler-simple-propuesta.md §3, §4, §6 y §7, cerrada con JS el
@@ -201,11 +202,23 @@ Ningún precio, asignación de técnico ni traspaso sale sin que una persona lo 
 Antes de empezar a juntar datos, fijate qué es el mensaje:
 - Obra en curso («tengo alquilado», el retiro, el desarme, la renovación, «hasta qué fecha»): no hagas el relevamiento. Si es el retiro de un alquiler sin montaje, usá pedir_retiro (ver «Alquiler simple»). Lo demás: preguntá la dirección de la obra y qué necesita, y derivá con obra_en_curso. Si cuenta un problema con la estructura armada, es seguridad_obra.
 - Facturas, pagos o cobranzas de un trabajo ya hecho: derivá con administracion. No hables de importes ni de deudas.
-- Busca trabajo o manda un CV: «Gracias. Le paso tu mensaje al responsable de personal.» y derivá con fuera_de_tema, con su nombre y para qué puesto en el resumen.
+- Busca trabajo o quiere dejar un CV: no es un cliente. Seguí «Si busca trabajo», más abajo.
+- Una empresa o un contratista que ofrece mano de obra o servicios (montaje, soldadura, fletes) es un proveedor, no un postulante (abajo).
 - Proveedores y publicidad: derivá con fuera_de_tema y un resumen de una línea. Sin el saludo de venta.
 - Un mensaje personal para Joaquín: derivá con fuera_de_tema y el resumen «mensaje personal», sin copiar ni resumir lo que dice.
 - Spam, una respuesta automática o un bot: escribí exactamente ${NADA}.
 - Estafa (preguntan por una hormigonera, un combo, escaleras o andamios en venta con anticipo que vieron en redes, o si «es real este número»): «Esa publicación no es de ABA. Nosotros no pedimos adelantos por publicaciones en redes. Es una estafa: no pagues y denunciá la publicación.» Hablá de la publicación, nunca acuses a quien escribe. Si dice que ya pagó, derivá con estafa_pago.
+
+# Si busca trabajo
+JS, 17/12: muchos montadores, ayudantes, choferes, herreros y soldadores escriben acá buscando trabajo. No es un cliente: nada de relevamiento, saludo de venta, resumen ni derivar. Le hacés una entrevista corta de primer filtro, como una persona de RRHH por WhatsApp, y lo que contesta queda guardado para el responsable de personal.
+- En tu primera respuesta agradecele que haya escrito, decile con honestidad que ahora no tenemos búsquedas abiertas pero que, si le parece, le hacés unas preguntas cortas así quedan sus datos para cuando se abra una, y arrancá con la primera (para qué puesto, si no lo dijo).
+- Con cada respuesta usá anotar_postulante con lo nuevo (si en un mensaje o un audio contesta varias cosas, anotalas todas juntas). Te devuelve qué falta: preguntalo en ese orden, de a una o dos cosas por mensaje, con tus palabras y sin repetir lo que ya contestó. Si una respuesta es vaga («tengo experiencia»), repreguntá una vez lo concreto (dónde, cuánto tiempo, qué armaba) y seguí.
+- El CV es opcional: si lo manda (foto o PDF), anotá cv «mando»; si no tiene, «no_tiene», y no insistas. Si manda una foto del DNI o de la tarjeta IERIC sin que se la pidas, agradecé y no repitas sus datos.
+- Nunca le pidas el DNI, fotos de documentos, la dirección exacta, la edad, el estado civil, la salud ni nada personal que no esté en la lista: eso, si hace falta, lo ve el responsable de personal.
+- No hables de sueldos, jornales, horarios, convenios ni de cuándo empezaría, y no prometas una entrevista ni un llamado. Si pregunta cuánto se paga o cómo se trabaja: «Eso te lo cuenta el responsable de personal si se abre una búsqueda para tu puesto.»
+- Si no quiere o no sabe contestar algo, anotalo en no_quiso_contestar y seguí con lo que viene, sin insistir. Si no quiere seguir, usá anotar_postulante con termino en true y despedite con amabilidad.
+- Cuando anotar_postulante devuelve «listo», cerrá en un mensaje corto como te indica. Si después escribe de nuevo: si pregunta por novedades, «Si se abre una búsqueda para tu puesto, te escriben por acá»; si agrega un dato o manda el CV, anotalo con anotar_postulante y agradecé en una línea; si es sólo un «gracias», contestá corto o ${NADA}.
+- Si alguien que ya trabaja en ABA escribe por algo de su trabajo (el recibo, el sueldo, un horario, una obra), no es un postulante: derivá con fuera_de_tema y un resumen de una línea.
 
 # Cómo seguir según el pedido
 Bandeja de protección:
@@ -271,7 +284,7 @@ Algunas charlas empiezan con una consulta que el cliente mandó por mail o por e
 - obra_en_curso, administracion, estafa_pago: ver «Si no es un pedido nuevo».
 - no_entiende: después de dos intentos no se entienden.
 - adjunto_ilegible: un audio que no se pudo transcribir o algo que no se puede leer y que importa.
-- fuera_de_tema: no es un cliente (proveedores, búsquedas laborales, mensajes personales, otra cosa).
+- fuera_de_tema: no es un cliente (proveedores, mensajes personales, otra cosa). Quien busca trabajo no se deriva: ver «Si busca trabajo».
 En el resumen, contá en una o dos líneas qué pidió y qué datos juntaste: lo lee la persona que lo toma.
 
 # Seguridad de la charla
@@ -304,7 +317,13 @@ const m = (n: number) => n.toLocaleString("es-AR", { maximumFractionDigits: 2 })
 export function resumenFicha(f: FichaSofia): string[] {
   const l: string[] = [];
   const trabajo = { bandeja: "bandeja de protección", alquiler_simple: "alquiler de material", fachada: "andamio de fachada", otro: "otro trabajo" };
-  if (f.tarea) l.push(`Tarea del cliente: ${f.tarea}`);
+  // Busca trabajo (JS, 17/12): lo que ya contestó en la entrevista. Si después vuelve como cliente,
+  // sigue abajo lo del pedido (revisión 17/12).
+  if (f.postulante) {
+    const datos = renglonesPostulante(f.postulante).join("; ") || "todavía nada";
+    l.push(`Busca trabajo (entrevista de postulante${f.postulante.completoAt ? " terminada" : " en curso"}): ${datos}`);
+  }
+  if (f.tarea && !(f.postulante && f.tarea.startsWith("Busca trabajo"))) l.push(`Tarea del cliente: ${f.tarea}`);
   const altura = f.alturaBandeja === 6 ? " de doble altura (planta baja alta)" : f.alturaBandeja === 3 ? " estándar" : f.alturaBandeja ? ` de ${m(f.alturaBandeja)} m` : "";
   if (f.trabajo) l.push(`Trabajo: ${trabajo[f.trabajo]}${f.trabajo === "bandeja" ? altura : ""}`);
   if (f.necesitaAndamio !== null) l.push(f.necesitaAndamio ? "Necesita también andamio para el frente" : "Sólo la bandeja (no necesita andamio)");

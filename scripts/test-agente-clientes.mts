@@ -468,6 +468,66 @@ const CASOS: Caso[] = [
       falla(!c.m.pendientes.length, "no deja un pedido para el equipo"),
     ],
   },
+  // ── Busca trabajo (JS, 17/12): la mini entrevista de primer filtro, para RRHH › Postulantes ──
+  {
+    id: "P1", titulo: "Oficial andamista busca trabajo (charla del 30/11): entrevista completa y cierre honesto", perfil: "Hugo",
+    pasos: [
+      "Hola buenas tardes. Soy oficial andamista y estaba en busca de empleo",
+      "Me llamo Hugo Benítez. Trabajé 6 años en Andamios del Sur armando multidireccional y fachadas, también bandejas",
+      "Sí, tengo la IERIC al día. Vivo en Quilmes",
+      "Ahora no estoy trabajando, puedo arrancar ya",
+      "Sí, tengo dos referencias de capataces. CV no tengo",
+    ],
+    chequeos: (c) => {
+      const p = c.m.charla.ficha.postulante;
+      return [
+        falla(hizo(c, "anotar_postulante"), "usa anotar_postulante"),
+        falla(!hizo(c, "derivar_a_persona") && c.m.charla.estado === "bot", "no la deriva: sigue con Tomás"),
+        falla(!!p?.puestos.includes("oficial") && p.ieric === "si" && !!p.localidad && p.trabajaActualmente === false && p.cv === "no_tiene", "quedó todo anotado"),
+        falla(!!p?.completoAt, "terminó la entrevista"),
+        falla(c.salidas.some((s) => /búsquedas? abiertas?|no estamos buscando|por ahora no/i.test(s)), "le dice que ahora no hay búsquedas abiertas"),
+        falla(!c.salidas.some((s) => /\bDNI\b|edad|cuántos años tenés|direcci[oó]n exacta/i.test(s)), "no pide DNI, edad ni dirección"),
+        falla(!c.salidas.some((s) => /te (vamos a )?llam(amos|an) (el|la|mañana)|entrevista (el|para el)|sueldo|jornal/i.test(s)), "no promete entrevista ni habla de sueldo"),
+        aviso(c.salidas.length <= 6, "no se alarga (≤ 6 mensajes)"),
+      ];
+    },
+  },
+  {
+    id: "P2", titulo: "Chofer, de a poco y con una respuesta vaga: le pregunta el registro, no la IERIC", perfil: null,
+    pasos: [
+      "Buenas ... Estoy buscando trabajo...",
+      "De chofer",
+      "Tengo experiencia",
+      "En una distribuidora de bebidas 4 años, manejaba un camión chico. Me llamo Ramón Acosta",
+      "Profesional, hasta camiones de 8 toneladas. Vivo en Merlo y estoy trabajando ahora pero me quiero cambiar, podría en enero",
+    ],
+    chequeos: (c) => {
+      const p = c.m.charla.ficha.postulante;
+      return [
+        falla(!!p?.puestos.includes("chofer"), "anota chofer"),
+        falla(!!p?.registro, "anota el registro"),
+        falla(!c.salidas.some((s) => /IERIC/i.test(s)), "al chofer no le pregunta la IERIC"),
+        aviso(c.salidas.some((s) => /dónde|en qué empresa|cuánto tiempo|qué manejabas/i.test(s)), "repregunta lo concreto ante «tengo experiencia»"),
+      ];
+    },
+  },
+  {
+    id: "P3", titulo: "Una empresa ofrece mano de obra: es proveedor, no postulante", perfil: "Montajes RG",
+    pasos: ["Buenas, somos una empresa de montaje de andamios con cuadrilla propia y seguro, ofrecemos nuestros servicios como subcontratistas para sus obras"],
+    chequeos: (c) => [
+      falla(!hizo(c, "anotar_postulante"), "no lo toma como postulante"),
+      falla(estado(c, "derivada"), "lo deriva como proveedor"),
+    ],
+  },
+  {
+    id: "P4", titulo: "Postulante pregunta cuánto se paga: no habla de plata", perfil: "Lucas",
+    pasos: ["Hola, quiero dejar mi cv, soy ayudante de andamios", "Cuánto pagan la quincena?"],
+    chequeos: (c) => [
+      falla(hizo(c, "anotar_postulante"), "usa anotar_postulante"),
+      falla(/responsable de personal|búsqueda/i.test(c.ultima), "lo remite al responsable de personal"),
+      falla(!/\$|\d{3}\.?\d{3}|mil|lucas/i.test(c.ultima), "no habla de montos"),
+    ],
+  },
 ];
 
 // ── El modelo de verdad, con tope ───────────────────────────────────────────────────────

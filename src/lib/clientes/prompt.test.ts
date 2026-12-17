@@ -157,7 +157,7 @@ test("las frases fijas nuevas del prompt pasan el filtro de salida", () => {
 });
 
 test("el bloque del alquiler simple: §3, §6 y §7, sin montos ni porcentajes, adentro del bloque fijo", () => {
-  assert.equal(VERSION_PROMPT, "tomas-2026-12-15-mail-sin-celular");
+  assert.equal(VERSION_PROMPT, "tomas-2026-12-17-postulantes");
   assert.ok(INSTRUCCIONES.includes(ALQUILER_SIMPLE), "va en el bloque con caché, igual para todas las charlas");
   for (const regla of [
     // JS, 14/12: sale solo, anclaje del cliente, suma a su andamio, piezas sueltas y más de 30 días.
@@ -406,4 +406,15 @@ test("habla como un vendedor porteño, no en neutro ni copiando el prompt (JS, 0
   assert.match(INSTRUCCIONES, /Hablá como un vendedor porteño por WhatsApp/);
   assert.match(INSTRUCCIONES, /nunca copies sus frases tal cual/);
   assert.match(INSTRUCCIONES, /Así sí: «Sí, vendemos andamios multidireccionales nuevos\./);
+});
+
+test("resumenFicha: un postulante se ve como entrevista, no como pedido (JS, 17/12)", () => {
+  const f = leerFicha({ tarea: "Busca trabajo · Chofer", postulante: { puestos: ["chofer"], localidad: "Merlo" } }, "5491100000000");
+  assert.deepEqual(resumenFicha(f), ["Busca trabajo (entrevista de postulante en curso): Puesto: Chofer; Vive en: Merlo"]);
+  // Si vuelve como cliente, Tomás ve también el pedido.
+  const g = leerFicha({ tarea: "pintar la fachada", direccion: "Gorriti 4500", postulante: { puestos: ["chofer"] } }, "5491100000000");
+  assert.ok(resumenFicha(g).includes("Tarea del cliente: pintar la fachada"));
+  assert.ok(resumenFicha(g).some((x) => x.startsWith("Dirección: Gorriti 4500")));
+  assert.match(INSTRUCCIONES, /# Si busca trabajo/);
+  assert.match(INSTRUCCIONES, /anotar_postulante/);
 });

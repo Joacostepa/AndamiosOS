@@ -1,10 +1,16 @@
 # Handoff: CRM con Tomás (antes Sofía), el agente de WhatsApp para clientes
 
-**Actualizado el 17/12/2026.** **Desde el 17/10 el agente se llama Tomás** (JS eligió una voz de hombre para el saludo con audio). La carpeta, los nombres internos del código (`atenderConSofia`, `FichaSofia`…) y la historia de abajo siguen diciendo Sofía.
+**Actualizado el 18/12/2026.** **Desde el 17/10 el agente se llama Tomás** (JS eligió una voz de hombre para el saludo con audio). La carpeta, los nombres internos del código (`atenderConSofia`, `FichaSofia`…) y la historia de abajo siguen diciendo Sofía.
 
  El estado de abajo es el vigente. La historia del 12/10 está más abajo, en «Historia: la charla del 12/10».
 
 Para retomar, decí: «Leé docs/sofia/handoff.md y seguimos con el CRM de WhatsApp».
+
+**18/12: «Gasto de Tomás» en Comercial › Parámetros (`104966e`, en producción).** JS: ver el gasto diario de Tomás en plata; en dólares. Pestaña sólo para socios (`exigirSociosApi` en la ruta, `permisosDireccion(...).conSocios` en la página): hoy, ayer, promedio por día hábil, el mes con proyección, el mes pasado; barras por día (30/60/90) con el desglose al pasar el mouse, tabla «Ver día por día», «De qué se fue» y las 10 charlas que más gastaron.
+- **De dónde sale:** las respuestas de Tomás ya tenían su costo en `cli_api_mensajes.costo_usd` (desde el 27/11). Lo demás se anota desde el 18/12 en `ia_gasto` (migración `20261217000002_ia_gasto.sql`, **aplicada el 18/12**): documentos (Haiku), seguimiento, mail, fachada, «Mejorar con IA» y cotizador, con `anotarGasto` (src/lib/ia/gasto.ts, nunca tira). Las cuentas se hacen en la base (`ia_gasto_por_dia`, `ia_gasto_charlas`, sólo la clave de servicio) por día de Buenos Aires; lo puro en `src/lib/ia/gasto-resumen.ts` (con tests).
+- Es estimado con la lista de precios de `src/lib/asistente/costo.ts`; la factura real está en la consola de Anthropic. El asistente comercial sigue con lo suyo en «Uso».
+- **Hueco conocido:** un pedido que falla a mitad (respuesta cortada que tira en `messages.parse`) se cobra y no queda anotado. Si cambia un precio, actualizar `costo.ts` (en `ia_gasto.uso` queda el `usage` crudo para recalcular).
+- Gasto real de las charlas al 18/12: entre US$ 1 y 7 por día (fin de semana menos), unos US$ 83 desde el 27/11.
 
 **17/12 (tarde): permisos de Comercial y quién entra a la Bandeja.**
 - **La pantalla de usuarios** (`6eb8e67`): Comercial con los nombres y el orden del menú (Bandeja · Presupuestos · Clientes · Parámetros · Asistente) y una línea de `ayuda` debajo de cada módulo (campo nuevo en `DefModulo`, acceso.ts). El mensaje de rechazo dice ahora «No tenés acceso a Bandeja.». El menú lleva tildes y minúsculas como la pantalla de permisos (navigation.ts).

@@ -6,6 +6,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
+import { anotarGasto } from "../../ia/gasto.ts";
 import type { MailLeido } from "./leer.ts";
 
 const MODELO = "claude-opus-5-5";
@@ -69,6 +70,7 @@ export async function clasificarMail(m: MailLeido): Promise<ClasificacionMail> {
     messages: [{ role: "user", content: pedidoClasificar(m) }],
     output_config: { effort: "low", format: zodOutputFormat(Clasificacion) },
   });
+  await anotarGasto({ origen: "mail", modelo: MODELO, uso: r.usage });
   if (r.stop_reason === "refusal" || !r.parsed_output) throw new Error("El modelo no clasificó el mail.");
   return r.parsed_output;
 }

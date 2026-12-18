@@ -7,6 +7,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { anotarGasto } from "../ia/gasto.ts";
 
 const MODELO = "claude-opus-5-5";
 
@@ -99,6 +100,7 @@ async function pedirPropuesta(sistema: string, bloques: Anthropic.ContentBlockPa
     // Es leer y ubicar datos: con poco pensamiento alcanza y tarda segundos, no minutos.
     output_config: { effort: "low", format: zodOutputFormat(Propuesta) },
   });
+  await anotarGasto({ origen: "cotizador", modelo: MODELO, uso: respuesta.usage });
   if (respuesta.stop_reason === "refusal") throw new Error("La IA no pudo leer lo que pegaste. Cargalo a mano o probá con otro texto.");
   if (!respuesta.parsed_output) throw new Error("La IA no devolvió los datos: probá de nuevo.");
   const u = respuesta.usage;

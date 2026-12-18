@@ -6,6 +6,7 @@
 // La dirección y el período NO van en el texto: los agrega la plantilla (textosAutomaticos).
 
 import Anthropic from "@anthropic-ai/sdk";
+import { anotarGasto } from "../ia/gasto.ts";
 
 const MODELO = "claude-opus-5-5";
 
@@ -38,6 +39,7 @@ export async function mejorarAlcance(p: { texto: string; renglones: string[]; ti
     // Es redactar un párrafo: con poco pensamiento alcanza y tarda segundos.
     output_config: { effort: "low" },
   });
+  await anotarGasto({ origen: "cotizador", modelo: MODELO, uso: respuesta.usage });
   if (respuesta.stop_reason === "refusal") throw new Error("La IA no pudo redactar el alcance. Escribilo a mano.");
   const texto = respuesta.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("").trim().replace(/^["«]|["»]$/g, "");
   if (!texto) throw new Error("La IA no devolvió el texto: probá de nuevo.");

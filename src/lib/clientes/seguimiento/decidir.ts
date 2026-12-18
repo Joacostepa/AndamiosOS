@@ -10,6 +10,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
+import { anotarGasto } from "../../ia/gasto.ts";
 import { TEXTO_BLOQUEO, TEXTO_NUMERO_NUEVO, TEXTO_SEGUIMIENTO, type Bloqueo } from "./reglas.ts";
 
 const MODELO = "claude-opus-5-5";
@@ -138,6 +139,7 @@ export async function decidirSeguimiento(d: DatosSeguimiento): Promise<DecisionS
     messages: [{ role: "user", content: pedidoSeguimiento(d) }],
     output_config: { effort: "medium", format: zodOutputFormat(Decision) },
   });
+  await anotarGasto({ origen: "seguimiento", modelo: MODELO, uso: r.usage });
   if (r.stop_reason === "refusal" || !r.parsed_output) throw new Error("El modelo no devolvió una decisión.");
   return r.parsed_output;
 }

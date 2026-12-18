@@ -182,6 +182,8 @@ export type RepoSofia = {
    */
   cambiarEstado(id: string, estado: "espera_ok" | "derivada", motivo: string, desde: EstadoCharla[]): Promise<boolean>;
   sumarCosto(id: string, usd: number): Promise<void>;
+  /** Lo que costó leer los documentos del alquiler, para «Gasto de Tomás» (ia_gasto). Opcional. */
+  anotarGastoDocumentos?(id: string, usd: number): Promise<void>;
   /** Gasto de hoy (Buenos Aires): de este teléfono y de todas las charlas. */
   gastoHoy(telefono: string): Promise<{ telefono: number; global: number }>;
   /** Lo pendiente de esta charla, en palabras y sin montos («cotización #12: pendiente de revisión»). */
@@ -990,6 +992,7 @@ async function documentosDelTurno(repo: RepoSofia, id: string, ficha: FichaSofia
   try {
     const r = await procesarDocumentos(ficha, items, deps);
     if (r.cambio) await repo.guardarFicha(id, ficha);
+    if (r.costoUsd > 0) await repo.anotarGastoDocumentos?.(id, r.costoUsd).catch(() => {});
     return r.costoUsd;
   } catch (e) {
     await repo.evento(id, `No se pudieron revisar los documentos del alquiler (${e instanceof Error ? e.message.slice(0, 200) : "error"}). Miralos en la charla.`).catch(() => {});

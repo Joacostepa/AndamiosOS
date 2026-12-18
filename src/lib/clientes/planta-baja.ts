@@ -9,6 +9,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
+import { anotarGasto } from "../ia/gasto.ts";
 
 const MODELO = "claude-opus-5-5";
 
@@ -57,6 +58,7 @@ export async function leerFachada(jpg: Buffer, franja: [number, number] | null):
     // Ubicar dos bordes y elegir entre tres: con un pensamiento medio alcanza (~3 s).
     output_config: { effort: "medium", format: zodOutputFormat(Lectura) },
   });
+  await anotarGasto({ origen: "fachada", modelo: MODELO, uso: respuesta.usage });
   const l = respuesta.parsed_output;
   if (respuesta.stop_reason === "refusal" || !l) return { plantaBaja: "no_se_ve", detalle: "No se pudo leer la foto.", bordes: null };
   return { plantaBaja: l.planta_baja, detalle: l.detalle.trim().slice(0, 300), bordes: franja ? [l.izquierda, l.derecha] : null };

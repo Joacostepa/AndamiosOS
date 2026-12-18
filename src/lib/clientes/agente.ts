@@ -26,7 +26,8 @@ import { mandarReferencia } from "./referencias-envio";
 import { mandarFotoFachada } from "./foto-fachada-envio";
 import { parametrosAlquilerDesdeFilas } from "./alquiler-simple";
 import { adjuntarArchivosAOrden, barrioDeDireccion, fleteParaUbicacion, fletesAlquilerSimple, lugarParaFlete } from "@/lib/odoo/alquiler-simple";
-import { clasificadorClaude, type DepsDocumentos } from "./documentos";
+import { clasificadorClaude, MODELO_DOCUMENTOS, type DepsDocumentos } from "./documentos";
+import { anotarGasto } from "@/lib/ia/gasto";
 import { entregaDelPresupuesto } from "./aprobacion-alquiler";
 import { leerFicha, type FichaSofia, type PresupuestoAlquiler, type ResultadoFleteAlquiler, type ServiciosSofia } from "./herramientas";
 import { atenderCharla, type ArchivoModelo, type CharlaSofia, type DepsSofia, type FilaHistoria, type ItemNuevo, type RepoSofia, type ResultadoTurno } from "./turno";
@@ -279,6 +280,9 @@ export function repoSofia(db: SupabaseClient, cliente?: Anthropic): RepoSofia {
       const cambio = !!data?.length;
       if (cambio) await avisarPush(db, { tipo: "necesita", conversacionId: id, texto: `${estado === "espera_ok" ? "Espera tu OK" : "Tomás la pasó a una persona"}: ${motivo}` });
       return cambio;
+    },
+    async anotarGastoDocumentos(id, usd) {
+      await anotarGasto({ origen: "documentos", modelo: MODELO_DOCUMENTOS, usd, conversacionId: id });
     },
     async sumarCosto(id, usd) {
       await db.rpc("cli_sumar_costo", { p_conversacion: id, p_usd: Math.round(usd * 100_000) / 100_000 });

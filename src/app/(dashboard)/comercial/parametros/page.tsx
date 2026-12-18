@@ -5,7 +5,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { usePuedeEditar } from "@/components/providers/acceso-provider";
+import { useAcceso, usePuedeEditar } from "@/components/providers/acceso-provider";
 import { useParametrosCotizacion } from "@/hooks/use-parametros-cotizacion";
 import { Tarifas } from "@/components/parametros-cotizacion/tarifas";
 import { ListaDeAlquiler } from "@/components/parametros-cotizacion/lista-alquiler";
@@ -15,6 +15,8 @@ import { Renders } from "@/components/parametros-cotizacion/renders";
 import { Historial } from "@/components/parametros-cotizacion/historial";
 import { Vendedores } from "@/components/parametros-cotizacion/vendedores";
 import { Uso } from "@/components/parametros-cotizacion/uso";
+import { GastoTomas } from "@/components/parametros-cotizacion/gasto-tomas";
+import { permisosDireccion } from "@/lib/direccion/permisos";
 
 // Parámetros de cotización — todo lo que el asistente comercial usa para cotizar.
 //
@@ -26,6 +28,8 @@ import { Uso } from "@/components/parametros-cotizacion/uso";
 export default function ParametrosCotizacionPage() {
   const { data, isLoading, error } = useParametrosCotizacion();
   const puedeEditar = usePuedeEditar("parametros-cotizacion");
+  // Gasto de Tomás: sólo los socios (JS, 17/12/2026). La ruta lo vuelve a exigir.
+  const esSocio = permisosDireccion(useAcceso()).conSocios;
 
   if (isLoading) {
     return (
@@ -82,6 +86,7 @@ export default function ParametrosCotizacionPage() {
           <TabsTrigger value="historial">Historial</TabsTrigger>
           {/* Lo que gasta cada uno: sólo admin o quien edita (la ruta también lo exige). */}
           {puedeEditar && <TabsTrigger value="uso">Uso</TabsTrigger>}
+          {esSocio && <TabsTrigger value="gasto-tomas">Gasto de Tomás</TabsTrigger>}
         </TabsList>
         <TabsContent value="tarifas" className="pt-2">
           <Tarifas parametros={data.parametros} puedeEditar={puedeEditar} />
@@ -107,6 +112,11 @@ export default function ParametrosCotizacionPage() {
         {puedeEditar && (
           <TabsContent value="uso" className="pt-2">
             <Uso />
+          </TabsContent>
+        )}
+        {esSocio && (
+          <TabsContent value="gasto-tomas" className="pt-2">
+            <GastoTomas />
           </TabsContent>
         )}
       </Tabs>

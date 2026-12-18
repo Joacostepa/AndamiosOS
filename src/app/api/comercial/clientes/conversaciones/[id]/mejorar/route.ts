@@ -28,7 +28,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     const db = createAdminClient();
     const charla = await leerCharla(db, id);
     if (!charla) return NextResponse.json({ error: "No existe esa charla." }, { status: 404 });
-    const texto = await mejorarTexto(await leerHilo(db, id), parsed.data.texto);
+    const texto = await mejorarTexto(await leerHilo(db, id), parsed.data.texto, id);
     return NextResponse.json({ texto }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return errorResponse(e);

@@ -8,6 +8,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
+import { anotarGasto } from "../ia/gasto.ts";
 import type { ItemHilo } from "./vista.ts";
 
 const MODELO = "claude-opus-5-5";
@@ -81,7 +82,7 @@ export function limpiarPropuesta(texto: string): string {
 
 const Propuesta = z.object({ texto: z.string() });
 
-export async function mejorarTexto(items: ItemHilo[], borrador: string): Promise<string> {
+export async function mejorarTexto(items: ItemHilo[], borrador: string, conversacionId?: string): Promise<string> {
   const respuesta = await new Anthropic().messages.parse({
     model: MODELO,
     max_tokens: 4000,
@@ -90,6 +91,7 @@ export async function mejorarTexto(items: ItemHilo[], borrador: string): Promise
     // Es corregir un mensaje corto: con poco pensamiento alcanza y tarda segundos.
     output_config: { effort: "low", format: zodOutputFormat(Propuesta) },
   });
+  await anotarGasto({ origen: "mejorar_texto", modelo: MODELO, uso: respuesta.usage, conversacionId });
   if (respuesta.stop_reason === "refusal") throw new Error("La IA no pudo mejorar este texto: mandalo como está o cambialo a mano.");
   const texto = respuesta.parsed_output ? limpiarPropuesta(respuesta.parsed_output.texto) : "";
   if (!texto) throw new Error("La IA no devolvió una propuesta: probá de nuevo.");

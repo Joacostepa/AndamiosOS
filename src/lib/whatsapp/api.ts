@@ -12,6 +12,7 @@
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { MAX_TEXTO, partir } from "./formato";
+import { conReintento, esErrorPasajero } from "./reintento";
 
 const GRAPH = "https://graph.facebook.com";
 const version = () => process.env.WHATSAPP_GRAPH_VERSION || "v23.0";
@@ -75,6 +76,11 @@ const recortar = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}
  * devuelve el wamid que asignó Meta: con él se cruzan después los avisos de entrega.
  */
 async function mensajes(cuerpo: Record<string, unknown>, numero?: string | null): Promise<string> {
+  // Si Meta lo rechaza por un problema suyo de unos segundos, se prueba otra vez (reintento.ts).
+  return conReintento(() => mensajeUnaVez(cuerpo, numero), (e) => e instanceof ErrorWhatsapp && esErrorPasajero(e.status, e.codigo));
+}
+
+async function mensajeUnaVez(cuerpo: Record<string, unknown>, numero?: string | null): Promise<string> {
   const desde = numero || process.env.WHATSAPP_PHONE_NUMBER_ID;
   const res = await fetch(`${GRAPH}/${version()}/${desde}/messages`, {
     method: "POST",

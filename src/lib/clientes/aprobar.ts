@@ -99,7 +99,7 @@ import {
   textoEntraSinPagarMas, textoPlataforma, validarCorreccionAlquiler,
   type ContextoRecalculo, type CorreccionAlquiler, type PayloadAlquiler, type RecalculoAlquiler, type TipoCorreccionAlquiler,
 } from "./aprobacion-alquiler";
-import { PAREJAS_15_10, siguienteEnTurno, tecnicoDeOdoo, type Asignacion } from "./asignacion";
+import { PAREJAS_15_10, siguienteEnTurno, unaPorNombre, type Asignacion } from "./asignacion";
 import { avisarQueLaTiene, nombresDe, personaPorNombre } from "./bandeja";
 import { mandarArchivo, mandarPropuesta, mandarTexto } from "./envio";
 import { marcarPropuestaEnviada } from "./seguimiento/al-mandar";
@@ -512,16 +512,15 @@ export async function pdfVistaPrevia(db: Db, conversacionId: string, id: string,
 
 const sinTildes = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "");
 
-/** El registro de Odoo de una persona por su nombre de pila («Jorge» → «RIVEROS, Jorge»). null si no hay uno solo. */
+/** El registro de Odoo de una persona por su nombre de pila («Jorge» → «RIVEROS, Jorge»). null si no hay o no se sabe cuál (unaPorNombre). */
 async function idOdooPorNombre(modelo: "hr.employee" | "res.users", nombre: string | null): Promise<{ id: number; nombre: string } | null> {
   if (!nombre?.trim()) return null;
   const pila = nombre.trim().split(/\s+/)[0];
   const formas = [...new Set([pila, sinTildes(pila)])];
   const dominio = formas.length === 2 ? ["|", ["name", "ilike", formas[0]], ["name", "ilike", formas[1]]] : [["name", "ilike", formas[0]]];
   const filas = await executeKw<{ id: number; name: string }[]>(modelo, "search_read", [dominio], { fields: ["id", "name"], limit: 20 }, { timeoutMs: 15_000 });
-  const config = { parejas: [{ tecnico: nombre, asistente: "", recibeTurno: true }], asistenteSimple: "" };
-  const iguales = filas.filter((f) => tecnicoDeOdoo(f.name, config));
-  return iguales.length === 1 ? { id: iguales[0].id, nombre: iguales[0].name } : null;
+  const una = unaPorNombre(filas, nombre);
+  return una ? { id: una.id, nombre: una.name } : null;
 }
 
 async function idsDePareja(p: { tecnico: string | null; asistente: string | null }) {

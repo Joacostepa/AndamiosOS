@@ -115,6 +115,22 @@ function mismaPersona(nombre: string, clave: string): boolean {
   return c.length > 0 && c.every((p) => n.has(p));
 }
 
+/**
+ * La persona de Odoo que es «Gabriel», entre las que lo nombran (empleados o usuarios). Si hay
+ * más de una, la que se llama así de primer nombre: «STEPANSKY, Gabriel» y no «CUELLAR OJEDA,
+ * Walter Gabriel» (28/12: desde que se dio de alta a ese operario, el 18/11, las charlas de
+ * Gabriel quedaban sin técnico). Sirve para «APELLIDO, Nombre» y para «Nombre Apellido».
+ * null si no hay ninguna o si quedan dos con el mismo primer nombre.
+ */
+export function unaPorNombre<T extends { name: string }>(filas: readonly T[], nombre: string): T | null {
+  const iguales = filas.filter((f) => mismaPersona(f.name, nombre));
+  if (iguales.length <= 1) return iguales[0] ?? null;
+  const pila = palabras(nombre)[0];
+  const primerNombre = (n: string) => palabras(n.includes(",") ? n.slice(n.indexOf(",") + 1) : n)[0];
+  const deNombre = iguales.filter((f) => primerNombre(f.name) === pila);
+  return deNombre.length === 1 ? deNombre[0] : null;
+}
+
 /** La pareja de un técnico, por su clave o por como lo escribe Odoo. null si no es de ninguna. */
 export function tecnicoDeOdoo(nombre: string | null | undefined, config: ConfigParejas): Pareja | null {
   if (!nombre?.trim()) return null;

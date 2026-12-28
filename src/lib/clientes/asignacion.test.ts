@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  PAREJAS_15_10, asignarPareja, cuentaDeSocio, siguienteEnTurno, tecnicoDeOdoo,
+  PAREJAS_15_10, asignarPareja, cuentaDeSocio, siguienteEnTurno, tecnicoDeOdoo, unaPorNombre,
   type ClienteAsignacion, type ContextoAsignacion, type CuentaSocio,
 } from "./asignacion.ts";
 
@@ -136,4 +136,18 @@ test("los técnicos de Odoo se reconocen por palabra, sin tildes ni mayúsculas"
   assert.equal(tecnicoDeOdoo("Gabriel Stepansky", PAREJAS_15_10)?.asistente, "Sandra");
   assert.equal(tecnicoDeOdoo("Jorgelina Paz", PAREJAS_15_10), null);
   assert.equal(tecnicoDeOdoo(null, PAREJAS_15_10), null);
+});
+
+test("unaPorNombre: con dos «Gabriel» en Odoo, el que se llama así de primer nombre (28/12)", () => {
+  const empleados = [
+    { id: 56, name: "CUELLAR OJEDA, Walter Gabriel" },
+    { id: 2, name: "STEPANSKY, Gabriel" },
+  ];
+  assert.equal(unaPorNombre(empleados, "Gabriel")?.id, 2);
+  assert.equal(unaPorNombre([{ id: 3, name: "RIVEROS, Jorge" }], "Jorge")?.id, 3, "uno solo, como antes");
+  assert.equal(unaPorNombre([{ id: 1, name: "STEPANSKY, Joaquin" }], "Joaquín")?.id, 1, "sin tilde");
+  assert.equal(unaPorNombre([{ id: 90, name: "Gabriel Stepansky" }, { id: 91, name: "Walter Gabriel Cuellar" }], "Gabriel")?.id, 90, "usuarios: Nombre Apellido");
+  assert.equal(unaPorNombre([{ id: 1, name: "PÉREZ, Gabriel" }, { id: 2, name: "STEPANSKY, Gabriel" }], "Gabriel"), null, "dos con el mismo primer nombre: no se sabe");
+  assert.equal(unaPorNombre([{ id: 1, name: "GABRIELLI, Ana" }], "Gabriel"), null, "no es una palabra entera");
+  assert.equal(unaPorNombre([], "Gabriel"), null);
 });

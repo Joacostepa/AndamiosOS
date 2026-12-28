@@ -11,14 +11,14 @@ import { ListaCharlas, type Elegir } from "@/components/clientes/lista-charlas";
 import { HiloCharla } from "@/components/clientes/hilo-charla";
 import { CajaRespuesta } from "@/components/clientes/caja-respuesta";
 import { BarraDecision, useModoPanel } from "@/components/clientes/tarjeta-aprobacion";
-import { AsignarCharla, textoPareja } from "@/components/clientes/asignar-charla";
+import { AsignarCharla } from "@/components/clientes/asignar-charla";
 import { BotonNotificaciones } from "@/components/clientes/notificaciones";
 import { BotonAsistente } from "@/components/asistente/cajon";
 import { CompartirLink } from "@/components/clientes/compartir-link";
 import { FranjaPresupuesto, useAbrirCotizador } from "@/components/clientes/franja-presupuesto";
 import { FranjaSeguimiento } from "@/components/clientes/franja-seguimiento";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PastillaCanal, PastillaEstado, PastillaGamaAlta, PastillaInicio, PastillaVentana, useAhora } from "@/components/clientes/pastillas";
+import { FranjaPareja, PastillaCanal, PastillaEstado, PastillaGamaAlta, PastillaInicio, PastillaVentana, useAhora } from "@/components/clientes/pastillas";
 import { useAprobaciones, useArchivarSinPreguntas, useBorrarCharla, useCambiarEstado, useCambioAlInstante, useCharla, useCharlas, useEquipoBandeja, useFranjaPresupuesto, usePrefetchCharla } from "@/hooks/use-clientes-whatsapp";
 import { PLAZOS_INICIO, diaDe, telefonoLegible, type ItemHilo } from "@/lib/clientes/vista";
 import { cuantasNecesitan, leerVista, unirSeguimientos, type Persona, type Quien, type Vista } from "@/lib/clientes/vistas-bandeja";
@@ -158,7 +158,7 @@ function Bandeja() {
 
       <section className={`${actual ? "flex" : "hidden lg:flex"} min-w-0 flex-1 flex-col`}>
         {actual ? (
-          <Charla key={actual} id={actual} ahora={ahora} onVolver={volver} seguimiento={seguimiento} abrirDetalle={detalleDe === actual} />
+          <Charla key={actual} id={actual} ahora={ahora} onVolver={volver} seguimiento={seguimiento} abrirDetalle={detalleDe === actual} miNombre={lista.data?.yoNombre ?? ""} />
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-muted-foreground">
             <MessageCircle className="size-10 opacity-50" />
@@ -218,8 +218,10 @@ async function bajarArchivos(archivos: { url: string; nombre: string }[]) {
 }
 
 // memo: cambiar de vista o el refresco de la lista no vuelven a pintar el hilo entero.
-const Charla = memo(function Charla({ id, ahora, onVolver, seguimiento, abrirDetalle }: {
+const Charla = memo(function Charla({ id, ahora, onVolver, seguimiento, abrirDetalle, miNombre }: {
   id: string;
+  /** Mi nombre de pila: la pareja en verde si es mía, en rojo si es de otra (JS, 28/12). */
+  miNombre: string;
   ahora: number;
   onVolver: () => void;
   /** El seguimiento de Tomás de esta charla, si está en «Seguimientos» (etapa 4b). */
@@ -460,6 +462,8 @@ const Charla = memo(function Charla({ id, ahora, onVolver, seguimiento, abrirDet
           {c.estado !== "cerrada" && <PastillaVentana ultimoEntranteAt={c.ultimoEntranteAt} ahora={ahora} />}
           {(copiando || bajando) && <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="Preparando" />}
         </div>
+        {/* La pareja, siempre a la vista (también en el celular): de quién es la charla (JS, 28/12). */}
+        <FranjaPareja pareja={c.pareja} miNombre={miNombre} />
         <div className={verDatos ? "" : "max-sm:hidden"}>
           {c.tarea && (
             <p className="truncate pb-0.5 text-[13px] text-muted-foreground" title={c.tarea}>
@@ -470,11 +474,6 @@ const Charla = memo(function Charla({ id, ahora, onVolver, seguimiento, abrirDet
             <p className="truncate pb-0.5 text-[13px] text-muted-foreground" title={c.inicio.cuando}>
               <span className="font-medium text-foreground">Arranca:</span> {c.inicio.cuando}{" "}
               <span className="opacity-80">({PLAZOS_INICIO[c.inicio.plazo]}, dicho el {diaDe(c.inicio.at)})</span>
-            </p>
-          )}
-          {c.pareja && (
-            <p className="truncate pb-0.5 text-[13px] text-muted-foreground">
-              <span className="font-medium text-foreground">Pareja:</span> {textoPareja(c.pareja)}
             </p>
           )}
         </div>

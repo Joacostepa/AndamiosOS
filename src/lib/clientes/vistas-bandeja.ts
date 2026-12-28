@@ -45,6 +45,18 @@ export function leerQuien(q: string | null | undefined): Quien | null {
 /** El nombre de pila, sin tildes ni mayúsculas: las parejas se guardan así («Rocío»). */
 const pila = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").trim().split(/\s+/)[0]?.toLowerCase() ?? "";
 
+/**
+ * De quién es la pareja de la charla, para quien la mira (JS, 28/12: «si entro tengo que darme
+ * cuenta de que ya le pertenece a otros»). «mia»: estoy en la pareja (vendedora o técnico);
+ * «otra»: es de otra pareja; null: no tiene pareja o no sé mi nombre.
+ */
+export function duenoPareja(pareja: CharlaListada["pareja"], miNombre: string): "mia" | "otra" | null {
+  const nombres = [pareja?.asistente, pareja?.tecnico].filter((n): n is string => !!n?.trim());
+  const yo = pila(miNombre);
+  if (!nombres.length || !yo) return null;
+  return nombres.some((n) => pila(n) === yo) ? "mia" : "otra";
+}
+
 /** La charla es de esa persona: la tomó, o es de su pareja (vendedora o técnico). */
 function deLaPersona(c: Pick<CharlaListada, "asistente" | "pareja">, p: Persona): boolean {
   if (c.asistente?.id === p.id) return true;

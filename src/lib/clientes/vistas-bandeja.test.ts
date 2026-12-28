@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   armarConTomas, armarNecesitan, armarTodo, clienteEscribioUltimo, cuantasNecesitan, cuentasTodo, duracionCorta, esDe, esUrgente, etapaDe,
-  grupoNecesitan, leDebemosRespuesta, leerQuien, leerVista, lineaNecesitan, montoDeFila, necesita, pastillasNecesitan, unirSeguimientos, type Persona,
+  duenoPareja, grupoNecesitan, leDebemosRespuesta, leerQuien, leerVista, lineaNecesitan, montoDeFila, necesita, pastillasNecesitan, unirSeguimientos, type Persona,
 } from "./vistas-bandeja.ts";
 import type { CharlaListada } from "./vista.ts";
 
@@ -172,4 +172,14 @@ test("revisión: unirSeguimientos suma las archivadas que sólo vienen en «Segu
   assert.equal(todas[1].seguimiento?.grupo, "esperando", "la de la lista se queda con su seguimiento");
   assert.deepEqual([...enSeguimiento], [enLaLista.id]);
   assert.equal(cuantasNecesitan(todas, { quien: "equipo", yo: YO, enSeguimiento, ahora: AHORA }), 2, "la mía y la archivada sin contestar");
+});
+
+test("duenoPareja: la mía en verde, la de otra pareja en rojo (JS, 28/12)", () => {
+  assert.equal(duenoPareja({ asistente: "Sandra", tecnico: "Gabriel" }, "Joaquín Stepansky"), "otra");
+  assert.equal(duenoPareja({ asistente: "Agustina", tecnico: "Joaquín" }, "Joaquin Stepansky"), "mia", "el técnico, sin tilde");
+  assert.equal(duenoPareja({ asistente: "Rocío", tecnico: "Jorge" }, "rocio"), "mia", "la vendedora");
+  assert.equal(duenoPareja({ asistente: "Tamara", tecnico: null }, "Sandra"), "otra", "sin técnico");
+  assert.equal(duenoPareja(null, "Sandra"), null, "sin pareja");
+  assert.equal(duenoPareja({ asistente: null, tecnico: "  " }, "Sandra"), null, "vacía");
+  assert.equal(duenoPareja({ asistente: "Sandra", tecnico: "Gabriel" }, ""), null, "sin mi nombre no se sabe");
 });

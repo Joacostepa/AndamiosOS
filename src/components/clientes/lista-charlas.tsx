@@ -16,7 +16,7 @@ import {
 import {
   deQuePropuesta, diaBA, diaCorto, enPestanaSeguimientos, gruposSeguimiento, lineaSalteo, lineaSeguimiento, resumenCorrida, type SeguimientoEnBandeja,
 } from "@/lib/clientes/seguimiento/en-bandeja";
-import { Pastilla, PastillaCanal } from "./pastillas";
+import { Pastilla, PastillaCanal, PastillaPareja } from "./pastillas";
 import { useAccionSeguimiento, useBuscarCharlas, useCambiarEstado, useCambioAlInstante } from "@/hooks/use-clientes-whatsapp";
 
 // La lista de charlas, en cuatro vistas por quién tiene que mover (rediseño de Comercial, etapa 4;
@@ -131,7 +131,7 @@ export function ListaCharlas({
     });
   }, [busqueda.data, todas]);
 
-  const props = { yo: yo.id, actual, onElegir, onAsomar, ahora, puedeEditar, enSeguimiento };
+  const props = { yo: yo.id, miNombre: yo.nombre, actual, onElegir, onAsomar, ahora, puedeEditar, enSeguimiento };
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -300,6 +300,8 @@ function Franja({ icono, children, tono }: { icono: React.ReactNode; children: R
 
 type PropsFila = {
   yo: string;
+  /** Mi nombre de pila: la pastilla de la pareja (JS, 28/12). */
+  miNombre: string;
   actual: string | null;
   onElegir: Elegir;
   onAsomar?: (id: string) => void;
@@ -430,6 +432,7 @@ function FilaNecesitan({ c, p }: { c: CharlaListada; p: PropsFila }) {
         </span>
         <span className="flex flex-wrap items-center gap-1.5">
           {pastillasNecesitan(c, p.yo, p.ahora).map((x) => <PastillaDeFila key={x.texto} p={x} />)}
+          <PastillaPareja pareja={c.pareja} miNombre={p.miNombre} />
         </span>
       </span>
     </Fila>
@@ -479,8 +482,9 @@ function VistaConTomas({ filas, todas, o, props }: { filas: CharlaListada[]; tod
               <span className="shrink-0 text-[12px] tabular-nums">{hace(c.ultimoMensajeAt ?? c.createdAt)}</span>
             </span>
             <span className="truncate text-[13.5px]">{c.tarea ? `${c.tarea} · ` : ""}{c.ultimoResumen ?? "—"}</span>
-            {(c.canal || c.programado || esAlquilerSimple(c)) && (
+            {(c.canal || c.programado || esAlquilerSimple(c) || c.pareja) && (
               <span className="flex flex-wrap items-center gap-1.5">
+                <PastillaPareja pareja={c.pareja} miNombre={props.miNombre} />
                 <PastillaCanal canal={c.canal} />
                 {c.programado && <Pastilla tono="gris"><Clock className="size-3" aria-hidden /> WhatsApp a las 8:00</Pastilla>}
                 {esAlquilerSimple(c) && <Pastilla tono="suave">Alquiler simple</Pastilla>}
@@ -635,6 +639,7 @@ function FilaTodo({ c, ...p }: { c: CharlaListada } & PropsFila) {
           <Pastilla tono={etapa === "archivada" ? "gris" : "suave"}>{TEXTO_ETAPA[etapa]}</Pastilla>
           <Pastilla tono={duenio === "Con Tomás" || duenio === "Nadie" ? "gris" : duenio === "Sin tomar" ? "ambar" : "coral"}>{duenio}</Pastilla>
           {esAlquilerSimple(c) ? <Pastilla tono="suave">Alquiler simple</Pastilla> : <PastillaCanal canal={c.canal} />}
+          <PastillaPareja pareja={c.pareja} miNombre={p.miNombre} />
         </span>
       </span>
     </Fila>

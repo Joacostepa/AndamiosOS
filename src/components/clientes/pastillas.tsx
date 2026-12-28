@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlarmClock, CalendarClock, Gem, Globe, Mail } from "lucide-react";
+import { AlarmClock, CalendarClock, Gem, Globe, Mail, UserRoundCheck, UsersRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { conTarjetaAtrasada, inicioCercano, pastilla, type CharlaListada, type Tono } from "@/lib/clientes/vista";
 import { textoVentana, ventana } from "@/lib/clientes/ventana";
+import { duenoPareja } from "@/lib/clientes/vistas-bandeja";
 
 // Las pastillas de la bandeja (docs/sofia/crm-propuesta.md §7): el estado de la charla y
 // lo que le queda a la ventana de 24 h.
@@ -57,6 +58,64 @@ export function PastillaCanal({ canal }: { canal: CharlaListada["canal"] }) {
   return (
     <Pastilla tono="suave">
       {canal === "web" ? <Globe className="size-3" aria-hidden /> : <Mail className="size-3" aria-hidden />} {canal === "web" ? "Web" : "Mail"}
+    </Pastilla>
+  );
+}
+
+/**
+ * La pareja de la charla, bien a la vista (JS, 28/12): si es de otra pareja, en rojo, para darse
+ * cuenta de entrada de que ya está derivada y la sigue otra persona si el cliente vuelve a
+ * escribir; si es mía, en verde. Sin saber quién mira, como antes: un renglón gris.
+ */
+export function FranjaPareja({ pareja, miNombre }: { pareja: CharlaListada["pareja"]; miNombre: string }) {
+  const nombres = [pareja?.asistente, pareja?.tecnico].filter((n): n is string => !!n?.trim());
+  if (!nombres.length) return null;
+  const dueno = duenoPareja(pareja, miNombre);
+  if (dueno === "otra") {
+    return (
+      <div className="mt-1.5 flex items-start gap-2.5 rounded-lg border border-hd-rojo/40 bg-hd-rojo-bg px-3 py-2 text-hd-rojo">
+        <UsersRound className="mt-0.5 size-5 shrink-0" aria-hidden />
+        <div className="min-w-0">
+          <p className="text-[15px] font-semibold leading-tight">De {nombres.join(" y ")}</p>
+          <p className="text-[13px] leading-snug opacity-90">Ya está derivada: si el cliente vuelve a escribir, la sigue esta pareja.</p>
+        </div>
+      </div>
+    );
+  }
+  if (dueno === "mia") {
+    const otros = nombres.filter((n) => duenoPareja({ asistente: n, tecnico: null }, miNombre) !== "mia");
+    return (
+      <div className="mt-1.5 flex items-start gap-2.5 rounded-lg border border-hd-verde/40 bg-hd-verde/10 px-3 py-2 text-hd-verde">
+        <UserRoundCheck className="mt-0.5 size-5 shrink-0" aria-hidden />
+        <div className="min-w-0">
+          <p className="text-[15px] font-semibold leading-tight">Tuya{otros.length ? `, con ${otros.join(" y ")}` : ""}</p>
+          <p className="text-[13px] leading-snug opacity-90">Si el cliente vuelve a escribir, te toca a vos.</p>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <p className="truncate pb-0.5 text-[13px] text-muted-foreground">
+      <span className="font-medium text-foreground">Pareja:</span> {nombres.join(" con ")}
+    </p>
+  );
+}
+
+/** La pareja en la fila de la lista (JS, 28/12): «Tuya» en verde o los nombres de la otra en rojo. */
+export function PastillaPareja({ pareja, miNombre }: { pareja: CharlaListada["pareja"]; miNombre: string }) {
+  const dueno = duenoPareja(pareja, miNombre);
+  if (!dueno) return null;
+  if (dueno === "mia") {
+    return (
+      <Pastilla tono="gris" className="bg-hd-verde/15 font-semibold text-hd-verde">
+        <UserRoundCheck className="size-3" aria-hidden /> Tuya
+      </Pastilla>
+    );
+  }
+  const nombres = [pareja?.asistente, pareja?.tecnico].filter((n): n is string => !!n?.trim());
+  return (
+    <Pastilla tono="rojo" className="font-semibold">
+      <UsersRound className="size-3" aria-hidden /> {nombres.join(" y ")}
     </Pastilla>
   );
 }

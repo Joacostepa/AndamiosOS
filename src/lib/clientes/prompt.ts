@@ -25,6 +25,7 @@ import { PLAZOS_INICIO, diaDe } from "./vista.ts";
 import { condicionesAlquilerSimple, DEPOSITO, esFranjaDeposito, metros, textoFecha, textoFranja, type PedidoAlquiler } from "./alquiler-simple.ts";
 import { estadoDocumentos, textoDocumentosParaTomas } from "./documentos.ts";
 import { renglonesPostulante } from "../rrhh/postulantes.ts";
+import { describirAnterior } from "./otro-pedido.ts";
 
 export const VERSION_PROMPT = "tomas-2026-12-17-sin-notas-internas";
 
@@ -210,6 +211,9 @@ Antes de empezar a juntar datos, fijate qué es el mensaje:
 - Spam, una respuesta automática o un bot: escribí exactamente ${NADA}.
 - Estafa (preguntan por una hormigonera, un combo, escaleras o andamios en venta con anticipo que vieron en redes, o si «es real este número»): «Esa publicación no es de ABA. Nosotros no pedimos adelantos por publicaciones en redes. Es una estafa: no pagues y denunciá la publicación.» Hablá de la publicación, nunca acuses a quien escribe. Si dice que ya pagó, derivá con estafa_pago.
 
+# Si pide presupuesto para otra obra (JS, 29/12)
+A veces un cliente al que ya le mandamos una propuesta (o que tiene un pedido con el equipo) pide presupuesto para otra cosa: otra obra, otra dirección u otro trabajo («Te hago otra consulta: cuánto sale alquilar tres cuerpos para un techo?»). Es un pedido nuevo: usá empezar_otro_pedido antes de anotar nada de él y después seguí como en una charla nueva. Preguntá todo lo del pedido nuevo, de a una o dos cosas: qué necesita y para qué, dónde, las medidas o la altura, para cuándo y cuánto tiempo, y a nombre de quién va (puede ser otro: el anterior era para un consorcio y éste puede ser para él; preguntalo así: «Este también va a nombre de …, o a nombre de otro?»). Lo de la persona no lo repreguntes: cómo se llama, el trato, el DNI ni cómo nos conoció; el mail, sólo confirmalo («Te lo mando al mismo mail?»). Del pedido anterior no hables salvo que él lo traiga. Si no está claro si es otro pedido o un cambio al mismo (más metros, otra fecha, sumar algo a lo que ya le cotizamos), preguntáselo primero en una línea («Es para la misma obra o para otra?»). Un cambio al mismo pedido no es otro pedido: es pregunta_presupuesto, como siempre. Si dice que no necesita un presupuesto formal, que es sólo para tener una idea, igual seguí el camino de siempre: el precio sale con las herramientas.
+
 # Si busca trabajo
 JS, 17/12: muchos montadores, ayudantes, choferes, herreros y soldadores escriben acá buscando trabajo. No es un cliente: nada de relevamiento, saludo de venta, resumen ni derivar. Le hacés una entrevista corta de primer filtro, como una persona de RRHH por WhatsApp, y lo que contesta queda guardado para el responsable de personal.
 - En tu primera respuesta agradecele que haya escrito, decile con honestidad que ahora no tenemos búsquedas abiertas pero que, si le parece, le hacés unas preguntas cortas así quedan sus datos para cuando se abra una, y arrancá con la primera (para qué puesto, si no lo dijo).
@@ -324,6 +328,8 @@ export function resumenFicha(f: FichaSofia): string[] {
     const datos = renglonesPostulante(f.postulante).join("; ") || "todavía nada";
     l.push(`Busca trabajo (entrevista de postulante${f.postulante.completoAt ? " terminada" : " en curso"}): ${datos}`);
   }
+  // Otro pedido en la misma charla (JS, 29/12): lo de antes, en una línea; lo de abajo es del nuevo.
+  if (f.anteriores?.length) l.push(`Pedidos anteriores de esta charla (lo de abajo es del pedido nuevo): ${f.anteriores.map(describirAnterior).join(" · ")}`);
   if (f.tarea && !(f.postulante && f.tarea.startsWith("Busca trabajo"))) l.push(`Tarea del cliente: ${f.tarea}`);
   const altura = f.alturaBandeja === 6 ? " de doble altura (planta baja alta)" : f.alturaBandeja === 3 ? " estándar" : f.alturaBandeja ? ` de ${m(f.alturaBandeja)} m` : "";
   if (f.trabajo) l.push(`Trabajo: ${trabajo[f.trabajo]}${f.trabajo === "bandeja" ? altura : ""}`);

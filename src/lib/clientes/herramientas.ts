@@ -1,4 +1,4 @@
-// Las 11 herramientas de Tomás (crm-propuesta.md §13, más las 4 del alquiler simple del 12/11:
+// Las herramientas de Tomás (crm-propuesta.md §13, más las 4 del alquiler simple del 12/11:
 // docs/sofia/alquiler-simple-propuesta.md §10). Lista CERRADA. Con tests (herramientas.test.ts).
 //
 // REGLAS DE TODAS:
@@ -26,7 +26,7 @@ import type { Tarifas } from "../cotizador/tipos.ts";
 import { frenteDelLote } from "../asistente/borrador.ts";
 import { fechaParaAgendar, MOTIVOS_PERDIDA, type MotivoPerdida } from "./seguimiento/reglas.ts";
 import { leerInicio, mezclarDuracion, mezclarInicio } from "./vista.ts";
-import { armarBorradorFacil, esFacil, fichaVacia, type BanderaIA, type ContextoFacil, type FichaCliente, type ParametrosFacil, escanearPalabras } from "./facil.ts";
+import { armarBorradorFacil, esFacil, fichaVacia, palabraGamaAlta, type BanderaIA, type ContextoFacil, type FichaCliente, type ParametrosFacil, escanearPalabras } from "./facil.ts";
 import type { Asignacion } from "./asignacion.ts";
 import { epigrafeReferencia, TIPOS_REFERENCIA, type ResultadoReferencia, type TipoReferencia } from "./referencias.ts";
 import type { ResultadoFotoFachada } from "./foto-fachada-envio.ts";
@@ -38,6 +38,7 @@ import {
 } from "./alquiler-simple.ts";
 import type { Flete } from "../odoo/alquiler-simple.ts";
 import { documentosVacios, estadoDocumentos, leerDocumentos, textoDocumentosParaTomas, type DocumentosAlquiler } from "./documentos.ts";
+import { archivarPedido, describirAnterior, leerAnteriores, type PedidoAnterior } from "./otro-pedido.ts";
 import { faltantesPostulante, leerPostulante, LISTA_PUESTOS, postulanteVacio, PREGUNTAS, tareaPostulante, type DatosPostulante } from "../rrhh/postulantes.ts";
 
 // ── La ficha de la charla ───────────────────────────────────────────────────────────────
@@ -110,6 +111,13 @@ export type FichaSofia = FichaCliente & {
    * también en rrhh_postulantes, para RRHH › Postulantes.
    */
   postulante?: DatosPostulante | null;
+  /**
+   * Los pedidos anteriores de la charla (JS, 29/12: pidió presupuesto para otra obra después de la
+   * propuesta de la primera). Los archiva empezar_otro_pedido (otro-pedido.ts).
+   */
+  anteriores?: PedidoAnterior[];
+  /** Desde cuándo lo que dice el cliente es del pedido de ahora (empezar_otro_pedido). */
+  pedidoDesde?: string | null;
 };
 
 export type DatoReclamado = "mail" | "altura" | "inicio";
@@ -209,6 +217,8 @@ export function leerFicha(guardada: unknown, telefono: string | null): FichaSofi
   const dur = f.duracion as { cuando?: unknown; dias?: unknown } | null | undefined;
   f.duracion = dur && typeof dur.cuando === "string" ? { cuando: dur.cuando, dias: typeof dur.dias === "number" ? dur.dias : null } : null;
   f.postulante = leerPostulante(f.postulante);
+  f.anteriores = leerAnteriores(f.anteriores);
+  f.pedidoDesde = typeof f.pedidoDesde === "string" ? f.pedidoDesde : null;
   return f;
 }
 
@@ -331,6 +341,12 @@ export type ServiciosSofia = {
    * antes), queda sólo en la ficha.
    */
   guardarPostulante?(datos: DatosPostulante, recienTermino: boolean): Promise<void>;
+  /**
+   * Lo que escribió el cliente en esta tanda (lo pone el turno): empezar_otro_pedido lo deja en la
+   * ficha del pedido nuevo y lo lee desde ahí (revisión 29/12: el mensaje que pedía el pedido nuevo
+   * se perdía). `desde`: el momento del primero.
+   */
+  tanda?: { desde: string; textos: string[] };
   /** YYYY-MM-DD, hora de Buenos Aires. */
   hoy: string;
   /** El momento (para las 24 h del retiro). Sin esto, la hora del servidor. */
@@ -1622,6 +1638,49 @@ async function anotarPostulante(i: z.infer<typeof esquemaPostulante>, { ficha, s
   return { contenido: json({ estado: "faltan_datos", preguntar_ahora: faltan.slice(0, 2), despues: faltan.slice(2) }) };
 }
 
+// ── empezar_otro_pedido (JS, 29/12) ─────────────────────────────────────────────────────
+
+const PREGUNTAR_DE_NUEVO = "todo lo del pedido nuevo, como en una charla nueva: qué necesita y para qué, dónde, medidas o altura, para cuándo y cuánto tiempo, y a nombre de quién va (puede ser otro que el anterior)";
+const NO_PREGUNTAR = "cómo se llama quien escribe, el trato, el DNI ni cómo nos conoció; el mail, sólo confirmalo";
+
+const esquemaOtroPedido = z.object({
+  que_pide: texto(200).describe("El pedido nuevo en pocas palabras, como lo contó el cliente («3 cuerpos de andamio con ruedas para pintar un techo de 6 m»)."),
+}).strict();
+
+async function empezarOtroPedido(i: z.infer<typeof esquemaOtroPedido>, { ficha, servicios }: ContextoHerramienta): Promise<ResultadoHerramienta> {
+  // Un alquiler aceptado sigue abierto (los documentos, la entrega, el retiro): no se pisa.
+  if (ficha.alquiler?.aceptado) {
+    return {
+      contenido: json({
+        estado: "alquiler_en_curso",
+        que_hacer: "Tiene un alquiler en curso en esta charla: el pedido nuevo lo arma el equipo. Derivá con pregunta_presupuesto y poné el pedido nuevo en el resumen.",
+      }),
+    };
+  }
+  // El pedido nuevo empieza con el primer mensaje de esta tanda (un milisegundo antes: lo de
+  // después se lee con «>»), y lo que escribió queda en su ficha.
+  const t = servicios.tanda;
+  const desde = t ? new Date(Date.parse(t.desde) - 1).toISOString() : (servicios.ahora?.() ?? new Date()).toISOString();
+  const anterior = archivarPedido(ficha, desde);
+  ficha.tarea = i.que_pide;
+  for (const x of t?.textos ?? []) {
+    ficha.mensajesCliente.push(x);
+    if (palabraGamaAlta(x)) ficha.segmento = "gama_alta";
+  }
+  if (!anterior) {
+    return { contenido: json({ estado: "listo", pedido_anterior: "lo cotizó el equipo (lo ves en la charla)", preguntar_de_nuevo: PREGUNTAR_DE_NUEVO, no_preguntar: NO_PREGUNTAR }) };
+  }
+  // Sólo datos: el cómo está en el prompt («Si pide presupuesto para otra obra»).
+  return {
+    contenido: json({
+      estado: "listo",
+      pedido_anterior: describirAnterior(anterior),
+      preguntar_de_nuevo: PREGUNTAR_DE_NUEVO,
+      no_preguntar: NO_PREGUNTAR,
+    }),
+  };
+}
+
 // ── agendar_seguimiento (JS, 08/12) ─────────────────────────────────────────────────────
 
 const esquemaAgendar = z.object({
@@ -1727,6 +1786,12 @@ const HERRAMIENTAS: Def[] = [
     descripcion: "El cliente avisa que terminó un alquiler sin montaje: que retiremos el andamio, o que lo devuelve en el depósito si lo retiró él. Valida el día y la franja (24 h de anticipación, nunca el mismo día, ni domingos ni feriados; el retiro, sábados de 8 a 12; el depósito, de lunes a viernes de 10 a 12 o de 13 a 16), lo anota y avisa al equipo.",
     esquema: esquemaRetiro,
     ejecutar: pedirRetiro as Def["ejecutar"],
+  },
+  {
+    nombre: "empezar_otro_pedido",
+    descripcion: "Cuando el cliente, que ya tiene un pedido en esta charla (un presupuesto que le mandamos o que está armando el equipo), pide presupuesto para OTRO trabajo u otra obra. Guarda el pedido anterior y deja la ficha lista para el nuevo: después preguntá todo lo del pedido nuevo. Un cambio al mismo pedido (más metros, otra fecha, sumar algo) no es otro pedido: no la uses. Usala antes de anotar nada del pedido nuevo.",
+    esquema: esquemaOtroPedido,
+    ejecutar: empezarOtroPedido as Def["ejecutar"],
   },
   {
     nombre: "agendar_seguimiento",

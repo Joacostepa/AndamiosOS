@@ -20,12 +20,13 @@ import { consultarLote } from "@/lib/catastro/caba";
 import { conflictoCanal } from "@/lib/odoo/comercial";
 import { abrirConversacion } from "@/lib/asistente/nueva-conversacion";
 import { leerFicha, type FichaSofia } from "@/lib/clientes/herramientas";
+import { fichaParaOtraCotizacion } from "@/lib/clientes/otro-pedido";
 import { leerPayloadAlquiler } from "@/lib/clientes/aprobacion-alquiler";
 import { leerCharla, nombresDe } from "@/lib/clientes/bandeja";
 import { anotarEvento } from "@/lib/clientes/webhook";
 import { pastilla, telefonoLegible, type CharlaListada } from "@/lib/clientes/vista";
 import {
-  armarDesdeCharla, elegirArchivosCharla, extensionDe, franjaDeCharla, loteDeLaFicha, ultimaPropuestaDelHilo,
+  armarDesdeCharla, elegirArchivosCharla, extensionDe, franjaDeCharla, loteDeLaFicha, ultimaPropuestaConMomento,
   type ArchivoCharla, type ArchivoHilo, type EntradaCharla, type Franja, type Precarga, type PresupuestoDeCharla, type TarjetaDeCharla,
   type VerificacionDireccion,
 } from "./desde-charla";
@@ -52,13 +53,13 @@ export class ErrorCharla extends Error {
   }
 }
 
-type FilaCharla = { id: string; telefono: string; ficha: FichaSofia };
+type FilaCharla = { id: string; telefono: string; ficha: FichaSofia; perfil: string | null };
 
 async function leerFichaCharla(db: Db, charlaId: string): Promise<FilaCharla> {
-  const { data, error } = await db.from("cli_conversaciones").select("id, telefono, ficha").eq("id", charlaId).maybeSingle();
+  const { data, error } = await db.from("cli_conversaciones").select("id, telefono, ficha, nombre_perfil").eq("id", charlaId).maybeSingle();
   if (error) falla("No se pudo leer la charla", error);
   if (!data) throw new ErrorCharla("No existe esa charla.", 404);
-  return { id: data.id as string, telefono: data.telefono as string, ficha: leerFicha(data.ficha, data.telefono as string) };
+  return { id: data.id as string, telefono: data.telefono as string, ficha: leerFicha(data.ficha, data.telefono as string), perfil: (data.nombre_perfil as string | null) ?? null };
 }
 
 // ── Los presupuestos atados a la charla ─────────────────────────────────────────────────
@@ -114,8 +115,8 @@ async function tarjetaPendiente(db: Db, charlaId: string): Promise<TarjetaDeChar
   return { id: data.id as string, numero: Number(data.numero), monto: monto !== null && Number.isFinite(monto) ? monto : null, sinPrecio: data.carril === "simple" };
 }
 
-/** La última propuesta (S0) que salió por la charla: plantillas, avisos y tarjetas aprobadas. */
-async function ultimaPropuesta(db: Db, charlaId: string): Promise<string | null> {
+/** La última propuesta (S0) que salió por la charla, y cuándo: plantillas, avisos y tarjetas aprobadas. */
+async function ultimaPropuesta(db: Db, charlaId: string): Promise<{ s0: string; momento: string } | null> {
   const [{ data: hilo }, { data: tarjetas }] = await Promise.all([
     db.from("cli_hilo")
       .select("texto, nombre:adjunto->>nombre, momento")
@@ -135,7 +136,7 @@ async function ultimaPropuesta(db: Db, charlaId: string): Promise<string | null>
     ...((hilo ?? []) as { texto: string | null; nombre: string | null; momento: string }[]).filter((h) => /propuesta/i.test(`${h.texto ?? ""} ${h.nombre ?? ""}`)),
     ...((tarjetas ?? []) as { odoo_venta_nombre: string; decidido_at: string | null }[]).map((t) => ({ texto: t.odoo_venta_nombre, nombre: null, momento: t.decidido_at ?? "" })),
   ];
-  return ultimaPropuestaDelHilo(filas);
+  return ultimaPropuestaConMomento(filas);
 }
 
 export type FranjaCharla = { franja: Franja; puedeCotizar: boolean };
@@ -144,7 +145,7 @@ export async function franjaParaCharla(db: Db, charlaId: string, yo: string, pue
   const [charla, presupuestos, tarjeta, s0] = await Promise.all([
     leerFichaCharla(db, charlaId), presupuestosDeCharla(db, charlaId), tarjetaPendiente(db, charlaId), ultimaPropuesta(db, charlaId),
   ]);
-  return { franja: franjaDeCharla({ puedeCotizar, yo, presupuestos, tarjeta, ultimaPropuesta: s0, ficha: charla.ficha }), puedeCotizar };
+  return { franja: franjaDeCharla({ puedeCotizar, yo, presupuestos, tarjeta, ultimaPropuesta: s0?.s0 ?? null, ultimaPropuestaAt: s0?.momento ?? null, ficha: charla.ficha }), puedeCotizar };
 }
 
 // ── Crear el presupuesto desde la charla ────────────────────────────────────────────────
@@ -182,8 +183,9 @@ async function copiarAlPresupuesto(db: Db, convId: string, elegidos: ArchivoHilo
 }
 
 /** Copia las fotos y los planos de la charla a los adjuntos del presupuesto (decisión 19). */
-async function copiarArchivos(db: Db, charlaId: string, convId: string, smp: string | null): Promise<ArchivoCharla[]> {
-  const elegidos = elegirArchivosCharla(await archivosDelHilo(db, charlaId), smp);
+async function copiarArchivos(db: Db, charlaId: string, convId: string, smp: string | null, desde: string | null = null): Promise<ArchivoCharla[]> {
+  // Con otro pedido, sólo lo de después (las fotos de la otra obra no van).
+  const elegidos = elegirArchivosCharla((await archivosDelHilo(db, charlaId)).filter((x) => !desde || x.momento > desde), smp);
   const fachada = elegidos[0] && elegidos[0].direccion === "saliente" ? elegidos[0].id : null;
   return copiarAlPresupuesto(db, convId, elegidos, { fachadaId: fachada, prefijo: "charla" });
 }
@@ -249,6 +251,12 @@ export type PedidoCotizar = {
   s0?: string | null;
   /** «Empezar otro» aunque haya uno en curso de otra persona. */
   nuevo?: boolean;
+  /**
+   * «Nueva cotización» (JS, 29/12): otro pedido en la misma charla, después de una propuesta. Sin
+   * el pedido anterior y con la persona que escribe como cliente (otro-pedido.ts); la IA lee sólo
+   * lo de después. Si ya hay uno en curso, abre ése (como «Cotizar»).
+   */
+  otro?: boolean;
 };
 
 /**
@@ -259,6 +267,11 @@ export type PedidoCotizar = {
 export async function crearDesdeCharla(db: Db, p: PedidoCotizar): Promise<{ conversacionId: string; yaEstaba: boolean }> {
   const charla = await leerFichaCharla(db, p.charlaId);
   const atados = await presupuestosDeCharla(db, p.charlaId);
+  // Otro pedido: la ficha sin el pedido anterior (o la que ya empezó Tomás) y desde cuándo leer.
+  const anterior = p.otro && !p.s0 ? await ultimaPropuesta(db, p.charlaId) : null;
+  const otro = p.otro && !p.s0 ? fichaParaOtraCotizacion(charla.ficha, { ultimaPropuestaAt: anterior?.momento ?? null, perfil: charla.perfil, ahora: new Date().toISOString() }) : null;
+  const ficha = otro?.ficha ?? charla.ficha;
+  const otroDesde = otro?.desde ?? null;
 
   if (!p.nuevo) {
     const vivos = atados.filter((x) => x.estado !== "descartado");
@@ -268,8 +281,9 @@ export async function crearDesdeCharla(db: Db, p: PedidoCotizar): Promise<{ conv
       const { data: t } = await db.from("cli_aprobaciones").select("numero").eq("id", p.aprobacionId).maybeSingle();
       mismo = t ? vivos.find((x) => x.precarga?.tarjetaNumero === Number(t.numero) && x.estado !== "enviado") : undefined;
     } else {
-      // El propio primero: si hay uno mío y otro de otra persona, «Cotizar» abre el mío.
-      const enCurso = vivos.filter((x) => x.estado === "en_curso" || x.estado === "en_odoo");
+      // El propio primero: si hay uno mío y otro de otra persona, «Cotizar» abre el mío. «Nueva
+      // cotización» sólo reabre otra «nueva» (no un borrador olvidado del pedido anterior).
+      const enCurso = vivos.filter((x) => (x.estado === "en_curso" || x.estado === "en_odoo") && (!otro || x.precarga?.otroDesde !== undefined));
       mismo = enCurso.find((x) => x.duenoId === p.quien.id) ?? enCurso[0];
     }
     if (mismo) {
@@ -287,17 +301,17 @@ export async function crearDesdeCharla(db: Db, p: PedidoCotizar): Promise<{ conv
     entradaTarjeta = entradaDeTarjeta(t as { numero: number; carril: string | null; payload: Record<string, unknown> | null });
   } else if (!p.s0) {
     // Lo último que armó Tomás para un alquiler simple o un pedido simple (aunque ya se haya decidido).
-    const { data: t } = await db
+    // Con otro pedido, sólo lo de después: lo del pedido anterior no va.
+    let qt = db
       .from("cli_aprobaciones")
       .select("numero, carril, payload")
       .eq("conversacion_id", p.charlaId)
       .eq("tipo", "precio")
       .in("carril", ["alquiler", "simple"])
-      .neq("estado", "vencida")
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (t && (charla.ficha.trabajo === "alquiler_simple" || charla.ficha.trabajo === "otro" || charla.ficha.trabajo === null)) {
+      .neq("estado", "vencida");
+    if (otroDesde) qt = qt.gt("created_at", otroDesde);
+    const { data: t } = await qt.order("created_at", { ascending: false }).limit(1).maybeSingle();
+    if (t && (!otro || otro.yaEmpezado) && (ficha.trabajo === "alquiler_simple" || ficha.trabajo === "otro" || ficha.trabajo === null)) {
       entradaTarjeta = entradaDeTarjeta(t as { numero: number; carril: string | null; payload: Record<string, unknown> | null });
       delete entradaTarjeta.tarjeta;
     }
@@ -311,11 +325,11 @@ export async function crearDesdeCharla(db: Db, p: PedidoCotizar): Promise<{ conv
 
   // Las fotos y la dirección, a la vez (la dirección no la verifica «Editar el S0»: la trae la orden).
   const [archivos, verificacion] = await Promise.all([
-    copiarArchivos(db, p.charlaId, conv.id, charla.ficha.fachada?.smp ?? charla.ficha.lote?.smp ?? null),
-    p.s0 ? Promise.resolve(null) : verificarDireccionCharla(db, charla.ficha, p.quien.id),
+    copiarArchivos(db, p.charlaId, conv.id, ficha.fachada?.smp ?? ficha.lote?.smp ?? null, otroDesde),
+    p.s0 ? Promise.resolve(null) : verificarDireccionCharla(db, ficha, p.quien.id),
   ]);
-  const armado = armarDesdeCharla(b.datos, { charlaId: p.charlaId, telefono: charla.telefono, ficha: charla.ficha, archivos, verificacion, ...entradaTarjeta }, { tarifas });
-  const precarga: Precarga = p.s0 ? { ...armado.precarga, desde: "s0", s0: p.s0 } : armado.precarga;
+  const armado = armarDesdeCharla(b.datos, { charlaId: p.charlaId, telefono: charla.telefono, ficha, archivos, verificacion, ...entradaTarjeta }, { tarifas });
+  const precarga: Precarga = p.s0 ? { ...armado.precarga, desde: "s0", s0: p.s0 } : otro ? { ...armado.precarga, otroDesde } : armado.precarga;
   const resultado = recalcular(armado.datos, { tarifas, lista: null, hoy: hoyBA() });
   await guardarBorrador(db, b, { datos: armado.datos, resultado, origen: "panel", patch: { desdeCharla: { charla: p.charlaId, desde: precarga.desde } }, autorId: p.quien.id });
   // Se ata a la charla recién con todo cargado: si algo de lo anterior falla, la charla no queda
@@ -323,7 +337,10 @@ export async function crearDesdeCharla(db: Db, p: PedidoCotizar): Promise<{ conv
   const { error: ePre } = await db.from("asistente_conversaciones").update({ cli_conversacion_id: p.charlaId, precarga }).eq("id", conv.id);
   if (ePre) falla("No se pudo atar el presupuesto a la charla", ePre);
 
-  const que = p.s0 ? `abrió ${p.s0} en el cotizador para editarla` : precarga.desde === "tarjeta" ? `abrió la cotización #${precarga.tarjetaNumero} de Tomás en el cotizador` : "empezó a cotizar esta charla en el cotizador";
+  const que = p.s0 ? `abrió ${p.s0} en el cotizador para editarla`
+    : precarga.desde === "tarjeta" ? `abrió la cotización #${precarga.tarjetaNumero} de Tomás en el cotizador`
+    : otro ? `empezó otra cotización en esta charla${anterior ? ` (la anterior: ${anterior.s0})` : ""}`
+    : "empezó a cotizar esta charla en el cotizador";
   await anotarEvento(db, p.charlaId, `${p.quien.nombre} ${que}.`, p.quien.id);
   return { conversacionId: conv.id, yaEstaba: false };
 }
@@ -471,7 +488,8 @@ export async function leerCharlaParaPresupuesto(db: Db, conv: Conversacion, p: {
   if (p.modo === "inicial" && pre.ia) return { lectura: pre.ia, propuesta: pre.ia.propuesta, ya: true, mensajes: pre.ia.mensajes, archivos: pre.ia.archivos, copiados: 0 };
 
   const traer = p.modo === "traer";
-  const desde = traer ? pre.ia?.hasta ?? conv.created_at : null;
+  // Con otro pedido en la charla, la IA lee sólo lo de después de la propuesta anterior (JS, 29/12).
+  const desde = traer ? pre.ia?.hasta ?? conv.created_at : pre.otroDesde ?? null;
   const [renglones, b] = await Promise.all([renglonesDeCharla(db, charlaId), conv.borrador_id ? leerBorrador(db, conv.borrador_id) : Promise.resolve(null)]);
   const charla = charlaParaIa(renglones, desde);
 

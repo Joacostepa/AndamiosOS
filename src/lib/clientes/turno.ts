@@ -636,10 +636,12 @@ async function unaTanda(
   const verArchivos = !!repo.archivoParaModelo && !etapaDocumentos;
   const cliente = await contenidoDelCliente(entrantes, variasHoras, verArchivos ? (it) => repo.archivoParaModelo!(it, cfg.modelo) : null, etapaDocumentos);
   const textoCliente = cliente.texto;
+  const textosTanda: string[] = [];
   for (const e of entrantes) {
     const t = e.tipo === "audio" ? e.transcripcion : e.texto;
     if (t?.trim() && (e.tipo === "text" || e.tipo === "audio" || e.tipo === "image" || e.tipo === "document" || e.tipo === "email")) {
       ficha.mensajesCliente.push(t.trim());
+      textosTanda.push(t.trim());
       // Gama alta (PALABRAS_GAMA_ALTA): lo marca el código, no el modelo. Se guarda con la ficha.
       // Un postulante que armó Layher o multidireccional no es un cliente grande (17/12).
       if (palabraGamaAlta(t) && !(ficha.postulante && !ficha.trabajo)) ficha.segmento = "gama_alta";
@@ -716,6 +718,9 @@ async function unaTanda(
   const servicios = deps.servicios(charla);
   // El alquiler simple que sale solo (JS, 14/12): lo dice Parámetros, salvo que los servicios ya lo traigan.
   servicios.alquilerSaleSolo ??= cfg.alquilerSaleSolo;
+  // Lo de esta tanda, por si el cliente pide otro pedido (empezar_otro_pedido).
+  const primero = entrantes.map((e) => e.momento).sort()[0];
+  if (primero) servicios.tanda = { desde: primero, textos: textosTanda };
   // En espera, el estado de la charla no cambia: sólo se manda (o no) la respuesta.
   let estadoEsperado: EstadoCharla = charla.estado;
   let textoFinal: string | null = null;

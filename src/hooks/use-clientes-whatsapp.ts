@@ -565,7 +565,7 @@ export function useFranjaPresupuesto(id: string | null) {
 }
 
 export type PedidoPresupuesto =
-  | { accion: "cotizar"; aprobacionId?: string | null; s0?: string | null; nuevo?: boolean }
+  | { accion: "cotizar"; aprobacionId?: string | null; s0?: string | null; nuevo?: boolean; otro?: boolean }
   | { accion: "seguir"; presupuesto: string };
 
 /**

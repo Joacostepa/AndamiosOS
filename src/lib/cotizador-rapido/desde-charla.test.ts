@@ -282,6 +282,28 @@ test("la franja: presupuesto atado > tarjeta > seguimiento > sin cotizar", () =>
   assert.deepEqual(faltanParaCotizar(ficha({ lote: null, metrosCliente: null })), ["medida", "CUIT"]);
 });
 
+test("la franja con otro pedido en la charla (JS, 29/12): la propuesta de antes y el pedido que juntó Tomás", () => {
+  const base = { puedeCotizar: true, yo: "u-yo", presupuestos: [] as PresupuestoDeCharla[], tarjeta: null, ultimaPropuesta: "S03382", ultimaPropuestaAt: "2026-12-29T15:11:00Z", ficha: ficha() };
+  assert.deepEqual(franjaDeCharla(base), { tipo: "seguimiento", venta: "S03382" });
+  const conOtro = ficha({ pedidoDesde: "2026-12-29T17:50:00Z", tarea: "pintar un techo de 6 m" });
+  assert.deepEqual(franjaDeCharla({ ...base, ficha: conOtro }), { tipo: "seguimiento", venta: "S03382", otroPedido: "pintar un techo de 6 m" });
+  // Un pedido que Tomás empezó ANTES de la última propuesta ya se cotizó.
+  assert.deepEqual(franjaDeCharla({ ...base, ficha: ficha({ pedidoDesde: "2026-12-29T10:00:00Z" }) }), { tipo: "seguimiento", venta: "S03382" });
+  // La cotización nueva, en curso: dice cuál salió antes.
+  const p: PresupuestoDeCharla = { id: "p2", duenoId: "u-yo", duenoNombre: "Joaquín", estado: "en_curso", venta: null, neto: null, actualizado: "2026-12-29T18:00:00Z" };
+  assert.deepEqual(franjaDeCharla({ ...base, presupuestos: [p] }), { tipo: "presupuesto", presupuesto: p, propio: true, antes: "S03382" });
+  // La misma que salió: sin «antes».
+  const enviada: PresupuestoDeCharla = { ...p, estado: "enviado", venta: "S03382", actualizado: "2026-12-29T15:11:00Z" };
+  assert.deepEqual(franjaDeCharla({ ...base, presupuestos: [enviada], ficha: conOtro }), { tipo: "presupuesto", presupuesto: enviada, propio: true, otroPedido: "pintar un techo de 6 m" });
+  // El pedido nuevo ya se cotizó y salió por mail (no deja rastro en la charla): no se ofrece de nuevo.
+  const porMail: PresupuestoDeCharla = { ...p, estado: "enviado", venta: "S03400", actualizado: "2026-12-30T10:00:00Z" };
+  assert.equal((franjaDeCharla({ ...base, presupuestos: [porMail], ficha: conOtro }) as { otroPedido?: string }).otroPedido, undefined);
+  // La tarjeta de Tomás del pedido nuevo va antes que la propuesta ya mandada; un borrador en curso, no.
+  const t = { id: "a2", numero: 9100, monto: 500_000, sinPrecio: false };
+  assert.equal(franjaDeCharla({ ...base, presupuestos: [enviada], tarjeta: t }).tipo, "tarjeta");
+  assert.equal(franjaDeCharla({ ...base, presupuestos: [p], tarjeta: t }).tipo, "presupuesto");
+});
+
 test("la última propuesta de la charla, de los textos del hilo", () => {
   assert.equal(ultimaPropuestaDelHilo([
     { texto: "Se le mandó la propuesta S09201 desde Odoo", nombre: null, momento: "2026-12-01T10:00:00Z" },

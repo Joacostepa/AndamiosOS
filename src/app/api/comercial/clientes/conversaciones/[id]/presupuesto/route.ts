@@ -13,8 +13,9 @@ import { errorResponse, exigirModulo, invalido } from "../../../../_comun";
 //      presupuesto del cotizador atado a la charla (lo ve todo el equipo, decisión 12), la
 //      tarjeta de Tomás que espera un OK, la última propuesta (un seguimiento) o «Todavía no se
 //      cotizó».
-// POST { accion: "cotizar", aprobacionId?, s0?, nuevo? } — «Cotizar con estos datos», «Abrir en
-//      el cotizador» (desde la tarjeta de Tomás) o «Editar el S0»: el presupuesto del cotizador
+// POST { accion: "cotizar", aprobacionId?, s0?, nuevo?, otro? } — «Cotizar con estos datos», «Abrir en
+//      el cotizador» (desde la tarjeta de Tomás), «Editar el S0» o «Nueva cotización» (otro: otro
+//      pedido en la misma charla, JS 29/12): el presupuesto del cotizador
 //      ya completo y atado a la charla. Si ya hay uno en curso, ése. Pide el cotizador (decisión
 //      11: lo tiene todo el que atiende la bandeja).
 // POST { accion: "seguir", presupuesto } — «Seguir yo»: el presupuesto de otra persona pasa a
@@ -46,6 +47,8 @@ const schema = z.discriminatedUnion("accion", [
     aprobacionId: uuid.nullish(),
     s0: z.string().regex(/^S\d{4,6}$/, "Número de presupuesto inválido").nullish(),
     nuevo: z.boolean().optional(),
+    /** «Nueva cotización»: otro pedido en la misma charla (JS, 29/12). */
+    otro: z.boolean().optional(),
   }),
   z.object({ accion: z.literal("seguir"), presupuesto: uuid }),
 ]);
@@ -68,7 +71,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       await seguirYo(db, id, b.presupuesto, yo);
       return NextResponse.json({ conversacionId: b.presupuesto });
     }
-    const r = await crearDesdeCharla(db, { charlaId: id, quien: yo, aprobacionId: b.aprobacionId ?? null, s0: b.s0 ?? null, nuevo: b.nuevo });
+    const r = await crearDesdeCharla(db, { charlaId: id, quien: yo, aprobacionId: b.aprobacionId ?? null, s0: b.s0 ?? null, nuevo: b.nuevo, otro: b.otro });
     return NextResponse.json(r);
   } catch (e) {
     if (e instanceof ErrorCharla) return NextResponse.json({ error: e.message, ...e.datos }, { status: e.status });

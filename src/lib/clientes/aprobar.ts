@@ -100,6 +100,7 @@ import {
   type ContextoRecalculo, type CorreccionAlquiler, type PayloadAlquiler, type RecalculoAlquiler, type TipoCorreccionAlquiler,
 } from "./aprobacion-alquiler";
 import { PAREJAS_15_10, siguienteEnTurno, unaPorNombre, type Asignacion } from "./asignacion";
+import { mismoClienteQueAntes } from "./otro-pedido";
 import { avisarQueLaTiene, nombresDe, personaPorNombre } from "./bandeja";
 import { mandarArchivo, mandarPropuesta, mandarTexto } from "./envio";
 import { marcarPropuestaEnviada } from "./seguimiento/al-mandar";
@@ -1273,7 +1274,10 @@ async function guardarAlquilerEnOdoo(
   const ids = (pasos.idsPareja as Awaited<ReturnType<typeof idsDePareja>> | undefined) ?? (await idsDePareja({ tecnico: a?.tecnico ?? null, asistente: null }));
   pasos.idsPareja = ids;
 
-  let partnerId = (pasos.partnerId as number | undefined) ?? ficha.partnerId ?? charla.partner_id ?? null;
+  // Con otro pedido en la charla (otro-pedido.ts), el cliente de la charla puede no ser el de éste
+  // (JS, 29/12: la primera para un consorcio, la segunda para él): si va a otro nombre, se busca o
+  // se crea por sus datos; si es el mismo nombre que el pedido anterior, el de la charla.
+  let partnerId = (pasos.partnerId as number | undefined) ?? ficha.partnerId ?? (mismoClienteQueAntes(ficha) ? charla.partner_id : null) ?? null;
   if (!partnerId) {
     const c = await crearCliente({
       razonSocial: nombre, cuit: ficha.cuit?.trim() || null, dni: ficha.dni ?? null, email: ficha.mail ?? null, telefono: charla.telefono, domicilio: null,

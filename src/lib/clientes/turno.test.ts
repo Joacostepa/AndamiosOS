@@ -127,6 +127,48 @@ test("si hace más de una semana que no le escribimos, la charla reabierta se sa
   assert.deepEqual(m.salidas.map((s) => s.texto), [saludoCorto(null, RELOJ), "¿Me pasás la dirección de la obra?"]);
 });
 
+test("pide presupuesto para otra obra: Tomás archiva el pedido anterior y arranca el nuevo (JS, 29/12)", async () => {
+  const m = crearMundo({ ficha: { trabajo: "bandeja", tarea: "pantalla para la fachada", direccion: "Av. Santa Fe 5235", nombre: "Consorcio Santa Fe 5235", tipoCliente: "consorcio", contacto: "Néstor" } });
+  m.charla.iaSaludoAt = new Date().toISOString();
+  m.escribe("Te hago otra consulta: cuánto sale alquilar tres cuerpos con ruedas para pintar un techo de 6 metros?");
+  await atenderCharla(m.deps(guion(
+    respuestaHerramientas(["empezar_otro_pedido", { que_pide: "3 cuerpos con ruedas para pintar un techo de 6 m" }]),
+    respuestaTexto("Dale. Dónde sería, y para cuándo lo necesitás?"),
+  )), m.charla.id);
+  const f = m.charla.ficha;
+  assert.equal(f.anteriores?.length, 1);
+  assert.equal(f.anteriores![0].direccion, "Av. Santa Fe 5235");
+  assert.equal(f.tarea, "3 cuerpos con ruedas para pintar un techo de 6 m");
+  assert.equal(f.trabajo, null);
+  assert.equal(f.direccion, null);
+  assert.equal(f.nombre, null, "a nombre de quién se pregunta de nuevo");
+  assert.equal(f.contacto, "Néstor");
+  assert.equal(f.mail, "cliente@ejemplo.com");
+  // El mensaje que pidió el pedido nuevo queda en su ficha, y el pedido empieza justo antes de él.
+  assert.deepEqual(f.mensajesCliente, ["Te hago otra consulta: cuánto sale alquilar tres cuerpos con ruedas para pintar un techo de 6 metros?"]);
+  assert.ok(f.pedidoDesde! < m.hilo[0].momento);
+  const resultado = m.historia.flatMap((h) => (Array.isArray(h.contenido) ? h.contenido : [])).find((b) => (b as { type?: string }).type === "tool_result") as { content?: unknown } | undefined;
+  assert.match(JSON.stringify(resultado?.content), /pantalla para la fachada en Av. Santa Fe 5235, a nombre de Consorcio Santa Fe 5235/);
+  m.escribe("En Belgrano, la semana que viene");
+  await atenderCharla(m.deps(guion(respuestaTexto("Me pasás la calle y la altura?"))), m.charla.id);
+  assert.match(ultimoAviso(m), /Pedidos anteriores de esta charla \(lo de abajo es del pedido nuevo\): pantalla para la fachada en Av\. Santa Fe 5235/);
+  assert.match(ultimoAviso(m), /Tarea del cliente: 3 cuerpos con ruedas/);
+});
+
+test("con un alquiler aceptado en curso, no empieza otro pedido: lo pasa al equipo (revisión 29/12)", async () => {
+  const m = crearMundo({ ficha: { trabajo: "alquiler_simple", direccion: "Los Aromos 1234" } });
+  m.charla.ficha.alquiler = { ...alquilerVacio(), aceptado: { at: "2026-12-28T10:00:00Z", presupuesto: 1041, fecha: "2026-12-30", franja: { tipo: "manana" } } };
+  m.charla.iaSaludoAt = new Date().toISOString();
+  m.escribe("Y para otra obra necesito una bandeja");
+  await atenderCharla(m.deps(guion(
+    respuestaHerramientas(["empezar_otro_pedido", { que_pide: "bandeja para otra obra" }]),
+    respuestaTexto("Dale, se lo paso al equipo."),
+  )), m.charla.id);
+  assert.equal(m.charla.ficha.direccion, "Los Aromos 1234");
+  assert.ok(m.charla.ficha.alquiler?.aceptado);
+  assert.equal(m.charla.ficha.anteriores?.length ?? 0, 0);
+});
+
 test("saludo con voz prendido: sale sólo la nota de voz, una sola vez, y el modelo sabe qué dijo", async () => {
   const m = crearMundo({ config: { saludoVoz: true } });
   const d = m.deps(guion());
@@ -179,7 +221,7 @@ test("el pedido al modelo: prompt de Tomás con caché de 1 h, sus 15 herramient
   assert.deepEqual(p.system[0].cache_control, { type: "ephemeral", ttl: "1h" });
   assert.deepEqual(p.tools.map((t) => t.name), [
     "anotar_ficha", "validar_cuit", "verificar_direccion", "preparar_cotizacion_facil", "cotizar_alquiler_simple", "preparar_pedido_simple", "pedir_tecnico",
-    "cliente_acepta_alquiler", "revisar_documentos", "pedir_retiro", "agendar_seguimiento", "anotar_postulante", "derivar_a_persona", "mostrar_referencia", "mostrar_fachada",
+    "cliente_acepta_alquiler", "revisar_documentos", "pedir_retiro", "empezar_otro_pedido", "agendar_seguimiento", "anotar_postulante", "derivar_a_persona", "mostrar_referencia", "mostrar_fachada",
   ]);
   assert.deepEqual(p.thinking, { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } });
   assert.equal(p.fallbacks, "default");

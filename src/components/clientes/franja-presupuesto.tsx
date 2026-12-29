@@ -74,6 +74,22 @@ export function FranjaPresupuesto({ charlaId, puedeEditar }: { charlaId: string;
       </Button>
     ) : null;
 
+  // «Nueva cotización» (JS, 29/12): otro pedido en la misma charla, después de una propuesta. Arranca
+  // sin el pedido anterior y con la persona que escribe como cliente. Destacada si Tomás ya juntó
+  // el pedido nuevo.
+  const nueva = (destacada: boolean) =>
+    puede ? (
+      <Button
+        variant={destacada ? "default" : "outline"}
+        className={cn("h-9 gap-1.5 px-3 text-[13.5px]", destacada && "bg-hd-boton text-white hover:bg-hd-boton-hover")}
+        onClick={() => abrir({ accion: "cotizar", otro: true })}
+        disabled={pendiente}
+      >
+        {spin} {destacada ? "Cotizar el pedido nuevo" : "Nueva cotización"}
+      </Button>
+    ) : null;
+  const pedidoNuevo = (que: string | undefined) => (que ? <> · <span className="text-amber-700 dark:text-amber-300">Tomás juntó otro pedido: {que}</span></> : null);
+
   switch (f.tipo) {
     case "sin_permiso":
       return puedeEditar ? <Fila tono="gris" texto="Pedile a JS el cotizador para cotizar desde la charla." /> : null;
@@ -97,29 +113,30 @@ export function FranjaPresupuesto({ charlaId, puedeEditar }: { charlaId: string;
     case "seguimiento":
       return (
         <Fila
-          texto={<><b>{f.venta}</b> · salió por esta charla</>}
-          acciones={puede ? <Button variant="outline" className="h-9 px-3 text-[13.5px]" onClick={() => abrir({ accion: "cotizar", s0: f.venta })} disabled={pendiente}>{spin} Editar el S0</Button> : null}
+          texto={<><b>{f.venta}</b> · salió por esta charla{pedidoNuevo(f.otroPedido)}</>}
+          acciones={puede ? <>{nueva(!!f.otroPedido)}<Button variant="outline" className="h-9 px-3 text-[13.5px]" onClick={() => abrir({ accion: "cotizar", s0: f.venta })} disabled={pendiente}>{spin} Editar el S0</Button></> : null}
         />
       );
     case "presupuesto": {
       const p = f.presupuesto;
       const monto = p.neto ? <> · <span className="font-mono tabular-nums">{pesos(p.neto)}</span> + IVA</> : null;
       const quien = f.propio ? null : p.duenoNombre;
+      const antes = f.antes ? <span className="text-muted-foreground"> · antes salió {f.antes}</span> : null;
       // El propio se abre directo (es éste: no hace falta pedirle al servidor cuál es).
       const abrirPropio = <Enlace onClick={() => router.push(`/comercial/presupuestos?c=${p.id}`)} disabled={pendiente}>Abrir</Enlace>;
       const seguir = puede ? <Button variant="outline" className="h-9 px-3 text-[13.5px]" onClick={() => abrir({ accion: "seguir", presupuesto: p.id }, "El presupuesto ahora es tuyo.")} disabled={pendiente}>Seguir yo</Button> : null;
       if (p.estado === "enviado") {
         return (
           <Fila
-            texto={<span className="inline-flex items-center gap-1"><Check className="size-3.5 text-emerald-600" /> <b>{p.venta}</b> enviada{quien ? ` por ${quien}` : ""}{monto}</span>}
-            acciones={puede && p.venta ? <Button variant="outline" className="h-9 px-3 text-[13.5px]" onClick={() => abrir({ accion: "cotizar", s0: p.venta })} disabled={pendiente}>{spin} Editar el S0</Button> : null}
+            texto={<span className="inline-flex items-center gap-1"><Check className="size-3.5 text-emerald-600" /> <b>{p.venta}</b> enviada{quien ? ` por ${quien}` : ""}{monto}{antes}{pedidoNuevo(f.otroPedido)}</span>}
+            acciones={puede ? <>{nueva(!!f.otroPedido)}{p.venta && <Button variant="outline" className="h-9 px-3 text-[13.5px]" onClick={() => abrir({ accion: "cotizar", s0: p.venta! })} disabled={pendiente}>{spin} Editar el S0</Button>}</> : null}
           />
         );
       }
       if (p.estado === "en_odoo") {
         return (
           <Fila
-            texto={<><b>{p.venta}</b>{monto} · {quien ? `guardado por ${quien}, ` : "guardado, "}sin mandar</>}
+            texto={<><b>{p.venta}</b>{monto} · {quien ? `guardado por ${quien}, ` : "guardado, "}sin mandar{antes}</>}
             acciones={
               f.propio && puede ? (
                 <>
@@ -136,7 +153,7 @@ export function FranjaPresupuesto({ charlaId, puedeEditar }: { charlaId: string;
       }
       return (
         <Fila
-          texto={<span className="inline-flex items-center gap-1"><Calculator className="size-3.5" /> {quien ? `${quien} está cotizando esta charla` : "Estás cotizando"} · {ESTADO_TEXTO[p.estado]}{monto}</span>}
+          texto={<span className="inline-flex items-center gap-1"><Calculator className="size-3.5" /> {quien ? `${quien} está cotizando esta charla` : "Estás cotizando"} · {ESTADO_TEXTO[p.estado]}{monto}{antes}</span>}
           acciones={f.propio ? abrirPropio : <>{seguir}{puede && <Enlace onClick={() => abrir({ accion: "cotizar", nuevo: true })} disabled={pendiente}>Empezar otro</Enlace>}</>}
         />
       );

@@ -82,6 +82,11 @@ export type Precarga = {
   s0: string | null;
   /** Lo que leyó la IA de la charla al abrir el cotizador (etapa 6, decisión 14). Sin leer: no está. */
   ia?: LecturaCharla | null;
+  /**
+   * «Nueva cotización» (JS, 29/12): otro pedido en la misma charla. La IA lee la charla y se copian
+   * los archivos sólo desde acá (la última propuesta, o cuando Tomás empezó el pedido nuevo).
+   */
+  otroDesde?: string | null;
 };
 
 // ── Lo que entra ────────────────────────────────────────────────────────────────────────
@@ -485,9 +490,11 @@ export type TarjetaDeCharla = { id: string; numero: number; monto: number | null
 
 export type Franja =
   | { tipo: "sin_permiso" }
-  | { tipo: "presupuesto"; presupuesto: PresupuestoDeCharla; propio: boolean }
+  /** `antes`: la propuesta anterior, si ésta es otra. `otroPedido`: Tomás juntó otro pedido después de la
+   *  última propuesta (su tarea), para «Nueva cotización». */
+  | { tipo: "presupuesto"; presupuesto: PresupuestoDeCharla; propio: boolean; antes?: string; otroPedido?: string }
   | { tipo: "tarjeta"; tarjeta: TarjetaDeCharla }
-  | { tipo: "seguimiento"; venta: string }
+  | { tipo: "seguimiento"; venta: string; otroPedido?: string }
   | { tipo: "sin_cotizar"; faltan: string[] }
   /** Busca trabajo (17/12): no hay nada que cotizar; la entrevista queda en RRHH › Postulantes. */
   | { tipo: "postulante" };
@@ -515,25 +522,41 @@ export function franjaDeCharla(p: {
   tarjeta: TarjetaDeCharla | null;
   ultimaPropuesta: string | null;
   ficha: FichaSofia;
+  /** Cuándo salió la última propuesta: si Tomás empezó otro pedido después, la franja lo dice. */
+  ultimaPropuestaAt?: string | null;
 }): Franja {
   const vivo = [...p.presupuestos].filter((x) => x.estado !== "descartado").sort((a, b) => b.actualizado.localeCompare(a.actualizado))[0];
-  if (vivo) return { tipo: "presupuesto", presupuesto: vivo, propio: vivo.duenoId === p.yo };
+  // La propuesta de antes, si el de ahora es otro (JS, 29/12: dos cotizaciones en la charla).
+  const antes = vivo && p.ultimaPropuesta && p.ultimaPropuesta !== vivo.venta ? p.ultimaPropuesta : null;
+  // Tomás empezó otro pedido después de la última propuesta (empezar_otro_pedido) y nadie lo cotizó
+  // después (una propuesta mandada por mail no deja rastro en la charla: la mira `vivo`).
+  const desde = p.ficha.pedidoDesde;
+  const otro = p.ultimaPropuesta && desde && (!p.ultimaPropuestaAt || desde > p.ultimaPropuestaAt) && (!vivo || vivo.actualizado < desde)
+    ? { otroPedido: p.ficha.tarea || "otro pedido" } : {};
+  // La tarjeta de Tomás que espera un OK va antes que una propuesta ya mandada: al mandar desde el
+  // cotizador las pendientes se cierran, así que una pendiente es de después (del pedido nuevo).
+  if (vivo && !(vivo.estado === "enviado" && p.tarjeta)) return { tipo: "presupuesto", presupuesto: vivo, propio: vivo.duenoId === p.yo, ...(antes ? { antes } : {}), ...(vivo.estado === "enviado" ? otro : {}) };
   if (p.tarjeta) return { tipo: "tarjeta", tarjeta: p.tarjeta };
   if (!p.puedeCotizar) return { tipo: "sin_permiso" };
-  if (p.ultimaPropuesta) return { tipo: "seguimiento", venta: p.ultimaPropuesta };
+  if (p.ultimaPropuesta) return { tipo: "seguimiento", venta: p.ultimaPropuesta, ...otro };
   if (p.ficha.postulante && !p.ficha.trabajo) return { tipo: "postulante" };
   return { tipo: "sin_cotizar", faltan: faltanParaCotizar(p.ficha) };
 }
 
 /** La última propuesta (S0) que salió por la charla, de los textos del hilo (plantillas y avisos). */
 export function ultimaPropuestaDelHilo(filas: readonly { texto: string | null; nombre: string | null; momento: string }[]): string | null {
+  return ultimaPropuestaConMomento(filas)?.s0 ?? null;
+}
+
+/** La última propuesta que salió por la charla y cuándo (para la «Nueva cotización»). */
+export function ultimaPropuestaConMomento(filas: readonly { texto: string | null; nombre: string | null; momento: string }[]): { s0: string; momento: string } | null {
   const orden = [...filas].sort((a, b) => b.momento.localeCompare(a.momento));
   for (const f of orden) {
     // Un envío que falló («No salió la propuesta S0…», «No se mandó…») o la reapertura para
     // mandarla («Se reabrió para mandarle la propuesta S0…») no son una propuesta que salió.
     if (/^\s*(no\s|se reabri)/i.test(f.texto ?? "")) continue;
     const s0 = `${f.nombre ?? ""} ${f.texto ?? ""}`.match(/\bS\d{4,6}\b/)?.[0];
-    if (s0) return s0;
+    if (s0) return { s0, momento: f.momento };
   }
   return null;
 }

@@ -252,6 +252,19 @@ export function repoSofia(db: SupabaseClient, cliente?: Anthropic): RepoSofia {
     async marcarSaludo(id) {
       await db.from("cli_conversaciones").update({ ia_saludo_at: ahora() }).eq("id", id);
     },
+    async ultimaSalidaAt(id) {
+      const { data, error } = await db
+        .from("cli_hilo")
+        .select("momento")
+        .eq("conversacion_id", id)
+        .eq("direccion", "saliente")
+        .neq("estado", "error")
+        .order("momento", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) falla("No se pudo leer el último mensaje que le mandamos", error);
+      return (data?.momento as string | undefined) ?? null;
+    },
     async leerHistoria(id) {
       const { data, error } = await db.from("cli_api_mensajes").select("seq, rol, contenido, turno_id, enviado, nota, created_at, texto").eq("conversacion_id", id).order("seq");
       if (error) falla("No se pudo leer la historia de Tomás", error);

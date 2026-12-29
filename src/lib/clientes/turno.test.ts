@@ -93,6 +93,40 @@ test("primer mensaje con pedido: saludo y respuesta, en ese orden; el saludo una
   assert.equal(m.salidas.filter((s) => s.texto.includes("Acá Tomás")).length, 1);
 });
 
+test("reabierta al día siguiente (la charla seguía): Tomás no vuelve a saludar (JS, 29/12)", async () => {
+  const m = crearMundo();
+  m.escribe("Hola, necesito 2 cuerpos para un techo en Roca");
+  await atenderCharla(m.deps(guion(respuestaTexto("¿Es General Roca o una calle Roca? Pasame la dirección."))), m.charla.id);
+  // Alguien la cerró y el cliente contestó a la mañana: al reabrir se borró la marca del saludo.
+  m.escribe("Joaquin cerró la charla.", { direccion: "evento", autor: "persona", autorNombre: "Joaquin", tipo: "evento" });
+  m.charla.iaSaludoAt = null;
+  m.escribe("Es sobre avenida Coronel Roca, Buenos Aires");
+  await atenderCharla(m.deps(guion(respuestaTexto("¿Sabés la altura de la entrada?"))), m.charla.id);
+  assert.equal(m.salidas.filter((s) => s.texto.includes("Acá Tomás")).length, 1, "el saludo una sola vez");
+  assert.equal(m.salidas.at(-1)!.texto, "¿Sabés la altura de la entrada?");
+  assert.doesNotMatch(ultimoAviso(m), /presentate/, "ya venía hablando: no se presenta de nuevo");
+});
+
+test("devuelta a Tomás después de que escribió una persona: no saluda, se presenta al contestar (JS, 29/12)", async () => {
+  const m = crearMundo({ estado: "humano" });
+  m.escribe("Hola, ¿tienen andamios para alquilar?");
+  m.escribe("Hola, soy Rocío de ABA. Sí, ¿para qué obra?", { direccion: "saliente", autor: "persona", autorNombre: "Rocío" });
+  m.escribe("Rocio devolvió la charla a Tomás.", { direccion: "evento", autor: "persona", autorNombre: "Rocio", tipo: "evento" });
+  m.charla.estado = "bot";
+  await atenderCharla(m.deps(guion(respuestaTexto("Soy Tomás, de Andamios Buenos Aires. ¿Me pasás la dirección?"))), m.charla.id, { devuelta: true });
+  assert.deepEqual(m.salidas.map((s) => s.texto), ["Soy Tomás, de Andamios Buenos Aires. ¿Me pasás la dirección?"]);
+  assert.match(ultimoAviso(m), /presentate en pocas palabras/);
+  assert.doesNotMatch(ultimoAviso(m), /ya le mandó este saludo/);
+});
+
+test("si hace más de una semana que no le escribimos, la charla reabierta se saluda (29/12)", async () => {
+  const m = crearMundo({ perfil: "Constructora Delta SRL" });
+  m.ultimaSalidaAt = new Date(RELOJ.getTime() - 8 * 24 * 3600_000).toISOString(); // el reloj del turno es RELOJ
+  m.escribe("Hola, necesito una bandeja para la vereda");
+  await atenderCharla(m.deps(guion(respuestaTexto("¿Me pasás la dirección de la obra?"))), m.charla.id);
+  assert.deepEqual(m.salidas.map((s) => s.texto), [saludoCorto(null, RELOJ), "¿Me pasás la dirección de la obra?"]);
+});
+
 test("saludo con voz prendido: sale sólo la nota de voz, una sola vez, y el modelo sabe qué dijo", async () => {
   const m = crearMundo({ config: { saludoVoz: true } });
   const d = m.deps(guion());

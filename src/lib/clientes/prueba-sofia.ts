@@ -50,6 +50,8 @@ export type Mundo = {
   historia: (FilaHistoria & { tipo: string; texto: string | null })[];
   /** Lo que salió por WhatsApp, en orden. */
   salidas: { texto: string; autor: "ia" | "sistema" }[];
+  /** Cuándo le escribimos por última vez (lo que manda Tomás o lo saliente del hilo). */
+  ultimaSalidaAt: string | null;
   eventos: string[];
   pendientes: Pendiente[];
   bloqueos: { texto: string; motivo: string; hallazgos: HallazgoSalida[] }[];
@@ -110,6 +112,7 @@ export function crearMundo(o: { perfil?: string | null; estado?: EstadoCharla; c
     hilo: [],
     historia: [],
     salidas: [],
+    ultimaSalidaAt: null,
     eventos: [],
     pendientes: [],
     bloqueos: [],
@@ -139,6 +142,7 @@ export function crearMundo(o: { perfil?: string | null; estado?: EstadoCharla; c
       };
       mundo.hilo.push(it);
       if (it.direccion === "entrante") mundo.charla.ultimoEntranteAt = ahora;
+      if (it.direccion === "saliente") mundo.ultimaSalidaAt = ahora;
       return it;
     },
     deps(modelo, cambios = {}) {
@@ -196,7 +200,11 @@ export function crearMundo(o: { perfil?: string | null; estado?: EstadoCharla; c
         async registrarBloqueo(_id, texto, motivo, hallazgos) {
           mundo.bloqueos.push({ texto, motivo, hallazgos });
         },
+        async ultimaSalidaAt() {
+          return mundo.ultimaSalidaAt;
+        },
         async mandar(_id, _tel, texto, autor) {
+          mundo.ultimaSalidaAt = tic();
           mundo.salidas.push({ texto, autor });
         },
         async evento(_id, texto) {

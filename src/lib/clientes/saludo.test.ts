@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { saludoVigente, audioDiceElGuion, claveSaludoVoz, esContestadorAutomatico, esSoloSaludo, guionSaludoVoz, nombreParaSaludo, saludoDelMomento, saludoInicial, textoSeguridad } from "./saludo.ts";
+import { charlaEnCurso, saludoVigente, audioDiceElGuion, claveSaludoVoz, esContestadorAutomatico, esSoloSaludo, guionSaludoVoz, nombreParaSaludo, saludoDelMomento, saludoInicial, textoSeguridad } from "./saludo.ts";
 import { detectarPlata } from "./filtro-salida.ts";
 
 test("el saludo exacto que decidió JS, con y sin nombre", () => {
@@ -195,4 +195,13 @@ test("reabierta enseguida no se saluda de nuevo; pasadas 12 h, sí", () => {
   assert.equal(saludoVigente("2026-11-24T15:15:00Z", ahora), true);
   assert.equal(saludoVigente("2026-11-24T02:00:00Z", ahora), false);
   assert.equal(saludoVigente(null, ahora), false);
+});
+
+test("charlaEnCurso: si le escribimos hace menos de 7 días, no se saluda de nuevo (JS, 29/12)", () => {
+  const ahora = Date.parse("2026-12-29T12:38:00Z");
+  assert.equal(charlaEnCurso("2026-12-28T19:03:00Z", ahora), true, "le preguntamos algo ayer a la tarde");
+  assert.equal(charlaEnCurso("2026-12-29T12:37:50Z", ahora), true, "recién, y la devolvieron a Tomás");
+  assert.equal(charlaEnCurso("2026-12-23T12:38:00Z", ahora), true);
+  assert.equal(charlaEnCurso("2026-12-21T12:00:00Z", ahora), false, "más de una semana: charla nueva");
+  assert.equal(charlaEnCurso(null, ahora), false);
 });

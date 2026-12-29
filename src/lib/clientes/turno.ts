@@ -38,7 +38,7 @@ import {
 import type { ConfigSofia } from "./config.ts";
 import { ahoraLegible, atencion, describirHorario } from "./horario.ts";
 import { NADA, contextoDelTurno, sistemaSofia } from "./prompt.ts";
-import { esContestadorAutomatico, esSoloSaludo, nombreParaSaludo, saludoCorto, saludoInicial, textoSeguridad, TEXTO_ERROR, TEXTO_PASO_A_PERSONA } from "./saludo.ts";
+import { charlaEnCurso, esContestadorAutomatico, esSoloSaludo, nombreParaSaludo, saludoCorto, saludoInicial, textoSeguridad, TEXTO_ERROR, TEXTO_PASO_A_PERSONA } from "./saludo.ts";
 import { revisarSalida, type HallazgoSalida } from "./filtro-salida.ts";
 import { puedeTextoLibre } from "./ventana.ts";
 import { palabraGamaAlta } from "./facil.ts";
@@ -169,6 +169,9 @@ export type RepoSofia = {
   nuevosDelHilo(id: string, desde: string | null): Promise<ItemNuevo[]>;
   avanzarCursor(id: string, hasta: string): Promise<void>;
   marcarSaludo(id: string): Promise<void>;
+  /** Cuándo le escribimos por última vez (Tomás, una persona o una plantilla; sin los que fallaron).
+   *  Si fue hace menos de 7 días no se saluda (saludo.ts → charlaEnCurso). */
+  ultimaSalidaAt?(id: string): Promise<string | null>;
   /** El saludo como nota de voz (voz.ts), en lugar del texto. Devuelve lo que dice el audio. Si
    *  falla, tira el error y sale el texto. Opcional: sin esto (los tests, o sin voz) no hay audio. */
   mandarSaludoVoz?(id: string, telefono: string, perfil: string | null, ahora: Date): Promise<string>;
@@ -448,7 +451,11 @@ export async function atenderCharla(
 
       // ── El saludo, una vez, armado por el código ──
       let saludoEnviado: string | null = null;
-      if (!charla.iaSaludoAt && !enEspera) {
+      // Una charla en curso (le escribimos hace menos de 7 días) no se vuelve a saludar, aunque se
+      // haya reabierto o se la hayan devuelto (JS, 29/12). Si Tomás todavía no habló, se presenta
+      // al contestar (unaTanda).
+      const enCurso = !charla.iaSaludoAt && !enEspera && !!repo.ultimaSalidaAt && charlaEnCurso(await repo.ultimaSalidaAt(charla.id), ahora().getTime());
+      if (!charla.iaSaludoAt && !enEspera && !enCurso) {
         const momento = ahora();
         // Si el primer mensaje ya cuenta qué necesita, el saludo va corto (sin «Contame en qué te
         // puedo ayudar») y enseguida contesta Tomás. Charlas de prueba del 12/11.
@@ -494,7 +501,7 @@ export async function atenderCharla(
       // la última tanda ni en la vuelta de después de soltar el candado, y el plazo se mira al
       // mandar (unaTanda): alguna respuesta tiene que salir.
       const puedeDescartar = tanda < MAX_TANDAS - 1 && !opciones.profundidad && !enEspera;
-      const r = await unaTanda(deps, cfg, charla, nuevos, { saludoEnviado, devuelta, inicio, ahora: ahora(), nuevoId, puedeDescartar, enEspera });
+      const r = await unaTanda(deps, cfg, charla, nuevos, { saludoEnviado, sinSaludo: enCurso, devuelta, inicio, ahora: ahora(), nuevoId, puedeDescartar, enEspera });
       devuelta = false;
       res.costoUsd += r.costo;
       res.enviados.push(...r.enviados);
@@ -611,7 +618,7 @@ async function unaTanda(
   cfg: ConfigSofia,
   charla: CharlaSofia,
   nuevos: ItemNuevo[],
-  o: { saludoEnviado: string | null; devuelta: boolean; inicio: number; ahora: Date; nuevoId: () => string; puedeDescartar?: boolean; enEspera?: boolean },
+  o: { saludoEnviado: string | null; sinSaludo?: boolean; devuelta: boolean; inicio: number; ahora: Date; nuevoId: () => string; puedeDescartar?: boolean; enEspera?: boolean },
 ): Promise<ResultadoTanda> {
   const { repo } = deps;
   const turnoId = o.nuevoId();
@@ -653,7 +660,7 @@ async function unaTanda(
 
   const [historia, feriados, pendientes] = await Promise.all([repo.leerHistoria(charla.id), deps.feriados(), repo.pendientes(charla.id)]);
   const conConsulta = nuevos.some((n) => n.autor === "plantilla" && n.direccion === "saliente" && n.adjunto?.plantilla === "consulta_recibida");
-  if (conPropuesta && !conConsulta && historia.length === 0 && !o.saludoEnviado) {
+  if (((conPropuesta && !conConsulta) || o.sinSaludo) && historia.length === 0 && !o.saludoEnviado) {
     notasEquipo.push("Es tu primer mensaje en esta charla y el cliente todavía no sabe quién sos: presentate en pocas palabras («Soy Tomás, de Andamios Buenos Aires», nunca «asistente digital») y contestale lo que escribió.");
   }
   const at = atencion(o.ahora, cfg.horario, feriados);

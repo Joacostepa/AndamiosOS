@@ -244,3 +244,16 @@ export function saludoVigente(saludoAt: string | null | undefined, ahora = Date.
   const t = saludoAt ? Date.parse(saludoAt) : NaN;
   return Number.isFinite(t) && ahora - t < SALUDO_VIGENTE_MS;
 }
+
+/**
+ * Si le escribimos (Tomás o una persona) hace menos de 7 días, la charla sigue y Tomás no saluda
+ * de nuevo, aunque se haya cerrado y reabierto o se la hayan devuelto (JS, 29/12: Tomás le
+ * preguntó la dirección a las 16:03, el cliente contestó a la mañana siguiente y lo saludó otra
+ * vez; y al devolverle una charla, saludaba). Las 12 h de saludoVigente se medían desde el saludo,
+ * no desde lo último que le escribimos. PURA.
+ */
+export const CHARLA_EN_CURSO_MS = 7 * 24 * 3600_000;
+export function charlaEnCurso(ultimaSalidaAt: string | null | undefined, ahora = Date.now()): boolean {
+  const t = ultimaSalidaAt ? Date.parse(ultimaSalidaAt) : NaN;
+  return Number.isFinite(t) && ahora - t < CHARLA_EN_CURSO_MS;
+}
